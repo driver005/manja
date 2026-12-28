@@ -1,0 +1,10 @@
+[package]
+name = "manja-editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+floem-editor-core = { version = "=0.3.0", default-features = false }
