@@ -2,11 +2,16 @@
 
 mod app;
 mod commands;
+mod editor_view;
+mod highlight;
+mod keymap;
 mod shell;
 mod smoke;
+mod view;
 
-use std::process::ExitCode;
+use std::{path::PathBuf, process::ExitCode};
 
+use manja_editor::Editor;
 use smoke::SmokeConfig;
 
 fn main() -> ExitCode {
@@ -18,7 +23,21 @@ fn main() -> ExitCode {
         }
     };
 
-    match app::run(smoke) {
+    let editor = match std::env::args_os().nth(1) {
+        Some(argument) => {
+            let path = PathBuf::from(argument);
+            match Editor::open_file(&path) {
+                Ok(editor) => editor,
+                Err(error) => {
+                    eprintln!("manja: failed to open {}: {error}", path.display());
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        None => Editor::new(""),
+    };
+
+    match app::run(smoke, editor) {
         Ok(()) => {
             if let Some(smoke) = smoke {
                 println!(

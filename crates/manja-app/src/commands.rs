@@ -71,8 +71,14 @@ impl ShellModel {
     }
 
     /// Number of commands applied since startup.
+    #[allow(dead_code)]
     pub fn command_count(&self) -> u64 {
         self.command_count
+    }
+
+    /// Replace the status line text with a host-provided message.
+    pub fn set_status(&mut self, status: impl Into<String>) {
+        self.status = status.into();
     }
 
     /// Apply a command, update shell state, and return the requested effect.

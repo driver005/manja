@@ -40,3 +40,14 @@ returning a `Task<anyhow::Result<WindowHandle<_>>>`, and `Render` views with
 `WindowOptions::titlebar: Some(TitlebarOptions { title: ... })`, and window
 lifecycle is observed through `App::on_window_closed`. The shell code documents
 the concrete entry shape in `src/shell.rs`.
+
+Editor view APIs used from the published `gpui` 0.3.0 crate:
+
+- `canvas(prepaint, paint)` with `Window::text_system().shape_line(...)`,
+  `ShapedLine::paint(...)`, and `Window::paint_quad(fill(...))` for the
+  virtualized editor surface (`src/editor_view.rs`).
+- `Div::on_key_down` for text/modal input and `InteractiveElement::on_scroll`
+  for wheel scrolling (the older `on_scroll_wheel` name is deprecated in 0.3).
+- `Window::set_window_title` updates the title when path/modified state changes.
+- `KeyBinding::new(..., None)` keeps global Ctrl/Cmd shortcuts while keyboard
+  Escape is left to the editor; smoke mode dispatches the Quit action directly.

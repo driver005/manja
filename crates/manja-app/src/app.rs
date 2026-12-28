@@ -4,18 +4,19 @@ use std::{cell::RefCell, rc::Rc};
 
 use gpui::{App, AppContext, QuitMode, Window};
 use gpui_platform::application;
+use manja_editor::Editor;
 
 use crate::{
     shell::{self, Shell},
     smoke::{SmokeConfig, SmokeTrigger},
 };
 
-/// Run the Manja window.
+/// Run the Manja window with the loaded editor document.
 ///
 /// With `smoke == None` this runs the normal interactive event loop. With a
 /// [`SmokeConfig`] the window opens, waits for the requested number of painted
 /// frames, triggers the configured exit path, and returns cleanly.
-pub fn run(smoke: Option<SmokeConfig>) -> Result<(), String> {
+pub fn run(smoke: Option<SmokeConfig>, editor: Editor) -> Result<(), String> {
     let startup_error: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let error_slot = Rc::clone(&startup_error);
 
@@ -35,7 +36,7 @@ pub fn run(smoke: Option<SmokeConfig>) -> Result<(), String> {
                 if let Some(smoke) = smoke {
                     schedule_smoke(window, smoke);
                 }
-                cx.new(|cx| Shell::new(window, cx))
+                cx.new(|cx| Shell::new(window, cx, editor))
             });
 
             cx.spawn(async move |cx| {
@@ -85,7 +86,7 @@ fn schedule_smoke_frame(window: &mut Window, smoke: SmokeConfig, frame: usize) {
             }
             SmokeTrigger::Escape => {
                 println!(
-                    "manja-smoke: reached {} painted frames; dispatching Escape/Quit action",
+                    "manja-smoke: reached {} painted frames; dispatching Quit action (Escape smoke path)",
                     smoke.frames
                 );
                 window.dispatch_action(Box::new(shell::Quit), cx);
