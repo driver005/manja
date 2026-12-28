@@ -1,6 +1,11 @@
-# Zed crate inventory
+# Historical Zed crate inventory
 
-Zed main inspected at `d86112499f2eb84b38d7641587cae3d9a2126b10` (241 crates).
+This inventory was prepared for an abandoned Zed-source extraction. The
+current stack does not use Zed source; see `UPSTREAM.md` and
+`docs/architecture.md`.
+
+Zed main was inspected at `d86112499f2eb84b38d7641587cae3d9a2126b10` (241
+crates).
 
 - **Reuse directly:** 5 Zed-tree crates with Apache-2.0 licenses.
 - **Fork/adapt now:** 7 crates or source areas, GPL-3.0-or-later.

@@ -1,16 +1,18 @@
 # Notices
 
-Manja is licensed under GPL-3.0-or-later.
+Manja application source is licensed under GPL-3.0-or-later. The external
+crates it uses remain under their own licenses.
 
-Portions adapted from Zed (`https://github.com/zed-industries/zed`) are
-copyright their contributors and licensed under GPL-3.0-or-later. The pinned
-revision and adapted files are listed in `UPSTREAM.md` and each adapted crate's
-`UPSTREAM.md`.
+- GPUI (`gpui`, `gpui_platform` and GPUI workspace crates): Apache-2.0,
+  copyright Zed Industries, Inc. and contributors.
+- Floem editor core (`floem-editor-core`): MIT, copyright Floem/Lapce
+  contributors.
+- Floem rope (`floem_rope`): Apache-2.0, copyright Floem/Lapce contributors.
+- Tree-sitter and tree-sitter-highlight: MIT, copyright Tree-sitter
+  contributors.
+- Language grammars and query files: licenses and provenance recorded with the
+  assets in `crates/manja-languages`.
 
-GPUI and the GPUI workspace crates are copyright Zed Industries, Inc. and
-contributors and licensed under Apache-2.0.
-
-Tree-sitter and individual grammar crates retain their own licenses. Vendored
-query files retain their upstream notices.
-
-See `Cargo.lock` and generated license reports for the complete dependency set.
+See `Cargo.lock` for exact dependency versions. The previous C++ prototype and
+Zed-source exploration live only in Git history under the `cpp-prototype` tag
+and are not part of this application.
