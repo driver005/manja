@@ -2848,6 +2848,8 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "manja-editor",
+ "manja-languages",
+ "manja-syntax",
 ]
 
 [[package]]

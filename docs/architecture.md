@@ -8,8 +8,8 @@ Current implementation window:
 2. Independent editing layer over `floem-editor-core`.
 3. Tree-sitter syntax and a project-owned language registry.
 4. Single-document GPUI editor view with file open/save, virtualized rendering,
-   modal input, undo, and scrolling. Find and syntax coloring are pending; the
-   app exposes the `HighlightProvider` span hook for `manja-syntax`.
+   modal input, undo, scrolling, and visible-range tree-sitter syntax coloring.
+   Find and background syntax workers are pending.
 
 Out of scope: plugin host and LazyVim layer (owned separately later), LSP,
 completion, terminal, pickers, sessions, collaboration, and multi-buffer views.
@@ -55,8 +55,13 @@ the version they were built from; stale results are discarded.
 ## Threading
 
 - UI thread: GPUI window, input, rendering, and synchronous editor commands.
-- Syntax parsing/highlighting may run on background workers against immutable
-  text snapshots. Results return with their version.
+- Syntax parsing/highlighting is designed to run on background workers against
+  immutable text snapshots, with version checks. The current app wires the
+  synchronous visible-range path on the UI thread first; moving parse/highlight
+  work to a worker is a follow-up.
+- The current `SyntaxHighlighter` reparses when the document version changes
+  because `manja-editor` does not yet expose edit deltas. The `manja-syntax`
+  incremental `apply_byte_edit` API is ready for that next step.
 - File I/O must not block the UI thread once the editor view is integrated.
   Current file open/save in `manja-app` still calls the synchronous
   `manja-editor` file API on the UI thread; moving it to a worker is a
@@ -68,8 +73,11 @@ the version they were built from; stale results are discarded.
   `HighlightProvider`. `editor_view` renders one custom GPUI canvas and paints
   only `Editor::visible_lines` plus a small overscan; there is no retained
   element per document line.
-- Highlight providers return line-local semantic `TokenSpan`s; theme colors stay
-  in `editor_view`. `NoHighlights` is the default until `manja-syntax` is wired.
+- `SyntaxHighlighter` implements `HighlightProvider`: it owns a `SyntaxSession`,
+  detects the language from the editor path, highlights the visible byte range,
+  and maps tree-sitter capture names to semantic line-local `TokenSpan`s.
+  Theme colors stay in `editor_view`; no syntax colors or syntax types leak into
+  `manja-editor` or `manja-syntax`.
 - Keyboard Escape is handled by the editor (insert/visual to normal). Quit is
   Ctrl/Cmd+Q, window close, or the explicit Quit action used by smoke mode.
 

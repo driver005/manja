@@ -24,7 +24,7 @@ use manja_editor::{Command, Editor, EditorError, TextRange, Version};
 use crate::{
     commands::{ShellCommand, ShellEffect, ShellModel},
     editor_view::{self, EditorRenderData, LINE_HEIGHT, RenderRow},
-    highlight::{HighlightProvider, NoHighlights, TokenSpan},
+    highlight::{HighlightProvider, SyntaxHighlighter, TokenSpan},
     keymap::{self, AppCommand, KeyInput, KeyModifiers},
     view::{self, ViewportState},
 };
@@ -119,7 +119,7 @@ impl Shell {
             model: ShellModel::new(),
             editor,
             viewport: ViewportState::new(rows),
-            highlight: Box::new(NoHighlights),
+            highlight: Box::new(SyntaxHighlighter::new()),
             focus_handle,
             last_window_title: title,
         }
@@ -261,19 +261,27 @@ impl Shell {
         cx.notify();
     }
 
-    fn render_data(&self, window: &Window) -> EditorRenderData {
+    fn render_data(&mut self, window: &Window) -> EditorRenderData {
         let line_count = self.line_count();
         let request = self.viewport.render_viewport(line_count);
         let version: Version = self.editor.version();
         let selection = self.editor.selection();
         let cursor = self.editor.cursor_position();
         let selection_ranges: Vec<TextRange> = selection.ranges;
-        let rows = self
-            .editor
-            .visible_lines(request)
+        let lines = self.editor.visible_lines(request);
+        let visible_range = match (lines.first(), lines.last()) {
+            (Some(first), Some(last)) => {
+                first.range.start..last.range.start.saturating_add(last.text.len())
+            }
+            _ => 0..0,
+        };
+        self.highlight.prepare(&self.editor, visible_range);
+        let rows = lines
             .into_iter()
             .map(|line| {
-                let spans: Vec<TokenSpan> = self.highlight.spans(version, line.line, &line.text);
+                let spans: Vec<TokenSpan> =
+                    self.highlight
+                        .spans(version, line.line, line.range.start, &line.text);
                 RenderRow {
                     line: line.line,
                     content_start: line.range.start,
@@ -315,7 +323,11 @@ impl Shell {
             )
     }
 
-    fn render_editor_surface(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_editor_surface(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let data = self.render_data(window);
         div()
             .id("editor-surface")

@@ -14,10 +14,9 @@ source is vendored here.
 Both crates come from the same published official GPUI release. Their
 `.cargo_vcs_info.json` records upstream commit
 `531fd5df2f7fb9c6f8406f885c5254dfa5755ba9` (repository
-`https://github.com/zed-industries/gpui`). The workspace pin in the root
-`UPSTREAM.md` is `65540dc32469966a7504550f8c730b05b355ec56`; the published
-`0.3.0` crates were selected because they are the official release available
-from crates.io and build cleanly on this host.
+`https://github.com/zed-industries/gpui`). The published `0.3.0` crates were
+selected because they are the official release available from crates.io and
+build cleanly on this host.
 
 Transitive crates (including `gpui_platform_linux`, `gpui_renderer_wgpu`,
 `wgpu`, `cosmic-text`, `x11rb`, and `calloop`) are locked to exact versions in

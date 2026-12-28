@@ -67,13 +67,15 @@ first-party crate. See `docs/architecture.md` for boundaries and
   (`h/j/k/l`, `i/a/x`, arrows, `v`/`V`, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z/Ctrl+Y).
   A configurable table in `crates/manja-app/src/keymap.rs` maps keys to
   `manja-editor::Command` where possible.
-- Syntax hook is in place (`HighlightProvider` / `TokenSpan`, default
-  `NoHighlights`); wiring `manja-syntax` is next and does not require layout or
-  input changes.
+- Tree-sitter syntax coloring is wired through `SyntaxHighlighter`: visible
+  lines are highlighted from the editor rope snapshot, with capture names mapped
+  to semantic token classes and app-owned theme colors. Edits currently reopen
+  the syntax session and reparse; incremental edit deltas are the next
+  performance step.
 
 Not yet implemented in the app: Ctrl/Cmd+Shift+S (save-as), file picker/open
-command, mouse click-to-place-cursor, counts/operators/multi-key sequences,
-async file I/O, find, and syntax coloring.
+command, mouse click-to-place-cursor, touches/operators/multi-key sequences,
+async file I/O, find, and background syntax workers.
 
 Out of scope for now: plugin host, LazyVim-style modal layer, LSP, completion,
 terminal, pickers, sessions, collaboration, and multi-buffer views.
