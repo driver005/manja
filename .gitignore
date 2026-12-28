@@ -1,0 +1,9 @@
+/target/
+/crates/*/target/
+*.swp
+*.swo
+.DS_Store
+/compile_commands.json
+
+# Local upstream checkouts used only for fork comparison.
+/.upstream/
