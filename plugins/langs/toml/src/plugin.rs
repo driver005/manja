@@ -1,7 +1,8 @@
 use std::mem::size_of;
 
 use abi::{
-    ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaPluginDescriptorV1, ManjaStatus, PluginAbi,
+    LanguageServiceGlue, LanguageServiceHandler, ManjaHostApiV1, ManjaLanguageDescriptorV1,
+    ManjaPluginDescriptorV1, ManjaStatus, PluginAbi,
 };
 
 use crate::consts::{
@@ -37,8 +38,8 @@ impl LanguagePlugin {
         &LANGUAGE_DESCRIPTOR.0
     }
 
-    /// Validates the host API table and registers this plugin's static language
-    /// descriptor with the host.
+    /// Validates the host API table and registers this plugin's language
+    /// service vtable with the host.
     ///
     /// # Safety
     ///
@@ -53,12 +54,19 @@ impl LanguagePlugin {
         {
             return ManjaStatus::ABI_MISMATCH;
         }
-        let Some(register_language) = host.register_language else {
+        let Some(register_language_service) = host.register_language_service else {
             return ManjaStatus::UNSUPPORTED;
         };
-        // SAFETY: registration borrows the immutable static language descriptor
-        // for the process lifetime and forwards the host-owned context pointer.
-        unsafe { register_language(host.host, std::ptr::from_ref(Self::language())) }
+        // SAFETY: `PLUGIN_INSTANCE` is an immutable static value that stays live
+        // and aligned for the process lifetime and only reads the descriptor.
+        let service = unsafe {
+            LanguageServiceGlue::<LanguagePlugin>::with_handler(
+                std::ptr::addr_of!(PLUGIN_INSTANCE).cast_mut(),
+            )
+        };
+        // SAFETY: the host copies the vtable during this call and receives its
+        // own context pointer unchanged.
+        unsafe { register_language_service(host.host, &service) }
     }
 
     /// Deactivates the plugin.
@@ -70,6 +78,20 @@ impl LanguagePlugin {
         ManjaStatus::OK
     }
 }
+
+impl LanguageServiceHandler for LanguagePlugin {
+    #[allow(clippy::not_unsafe_ptr_arg_deref)]
+    fn descriptor(&self, out_language: *mut *const ManjaLanguageDescriptorV1) -> i32 {
+        if out_language.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        // SAFETY: `out_language` is non-null and points to a caller-owned slot.
+        unsafe { out_language.write(std::ptr::from_ref(Self::language())) };
+        ManjaStatus::OK
+    }
+}
+
+static PLUGIN_INSTANCE: LanguagePlugin = LanguagePlugin::new();
 
 static LANGUAGE_DESCRIPTOR: SyncStatic<ManjaLanguageDescriptorV1> = SyncStatic::new(
     LanguageSpec::new(

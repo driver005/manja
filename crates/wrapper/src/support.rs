@@ -43,6 +43,49 @@ impl RustSupport {
         Ok(output)
     }
 
+    /// Pretty-prints tokens and inserts line comments immediately before anchored lines.
+    pub(crate) fn finish_with_comments(
+        tokens: TokenStream,
+        comments: &[(&str, &str)],
+    ) -> Result<String, GeneratorError> {
+        let mut output = Self::finish(tokens)?;
+        for (anchor, comment) in comments {
+            output = Self::insert_comment_before(&output, anchor, comment)?;
+        }
+        Ok(output)
+    }
+
+    fn insert_comment_before(
+        output: &str,
+        anchor: &str,
+        comment: &str,
+    ) -> Result<String, GeneratorError> {
+        let index = output.find(anchor).ok_or_else(|| {
+            GeneratorError::output(format!(
+                "could not find generated comment anchor `{anchor}`"
+            ))
+        })?;
+        let line_start = output[..index]
+            .rfind('\n')
+            .map_or(0, |position| position + 1);
+        let indent: String = output[line_start..index]
+            .chars()
+            .take_while(|ch| ch.is_whitespace())
+            .collect();
+        let mut inserted = String::new();
+        for line in comment.lines() {
+            inserted.push_str(&indent);
+            inserted.push_str("// ");
+            inserted.push_str(line);
+            inserted.push('\n');
+        }
+        let mut result = String::new();
+        result.push_str(&output[..line_start]);
+        result.push_str(&inserted);
+        result.push_str(&output[line_start..]);
+        Ok(result)
+    }
+
     /// Builds outer doc attributes for a documentation string.
     pub(crate) fn doc(text: &str) -> TokenStream {
         if text.is_empty() {

@@ -19,34 +19,43 @@ vendored editor source.
   language, each with its own grammar pin, query assets, and manifest.
 - **Plugin ABI:** one hand-written schema (`abi/plugin.v1.toml`) rendered by the
   generator-only `wrapper` crate into `include/manja/plugin.h` and the generated
-  `abi` contract crate.
+  `abi` contract crate. `abi` carries the generated service vtables, request and
+  reply enums, `compute` dispatch, and glue, plus the generic `ManjaSession`
+  handle alias.
 
 ```text
 abi/plugin.v1.toml -> wrapper (generator) -> include/manja/plugin.h + crates/abi
 
 app (GPUI)
   ├── editor    -> floem-editor-core -> floem_rope
-  └── runtime   -> C-ABI dynamic plugin host (languages, syntax service, document provider)
-        └── abi
+  ├── runtime   -> C-ABI dynamic plugin host + generic PluginService<S> registry
+  └── abi       -> generated ABI types, service calls/replies, vtables, glue
 
 plugins/ (self-contained cdylib plugin crates + manifests)
   ├── syntax/         generic syntax plugin crate + plugin.toml
   └── langs/<language>/  language plugin crate + plugin.toml
 ```
 
-`app` has no direct dependency on `syntax`, language plugin crates, `abi`, or
-the `wrapper` generator. It loads plugins at startup with `--plugins <dir>`
-through `runtime`; every syntax/language plugin is a `cdylib` behind the
-versioned C ABI.
+`app` has no direct dependency on `syntax`, language plugin crates, or the
+`wrapper` generator. It depends on `abi` for generated service requests,
+replies, vtables, and glue, and on `runtime` for the generic service handle and
+plugin lifecycle. It loads plugins at startup with `--plugins <dir>`; every
+syntax/language plugin is a `cdylib` behind the versioned C ABI. Runtime's
+service registry is generic over schema-generated service interfaces:
+`PluginService<S>::compute(call)` dispatches a generated request and returns the
+generated reply. App-owned wrappers turn the generated syntax calls into safe
+sessions, highlight batches, and line-local spans; `DocumentPlugin` is an
+in-process host plugin serving the app's document snapshots through the same
+generic service flow.
 
 ## Workspace
 
 ```text
 abi/        Hand-written ABI schema (`plugin.v1.toml`)
 crates/
-  app/        GPUI binary, window, editor view, document provider, highlight host
+  app/        GPUI binary, window, editor view, document plugin, highlight host
   abi/        Generated Rust ABI contract crate (types, constants, glue)
-  runtime/    Dynamic C-ABI plugin host and safe syntax/language API
+  runtime/    Dynamic C-ABI plugin host and generic service/runtime API
   editor/     Manja-owned editor API over Floem's editor core
   wrapper/    ABI generator tool (`cargo run -p wrapper -- generate|check`)
 plugins/
@@ -100,11 +109,20 @@ first-party crate. See `docs/architecture.md` for boundaries and
   runtime: the app registers its editor snapshot provider as the host
   `document.app` document plugin, loads manifests and `cdylib`s from
   `--plugins <dir>`, activates the services, and serves bounded immutable
-  editor rope snapshots through host callbacks. Visible lines are
-  highlighted from the runtime `HighlightBatch`, with capture names mapped to
-  semantic token classes and app-owned theme colors. Single safe edit deltas
-  use incremental session updates; other revisions reopen the session and
-  reparse.
+  editor rope snapshots through host callbacks. Language plugins register
+  generated `abi::LanguageService` vtables; the app's `LanguageResolver` queries
+  active language services through `runtime::PluginService<S>::compute`, matches
+  the editor path (exact filename first, then case-insensitive extension), and
+  passes a `ManjaLanguageCatalogV1` to syntax session creation. The app obtains
+  a generic `runtime::PluginService<abi::SyntaxService>` and owns the syntax
+  session, highlight collector, and highlight batch wrappers over generated
+  `abi::SyntaxCall`/`abi::SyntaxReply` values; sessions use the generic
+  `abi::ManjaSession` handle. Visible lines are highlighted from the app-owned
+  batch, with capture names mapped to semantic token classes and app-owned theme
+  colors. Single safe edit deltas use incremental session updates; other
+  revisions reopen the session and reparse. The document plugin is an ordinary
+  in-process host plugin over the same generic registry and generated
+  `abi::DocumentCall`/`abi::DocumentReply` service.
 
 Not yet implemented in the app: Ctrl/Cmd+Shift+S (save-as), file picker/open
 command, mouse click-to-place-cursor, touches/operators/multi-key sequences,

@@ -7,9 +7,14 @@ use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 
+use abi::{
+    AbiConvert, DocumentServiceGlue, DocumentServiceHandler, LanguageCall, LanguageReply,
+    LanguageService, ManjaByteRange, ManjaDocumentServiceV1, ManjaEditDeltaV1,
+    ManjaHighlightSinkV1, ManjaHighlightSpanV1, ManjaLanguageCatalogV1, ManjaLanguageDescriptorV1,
+    ManjaSession, ManjaStatus, ManjaString, SyntaxCall, SyntaxReply, SyntaxService,
+};
 use runtime::{
-    DocumentServiceGlue, DocumentServiceHandler, HostApi, HostPlugin, ManjaDocumentServiceV1,
-    ManjaStatus, PluginKind, PluginManifest, PluginRuntime,
+    HostApi, HostPlugin, PluginKind, PluginManifest, PluginRuntime, PluginService, RuntimeError,
 };
 
 pub(crate) struct TestWorkspace {
@@ -304,6 +309,7 @@ pub(crate) struct TestHostPlugin {
     pub(crate) activation_status: AtomicI32,
     pub(crate) deactivation_status: AtomicI32,
     pub(crate) register_service: AtomicBool,
+    pub(crate) fail_after_register: AtomicBool,
     pub(crate) last_registration_status: AtomicI32,
 }
 
@@ -316,6 +322,7 @@ impl TestHostPlugin {
             activation_status: AtomicI32::new(ManjaStatus::OK),
             deactivation_status: AtomicI32::new(ManjaStatus::OK),
             register_service: AtomicBool::new(true),
+            fail_after_register: AtomicBool::new(false),
             last_registration_status: AtomicI32::new(ManjaStatus::OK),
         }
     }
@@ -345,6 +352,9 @@ impl HostPlugin for TestHostPlugin {
         let status = host.register_document_service(&service);
         self.last_registration_status
             .store(status, Ordering::SeqCst);
+        if status == ManjaStatus::OK && self.fail_after_register.load(Ordering::SeqCst) {
+            return ManjaStatus::PLUGIN;
+        }
         status
     }
 
@@ -364,4 +374,199 @@ pub(crate) fn register_document_plugin(
         .register_host_plugin(TestHostPlugin::manifest(id), plugin.clone())
         .expect("register document host plugin");
     plugin
+}
+
+pub(crate) fn language_descriptor(
+    service: &PluginService<LanguageService>,
+) -> *const ManjaLanguageDescriptorV1 {
+    match service
+        .compute(LanguageCall::Descriptor {})
+        .expect("language descriptor")
+    {
+        LanguageReply::Descriptor(pointer) => {
+            assert!(!pointer.is_null());
+            pointer
+        }
+    }
+}
+
+pub(crate) fn language_info(service: &PluginService<LanguageService>) -> abi::LanguageDescriptor {
+    let pointer = language_descriptor(service);
+    // SAFETY: active language services return borrowed descriptor pointers
+    // owned by the plugin for the lifetime of the loaded library.
+    unsafe { ManjaLanguageDescriptorV1::to_rust(pointer) }.expect("valid language descriptor")
+}
+
+pub(crate) fn synthetic_language_descriptor(id: &'static str) -> ManjaLanguageDescriptorV1 {
+    let mut descriptor = ManjaLanguageDescriptorV1::empty();
+    descriptor.id = ManjaString::from_text(id);
+    descriptor
+}
+
+pub(crate) fn syntax_create_session_with_catalog(
+    service: &PluginService<SyntaxService>,
+    catalog: ManjaLanguageCatalogV1,
+    document: u64,
+    version: u64,
+) -> Result<ManjaSession, RuntimeError> {
+    match service.compute(SyntaxCall::CreateSession {
+        catalog,
+        document,
+        version,
+    })? {
+        SyntaxReply::Session(session) => Ok(session),
+        SyntaxReply::Done => Err(RuntimeError::Internal {
+            message: "unexpected done reply for create_session".to_owned(),
+        }),
+    }
+}
+
+pub(crate) fn syntax_create_session(
+    service: &PluginService<SyntaxService>,
+    primary: *const ManjaLanguageDescriptorV1,
+    document: u64,
+    version: u64,
+) -> Result<ManjaSession, RuntimeError> {
+    let languages = [primary];
+    let catalog = ManjaLanguageCatalogV1 {
+        primary,
+        languages: languages.as_ptr(),
+        language_count: languages.len(),
+    };
+    syntax_create_session_with_catalog(service, catalog, document, version)
+}
+
+pub(crate) fn syntax_apply_edit(
+    service: &PluginService<SyntaxService>,
+    session: ManjaSession,
+    document: u64,
+    version: u64,
+    start_byte: u64,
+    old_end_byte: u64,
+    new_end_byte: u64,
+) -> Result<(), RuntimeError> {
+    match service.compute(SyntaxCall::ApplyEdit {
+        session,
+        document,
+        delta: ManjaEditDeltaV1 {
+            version,
+            start_byte,
+            old_end_byte,
+            new_end_byte,
+        },
+    })? {
+        SyntaxReply::Done => Ok(()),
+        SyntaxReply::Session(_) => Err(RuntimeError::Internal {
+            message: "unexpected session reply for apply_edit".to_owned(),
+        }),
+    }
+}
+
+pub(crate) fn syntax_destroy_session(
+    service: &PluginService<SyntaxService>,
+    session: ManjaSession,
+) -> Result<(), RuntimeError> {
+    match service.compute(SyntaxCall::DestroySession { session })? {
+        SyntaxReply::Done => Ok(()),
+        SyntaxReply::Session(_) => Err(RuntimeError::Internal {
+            message: "unexpected session reply for destroy_session".to_owned(),
+        }),
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct TestHighlightSink {
+    pub(crate) spans: Vec<(u64, u64, u32, u32)>,
+    pub(crate) names: Vec<String>,
+}
+
+impl TestHighlightSink {
+    pub(crate) fn new() -> Self {
+        Self {
+            spans: Vec::new(),
+            names: Vec::new(),
+        }
+    }
+
+    pub(crate) fn vtable(&mut self) -> ManjaHighlightSinkV1 {
+        ManjaHighlightSinkV1 {
+            struct_size: std::mem::size_of::<ManjaHighlightSinkV1>() as u32,
+            user_data: std::ptr::from_mut(self).cast::<std::ffi::c_void>(),
+            emit: Some(Self::emit),
+        }
+    }
+
+    unsafe extern "C" fn emit(
+        user_data: *mut std::ffi::c_void,
+        spans_pointer: *const ManjaHighlightSpanV1,
+        span_count: usize,
+        names_pointer: *const ManjaString,
+        name_count: usize,
+    ) -> i32 {
+        if user_data.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        if (span_count > 0 && spans_pointer.is_null())
+            || (name_count > 0 && names_pointer.is_null())
+        {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        // SAFETY: the plugin supplies arrays of the declared counts for this call.
+        let raw_spans: &[ManjaHighlightSpanV1] = if span_count == 0 {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(spans_pointer, span_count) }
+        };
+        // SAFETY: the plugin supplies arrays of the declared counts for this call.
+        let raw_names: &[ManjaString] = if name_count == 0 {
+            &[]
+        } else {
+            unsafe { std::slice::from_raw_parts(names_pointer, name_count) }
+        };
+        let mut names = Vec::with_capacity(name_count);
+        for raw_name in raw_names {
+            // SAFETY: name strings are borrowed for this callback.
+            let Ok(name) = (unsafe { AbiConvert::string("name", *raw_name) }) else {
+                return ManjaStatus::INVALID_ARGUMENT;
+            };
+            names.push(name);
+        }
+        // SAFETY: user_data points to the live sink for this call.
+        let sink = unsafe { &mut *user_data.cast::<TestHighlightSink>() };
+        let offset = u32::try_from(sink.names.len()).unwrap_or(u32::MAX);
+        let mut local = Vec::with_capacity(span_count);
+        for raw in raw_spans {
+            let Some(highlight_id) = offset.checked_add(raw.highlight_id) else {
+                return ManjaStatus::LIMIT;
+            };
+            local.push((raw.start_byte, raw.end_byte, highlight_id, raw.flags));
+        }
+        sink.names.extend(names);
+        sink.spans.extend(local);
+        ManjaStatus::OK
+    }
+}
+
+pub(crate) fn syntax_highlight(
+    service: &PluginService<SyntaxService>,
+    session: ManjaSession,
+    document: u64,
+    version: u64,
+    start: u64,
+    end: u64,
+) -> Result<TestHighlightSink, RuntimeError> {
+    let mut sink = TestHighlightSink::new();
+    let vtable = sink.vtable();
+    match service.compute(SyntaxCall::Highlight {
+        session,
+        document,
+        version,
+        range: ManjaByteRange::new(start, end),
+        sink: vtable,
+    })? {
+        SyntaxReply::Done => Ok(sink),
+        SyntaxReply::Session(_) => Err(RuntimeError::Internal {
+            message: "unexpected session reply for highlight".to_owned(),
+        }),
+    }
 }

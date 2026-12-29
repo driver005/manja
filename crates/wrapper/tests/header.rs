@@ -35,7 +35,7 @@ fn generated_c_header_emits_guard_docs_refs_and_order() {
     assert!(header.contains("#define MANJA_PLUGIN_ABI_MINOR 1u"));
     assert!(header.contains("#define MANJA_PLUGIN_ENTRY_SYMBOL \"manja_plugin_descriptor_v1\""));
     assert!(header.contains("#define MANJA_GRAMMAR_ABI_VERSION 15u"));
-    assert!(header.contains("typedef uint64_t ManjaSyntaxSession;"));
+    assert!(header.contains("typedef uint64_t ManjaSession;"));
     assert!(header.contains("typedef const void *(*ManjaGetGrammarFn)(void);"));
     assert!(header.contains(
         "typedef int32_t (*ManjaHighlightEmitFn)(void *user_data, const ManjaHighlightSpanV1 *spans, size_t span_count, const ManjaString *names, size_t name_count);"
@@ -49,19 +49,49 @@ fn generated_c_header_emits_guard_docs_refs_and_order() {
     assert!(header.contains(
         "typedef int32_t (*ManjaHostRegisterDocumentServiceFn)(void *host, const ManjaDocumentServiceV1 *service);"
     ));
+    assert!(header.contains(
+        "typedef int32_t (*ManjaHostRegisterLanguageServiceFn)(void *host, const ManjaLanguageServiceV1 *service);"
+    ));
+    assert!(header.contains(
+        "typedef int32_t (*ManjaSyntaxCreateSessionFn)(void *instance, const ManjaHostApiV1 *host, const ManjaLanguageCatalogV1 *catalog, uint64_t document, uint64_t version, ManjaSession *out_session);"
+    ));
+    assert!(!header.contains("ManjaHostRegisterLanguageFn"));
+    assert!(!header.contains("ManjaHostFindLanguageFn"));
+    assert!(header.contains(
+        "typedef int32_t (*ManjaLanguageDescriptorFn)(void *instance, const ManjaLanguageDescriptorV1 **out_language);"
+    ));
     assert!(header.contains("typedef struct ManjaString ManjaString;"));
     assert!(header.contains("/* Pointer to borrowed bytes. */"));
     assert!(header.contains("    const char *data;"));
     assert!(header.contains("    size_t len;"));
     assert!(header.contains("struct ManjaLanguageDescriptorV1 {"));
     assert!(header.contains("    const ManjaString *extensions;"));
+    assert!(header.contains("struct ManjaLanguageCatalogV1 {"));
+    assert!(header.contains("    const ManjaLanguageDescriptorV1 *primary;"));
+    assert!(header.contains("    const ManjaLanguageDescriptorV1 * const *languages;"));
+    assert!(header.contains("    size_t language_count;"));
     assert!(header.contains("struct ManjaDocumentServiceV1 {"));
+    assert!(header.contains("struct ManjaLanguageServiceV1 {"));
+    let language_service_struct_pos = header
+        .find("struct ManjaLanguageServiceV1 {")
+        .expect("language service struct");
+    let language_service_descriptor_pos = header
+        .find("    ManjaLanguageDescriptorFn descriptor;")
+        .expect("language service descriptor field");
+    let language_service_instance_pos = header
+        .find("    void *instance;\n    /* Returns a borrowed static language descriptor. */")
+        .expect("language service instance field");
+    assert!(language_service_struct_pos < language_service_instance_pos);
+    assert!(language_service_instance_pos < language_service_descriptor_pos);
     let document_length_pos = header
         .find("    ManjaDocumentLengthFn length;")
         .expect("document service length field");
     let document_read_pos = header
         .find("    ManjaDocumentReadFn read;")
         .expect("document service read field");
+    let language_service_descriptor_end =
+        language_service_descriptor_pos + "    ManjaLanguageDescriptorFn descriptor;".len();
+    assert!(header[language_service_descriptor_end..].contains("};"));
     assert!(document_length_pos < document_read_pos);
     let host_read_pos = header
         .find("    ManjaHostDocumentReadFn document_read;")
@@ -69,11 +99,13 @@ fn generated_c_header_emits_guard_docs_refs_and_order() {
     let register_document_service_pos = header
         .find("    ManjaHostRegisterDocumentServiceFn register_document_service;")
         .expect("host register_document_service field");
+    let register_language_service_pos = header
+        .find("    ManjaHostRegisterLanguageServiceFn register_language_service;")
+        .expect("host register_language_service field");
     assert!(host_read_pos < register_document_service_pos);
-    let host_struct_end = header
-        .find("    ManjaHostRegisterDocumentServiceFn register_document_service;")
-        .expect("host register_document_service field")
-        + "    ManjaHostRegisterDocumentServiceFn register_document_service;".len();
+    assert!(register_document_service_pos < register_language_service_pos);
+    let host_struct_end = register_language_service_pos
+        + "    ManjaHostRegisterLanguageServiceFn register_language_service;".len();
     assert!(header[host_struct_end..].contains("};"));
     assert!(header.contains("#define MANJA_ERR_INTERNAL (-8)"));
     assert!(header.contains("#define MANJA_ERR_PLUGIN (-9)"));
@@ -87,7 +119,7 @@ fn generated_c_header_emits_guard_docs_refs_and_order() {
         .find("typedef struct ManjaString ManjaString;")
         .expect("forward declaration position");
     let alias_pos = header
-        .find("typedef uint64_t ManjaSyntaxSession;")
+        .find("typedef uint64_t ManjaSession;")
         .expect("alias position");
     let callback_pos = header
         .find("typedef const void *(*ManjaGetGrammarFn)(void);")
@@ -170,6 +202,21 @@ _Static_assert(offsetof(ManjaDocumentServiceV1, read) <
 _Static_assert(offsetof(ManjaHostApiV1, document_read) <
                offsetof(ManjaHostApiV1, register_document_service),
                "register_document_service appended after document_read");
+_Static_assert(offsetof(ManjaHostApiV1, register_document_service) <
+               offsetof(ManjaHostApiV1, register_language_service),
+               "register_language_service appended after register_document_service");
+_Static_assert(offsetof(ManjaLanguageCatalogV1, primary) <
+               offsetof(ManjaLanguageCatalogV1, languages),
+               "language catalog languages follows primary");
+_Static_assert(offsetof(ManjaLanguageCatalogV1, languages) <
+               offsetof(ManjaLanguageCatalogV1, language_count),
+               "language catalog language_count follows languages");
+_Static_assert(offsetof(ManjaLanguageServiceV1, instance) <
+               offsetof(ManjaLanguageServiceV1, descriptor),
+               "language service descriptor follows instance");
+_Static_assert(offsetof(ManjaLanguageServiceV1, descriptor) <
+               sizeof(ManjaLanguageServiceV1),
+               "language service descriptor offset");
 int main(void) { return 0; }
 "#,
     );
@@ -183,6 +230,7 @@ int main(void) { return 0; }
 
     let root = TestDir::workspace_root();
     let fixture = [
+        root.join("crates/wrapper/tests/support/cplugin.c"),
         root.join("crates/runtime/tests/fixtures/cplugin.c"),
         root.join("crates/runtime/fixtures/cplugin.c"),
     ]

@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use runtime::ManjaStatus;
+use abi::ManjaStatus;
 
 #[cfg(test)]
 #[path = "../tests/error.rs"]

@@ -126,9 +126,9 @@ value = -9
 doc = "Plugin-side failure."
 
 [[aliases]]
-name = "ManjaSyntaxSession"
+name = "ManjaSession"
 type = "u64"
-doc = "Opaque syntax session handle owned by the syntax service plugin."
+doc = "Opaque generic session handle owned by a service plugin."
 
 [[callbacks]]
 name = "ManjaGetGrammarFn"
@@ -150,15 +150,15 @@ params = [
 
 [[callbacks]]
 name = "ManjaSyntaxCreateSessionFn"
-doc = "Starts a syntax session for a language and document version."
+doc = "Starts a syntax session from a resolved language catalog and document version."
 returns = "i32"
 params = [
     { name = "instance", type = "*mut c_void", context = true },
     { name = "host", type = "*const ManjaHostApiV1" },
-    { name = "language_id", type = "ManjaString" },
+    { name = "catalog", type = "*const ManjaLanguageCatalogV1" },
     { name = "document", type = "u64" },
     { name = "version", type = "u64" },
-    { name = "out_session", type = "*mut ManjaSyntaxSession" },
+    { name = "out_session", type = "*mut ManjaSession" },
 ]
 
 [[callbacks]]
@@ -167,7 +167,7 @@ doc = "Applies an incremental edit and reparses the document version."
 returns = "i32"
 params = [
     { name = "instance", type = "*mut c_void", context = true },
-    { name = "session", type = "ManjaSyntaxSession" },
+    { name = "session", type = "ManjaSession" },
     { name = "document", type = "u64" },
     { name = "delta", type = "*const ManjaEditDeltaV1" },
 ]
@@ -178,7 +178,7 @@ doc = "Queries highlights for a visible byte range."
 returns = "i32"
 params = [
     { name = "instance", type = "*mut c_void", context = true },
-    { name = "session", type = "ManjaSyntaxSession" },
+    { name = "session", type = "ManjaSession" },
     { name = "document", type = "u64" },
     { name = "version", type = "u64" },
     { name = "range", type = "ManjaByteRange" },
@@ -191,7 +191,7 @@ doc = "Releases a plugin-owned syntax session."
 returns = "void"
 params = [
     { name = "instance", type = "*mut c_void", context = true },
-    { name = "session", type = "ManjaSyntaxSession" },
+    { name = "session", type = "ManjaSession" },
 ]
 
 [[callbacks]]
@@ -205,31 +205,12 @@ params = [
 ]
 
 [[callbacks]]
-name = "ManjaHostRegisterLanguageFn"
-doc = "Registers a language descriptor. Host copies all borrowed data."
-returns = "i32"
-params = [
-    { name = "host", type = "*mut c_void", context = true },
-    { name = "language", type = "*const ManjaLanguageDescriptorV1" },
-]
-
-[[callbacks]]
 name = "ManjaHostRegisterSyntaxServiceFn"
 doc = "Registers the syntax service. Host copies the vtable."
 returns = "i32"
 params = [
     { name = "host", type = "*mut c_void", context = true },
     { name = "service", type = "*const ManjaSyntaxServiceV1" },
-]
-
-[[callbacks]]
-name = "ManjaHostFindLanguageFn"
-doc = "Returns the host-owned descriptor for a language ID."
-returns = "i32"
-params = [
-    { name = "host", type = "*mut c_void", context = true },
-    { name = "language_id", type = "ManjaString" },
-    { name = "out_language", type = "*mut *const ManjaLanguageDescriptorV1" },
 ]
 
 [[callbacks]]
@@ -292,6 +273,15 @@ params = [
 ]
 
 [[callbacks]]
+name = "ManjaHostRegisterLanguageServiceFn"
+doc = "Registers the language service. Host copies the vtable."
+returns = "i32"
+params = [
+    { name = "host", type = "*mut c_void", context = true },
+    { name = "service", type = "*const ManjaLanguageServiceV1" },
+]
+
+[[callbacks]]
 name = "ManjaPluginActivateFn"
 doc = "Registers plugin contributions with the host."
 returns = "i32"
@@ -310,6 +300,15 @@ name = "ManjaPluginDescriptorFn"
 doc = "Exported dynamic-plugin entry point type."
 returns = "*const ManjaPluginDescriptorV1"
 params = []
+
+[[callbacks]]
+name = "ManjaLanguageDescriptorFn"
+doc = "Returns a borrowed static language descriptor."
+returns = "i32"
+params = [
+    { name = "instance", type = "*mut c_void", context = true },
+    { name = "out_language", type = "*mut *const ManjaLanguageDescriptorV1" },
+]
 
 [[structs]]
 name = "ManjaString"
@@ -342,7 +341,7 @@ fields = [
 
 [[structs]]
 name = "ManjaLanguageDescriptorV1"
-doc = "Language contribution registered by a language plugin."
+doc = "Language contribution exposed by a language plugin."
 rust_derives = ["Clone", "Copy"]
 helpers = ["empty"]
 fields = [
@@ -366,6 +365,16 @@ fields = [
     { name = "tags_query", type = "ManjaString", doc = "Tags/outline query source." },
     { name = "grammar_abi_version", type = "u32", doc = "Tree-sitter language ABI version supplied by the grammar." },
     { name = "get_grammar", type = "ManjaGetGrammarFn", doc = "Returns a borrowed tree-sitter TSLanguage pointer." },
+]
+
+[[structs]]
+name = "ManjaLanguageCatalogV1"
+doc = "Language descriptors supplied to a syntax session."
+rust_derives = ["Clone", "Copy", "Debug", "Eq", "PartialEq"]
+fields = [
+    { name = "primary", type = "*const ManjaLanguageDescriptorV1", doc = "Resolved primary language descriptor." },
+    { name = "languages", type = "*const *const ManjaLanguageDescriptorV1", doc = "All active language descriptors for injection lookup." },
+    { name = "language_count", type = "usize", doc = "Number of entries in languages." },
 ]
 
 [[structs]]
@@ -409,7 +418,7 @@ fields = [
     { name = "abi_major", type = "u32", doc = "ABI major version." },
     { name = "abi_minor", type = "u32", doc = "ABI minor version." },
     { name = "instance", type = "*mut c_void", doc = "Plugin-owned instance passed to every function." },
-    { name = "create_session", type = "ManjaSyntaxCreateSessionFn", doc = "Starts a syntax session for a language and document version." },
+    { name = "create_session", type = "ManjaSyntaxCreateSessionFn", doc = "Starts a syntax session from a resolved language catalog and document version." },
     { name = "apply_edit", type = "ManjaSyntaxApplyEditFn", doc = "Applies an incremental edit and reparses the document version." },
     { name = "highlight", type = "ManjaSyntaxHighlightFn", doc = "Queries highlights for a visible byte range." },
     { name = "destroy_session", type = "ManjaSyntaxDestroySessionFn", doc = "Releases a plugin-owned syntax session." },
@@ -438,12 +447,11 @@ fields = [
     { name = "abi_minor", type = "u32", doc = "ABI minor version." },
     { name = "host", type = "*mut c_void", doc = "Host-owned runtime context." },
     { name = "log", type = "ManjaHostLogFn", doc = "Writes one diagnostic/log line." },
-    { name = "register_language", type = "ManjaHostRegisterLanguageFn", doc = "Registers a language descriptor. Host copies all borrowed data." },
     { name = "register_syntax_service", type = "ManjaHostRegisterSyntaxServiceFn", doc = "Registers the syntax service. Host copies the vtable." },
-    { name = "find_language", type = "ManjaHostFindLanguageFn", doc = "Returns the host-owned descriptor for a language ID." },
     { name = "document_length", type = "ManjaHostDocumentLengthFn", doc = "Returns the byte length of a document version." },
     { name = "document_read", type = "ManjaHostDocumentReadFn", doc = "Copies bytes from a document version into the caller's buffer." },
     { name = "register_document_service", type = "ManjaHostRegisterDocumentServiceFn", doc = "Registers the document service. Host copies the vtable." },
+    { name = "register_language_service", type = "ManjaHostRegisterLanguageServiceFn", doc = "Registers the language service. Host copies the vtable." },
 ]
 
 [[structs]]
@@ -459,6 +467,18 @@ fields = [
     { name = "version", type = "ManjaString", doc = "Plugin version string." },
     { name = "activate", type = "ManjaPluginActivateFn", doc = "Registers contributions with the host." },
     { name = "deactivate", type = "ManjaPluginDeactivateFn", doc = "Releases plugin-owned contributions." },
+]
+
+[[structs]]
+name = "ManjaLanguageServiceV1"
+doc = "Language service vtable returning the plugin's language descriptor."
+rust_derives = ["Clone", "Copy"]
+fields = [
+    { name = "struct_size", type = "u32", doc = "Size of this struct in bytes." },
+    { name = "abi_major", type = "u32", doc = "ABI major version." },
+    { name = "abi_minor", type = "u32", doc = "ABI minor version." },
+    { name = "instance", type = "*mut c_void", doc = "Plugin-owned instance passed to every function." },
+    { name = "descriptor", type = "ManjaLanguageDescriptorFn", doc = "Returns a borrowed static language descriptor." },
 ]
 
 [[rust_structs]]
@@ -539,7 +559,7 @@ target = "syntax service"
 derives = ["Clone", "Copy"]
 fields = [
     { name = "instance", from = "instance", kind = "copy", doc = "Plugin-owned instance passed to every function." },
-    { name = "create_session", from = "create_session", kind = "copy", doc = "Starts a syntax session for a language and document version." },
+    { name = "create_session", from = "create_session", kind = "copy", doc = "Starts a syntax session from a resolved language catalog and document version." },
     { name = "apply_edit", from = "apply_edit", kind = "copy", doc = "Applies an incremental edit and reparses the document version." },
     { name = "highlight", from = "highlight", kind = "copy", doc = "Queries highlights for a visible byte range." },
     { name = "destroy_session", from = "destroy_session", kind = "copy", doc = "Releases a plugin-owned syntax session." },
@@ -567,6 +587,20 @@ require = [
     { field = "read", rule = "callback" },
 ]
 
+[[rust_structs]]
+name = "LanguageService"
+source = "ManjaLanguageServiceV1"
+doc = "Validated language service vtable with owned instance pointer and descriptor callback."
+target = "language service"
+derives = ["Clone", "Copy"]
+fields = [
+    { name = "instance", from = "instance", kind = "copy", doc = "Plugin-owned instance passed to every function." },
+    { name = "descriptor", from = "descriptor", kind = "copy", doc = "Returns a borrowed static language descriptor." },
+]
+require = [
+    { field = "descriptor", rule = "callback" },
+]
+
 [[interfaces]]
 name = "host"
 struct_name = "ManjaHostApiV1"
@@ -576,12 +610,11 @@ glue_name = "HostGlue"
 doc = "Handler methods backing generated ManjaHostApiV1 trampolines."
 callbacks = [
     { field = "log", callback = "ManjaHostLogFn", method = "log", panic = "ignore", doc = "Writes one diagnostic/log line." },
-    { field = "register_language", callback = "ManjaHostRegisterLanguageFn", method = "register_language", panic = "error", doc = "Registers a language descriptor supplied by the plugin." },
     { field = "register_syntax_service", callback = "ManjaHostRegisterSyntaxServiceFn", method = "register_syntax_service", panic = "error", doc = "Registers the plugin syntax service vtable." },
-    { field = "find_language", callback = "ManjaHostFindLanguageFn", method = "find_language", panic = "error", doc = "Looks up a host-owned language descriptor by ID." },
     { field = "document_length", callback = "ManjaHostDocumentLengthFn", method = "document_length", panic = "error", doc = "Returns the byte length of a document version." },
     { field = "document_read", callback = "ManjaHostDocumentReadFn", method = "document_read", panic = "error", doc = "Copies document bytes into the caller's buffer." },
     { field = "register_document_service", callback = "ManjaHostRegisterDocumentServiceFn", method = "register_document_service", panic = "error", doc = "Registers the plugin document service vtable." },
+    { field = "register_language_service", callback = "ManjaHostRegisterLanguageServiceFn", method = "register_language_service", panic = "error", doc = "Registers the plugin language service vtable." },
 ]
 
 [[interfaces]]
@@ -590,12 +623,14 @@ struct_name = "ManjaSyntaxServiceV1"
 context_field = "instance"
 trait_name = "SyntaxServiceHandler"
 glue_name = "SyntaxServiceGlue"
+call_enum = "SyntaxCall"
+reply_enum = "SyntaxReply"
 doc = "Handler methods backing generated ManjaSyntaxServiceV1 trampolines."
 callbacks = [
-    { field = "create_session", callback = "ManjaSyntaxCreateSessionFn", method = "create_session", panic = "error", doc = "Starts a syntax session for a language and document version." },
-    { field = "apply_edit", callback = "ManjaSyntaxApplyEditFn", method = "apply_edit", panic = "error", doc = "Applies an incremental edit and reparses the document version." },
-    { field = "highlight", callback = "ManjaSyntaxHighlightFn", method = "highlight", panic = "error", doc = "Queries highlights for a visible byte range." },
-    { field = "destroy_session", callback = "ManjaSyntaxDestroySessionFn", method = "destroy_session", panic = "ignore", doc = "Releases a plugin-owned syntax session." },
+    { field = "create_session", callback = "ManjaSyntaxCreateSessionFn", method = "create_session", panic = "error", doc = "Starts a syntax session from a resolved language catalog and document version.", call = { variant = "CreateSession", host_param = "host", args = [ { param = "catalog", field = "catalog", kind = "ref" }, { param = "document", field = "document", kind = "copy" }, { param = "version", field = "version", kind = "copy" } ], reply = { variant = "Session", kind = "out", param = "out_session" } } },
+    { field = "apply_edit", callback = "ManjaSyntaxApplyEditFn", method = "apply_edit", panic = "error", doc = "Applies an incremental edit and reparses the document version.", call = { variant = "ApplyEdit", args = [ { param = "session", field = "session", kind = "copy" }, { param = "document", field = "document", kind = "copy" }, { param = "delta", field = "delta", kind = "ref" } ], reply = { variant = "Done", kind = "done" } } },
+    { field = "highlight", callback = "ManjaSyntaxHighlightFn", method = "highlight", panic = "error", doc = "Queries highlights for a visible byte range.", call = { variant = "Highlight", args = [ { param = "session", field = "session", kind = "copy" }, { param = "document", field = "document", kind = "copy" }, { param = "version", field = "version", kind = "copy" }, { param = "range", field = "range", kind = "copy" }, { param = "sink", field = "sink", kind = "ref" } ], reply = { variant = "Done", kind = "done" } } },
+    { field = "destroy_session", callback = "ManjaSyntaxDestroySessionFn", method = "destroy_session", panic = "ignore", doc = "Releases a plugin-owned syntax session. Missing destroy callbacks are treated as already destroyed.", call = { variant = "DestroySession", missing = "ok", args = [ { param = "session", field = "session", kind = "copy" } ], reply = { variant = "Done", kind = "done" } } },
 ]
 
 [[interfaces]]
@@ -604,8 +639,24 @@ struct_name = "ManjaDocumentServiceV1"
 context_field = "instance"
 trait_name = "DocumentServiceHandler"
 glue_name = "DocumentServiceGlue"
+call_enum = "DocumentCall"
+reply_enum = "DocumentReply"
 doc = "Handler methods backing generated ManjaDocumentServiceV1 trampolines."
 callbacks = [
-    { field = "length", callback = "ManjaDocumentLengthFn", method = "length", panic = "error", doc = "Returns the byte length of a document version." },
-    { field = "read", callback = "ManjaDocumentReadFn", method = "read", panic = "error", doc = "Copies bytes from a document version into the caller's buffer." },
+    { field = "length", callback = "ManjaDocumentLengthFn", method = "length", panic = "error", doc = "Returns the byte length of a document version.", call = { variant = "Length", args = [ { param = "document", field = "document", kind = "copy" }, { param = "version", field = "version", kind = "copy" } ], reply = { variant = "Length", kind = "out", param = "out_length" } } },
+    { field = "read", callback = "ManjaDocumentReadFn", method = "read", panic = "error", doc = "Copies bytes from a document version into the caller's buffer.", call = { variant = "Read", args = [ { param = "document", field = "document", kind = "copy" }, { param = "version", field = "version", kind = "copy" }, { param = "offset", field = "offset", kind = "copy" }, { param = "capacity", field = "capacity", kind = "copy" } ], reply = { variant = "Read", kind = "buffer", buffer_param = "buffer", capacity_param = "capacity", written_param = "out_written" } } },
+]
+
+[[interfaces]]
+name = "language_service"
+struct_name = "ManjaLanguageServiceV1"
+context_field = "instance"
+trait_name = "LanguageServiceHandler"
+glue_name = "LanguageServiceGlue"
+call_enum = "LanguageCall"
+reply_enum = "LanguageReply"
+multiple = true
+doc = "Handler methods backing generated ManjaLanguageServiceV1 trampolines."
+callbacks = [
+    { field = "descriptor", callback = "ManjaLanguageDescriptorFn", method = "descriptor", panic = "error", doc = "Returns a borrowed static language descriptor.", call = { variant = "Descriptor", args = [], reply = { variant = "Descriptor", kind = "out", param = "out_language" } } },
 ]

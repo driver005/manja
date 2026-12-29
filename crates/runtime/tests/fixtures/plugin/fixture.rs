@@ -1,11 +1,22 @@
 use super::*;
 
-
 pub(super) struct RustFixture;
 
 impl RustFixture {
     pub(super) unsafe extern "C" fn get_grammar() -> *const c_void {
         &GRAMMAR_MARKER as *const u8 as *const c_void
+    }
+
+    pub(super) unsafe extern "C" fn language_descriptor(
+        _instance: *mut c_void,
+        out_language: *mut *const ManjaLanguageDescriptorV1,
+    ) -> i32 {
+        if out_language.is_null() {
+            return -1;
+        }
+        // SAFETY: out_language was checked non-null and the descriptor is static.
+        unsafe { out_language.write(&LANGUAGE_DESCRIPTOR) };
+        0
     }
 
     pub(super) unsafe extern "C" fn activate(host: *const ManjaHostApiV1) -> i32 {
@@ -16,10 +27,7 @@ impl RustFixture {
         let Some(log) = api.log else {
             return -1;
         };
-        let Some(register_language) = api.register_language else {
-            return -1;
-        };
-        let Some(find_language) = api.find_language else {
+        let Some(register_language_service) = api.register_language_service else {
             return -1;
         };
         let Some(document_length) = api.document_length else {
@@ -28,7 +36,7 @@ impl RustFixture {
         let Some(document_read) = api.document_read else {
             return -1;
         };
-        if api.register_document_service.is_none() {
+        if api.register_document_service.is_none() || api.register_syntax_service.is_none() {
             return -1;
         }
         unsafe {
@@ -38,42 +46,16 @@ impl RustFixture {
                 ManjaString::from_bytes(b"rust fixture activate"),
             );
         }
-        let language = ManjaLanguageDescriptorV1 {
-            struct_size: mem::size_of::<ManjaLanguageDescriptorV1>() as u32,
+        let language_service = ManjaLanguageServiceV1 {
+            struct_size: mem::size_of::<ManjaLanguageServiceV1>() as u32,
             abi_major: 1,
             abi_minor: 1,
-            id: ManjaString::from_bytes(b"rust_fixture"),
-            display_name: ManjaString::from_bytes(b"Rust Fixture"),
-            extensions: EXTENSIONS.as_ptr(),
-            extension_count: EXTENSIONS.len(),
-            filenames: FILENAMES.as_ptr(),
-            filename_count: FILENAMES.len(),
-            line_comment: ManjaString::from_bytes(b"//"),
-            block_comment_start: ManjaString::from_bytes(b"/*"),
-            block_comment_end: ManjaString::from_bytes(b"*/"),
-            brackets: BRACKETS.as_ptr(),
-            bracket_count: BRACKETS.len(),
-            highlights_query: ManjaString::from_bytes(b"(identifier) @variable.rust"),
-            injections_query: ManjaString::from_bytes(b""),
-            locals_query: ManjaString::from_bytes(b""),
-            tags_query: ManjaString::from_bytes(b""),
-            grammar_abi_version: 15,
-            get_grammar: Some(Self::get_grammar),
+            instance: ptr::null_mut(),
+            descriptor: Some(Self::language_descriptor),
         };
-        let status = unsafe { register_language(api.host, &language) };
+        let status = unsafe { register_language_service(api.host, &language_service) };
         if status != 0 {
             return status;
-        }
-        let mut found: *const ManjaLanguageDescriptorV1 = ptr::null();
-        let status = unsafe {
-            find_language(
-                api.host,
-                ManjaString::from_bytes(b"rust_fixture"),
-                &mut found,
-            )
-        };
-        if status != 0 || found.is_null() {
-            return -8;
         }
         let mut length = 0_u64;
         let status = unsafe { document_length(api.host, 99, 4, &mut length) };

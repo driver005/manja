@@ -48,10 +48,10 @@ impl SyntaxServiceHandler for PluginCore {
     fn create_session(
         &self,
         host: *const ManjaHostApiV1,
-        language_id: ManjaString,
+        catalog: *const ManjaLanguageCatalogV1,
         document: u64,
         version: u64,
-        out_session: *mut ManjaSyntaxSession,
+        out_session: *mut ManjaSession,
     ) -> i32 {
         if out_session.is_null() {
             return ManjaStatus::INVALID_ARGUMENT;
@@ -71,18 +71,26 @@ impl SyntaxServiceHandler for PluginCore {
             Ok(binding) => binding,
             Err(status) => return status,
         };
-        let Some(language) = language_id.to_str().filter(|id| !id.is_empty()) else {
+        if catalog.is_null() {
             return ManjaStatus::INVALID_ARGUMENT;
-        };
-        let pointer = match binding.find_language(language) {
-            Ok(pointer) => pointer,
-            Err(status) => return status,
-        };
-        let runtime = match LanguageRuntime::from_descriptor_ptr(pointer) {
+        }
+        // SAFETY: checked non-null and the host supplies a readable catalog for
+        // the duration of this call; the struct is copied before returning.
+        let catalog = unsafe { *catalog };
+        if catalog.primary.is_null() {
+            return ManjaStatus::NOT_FOUND;
+        }
+        if catalog.language_count > 0 && catalog.languages.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        let runtime = match LanguageRuntime::from_descriptor_ptr(catalog.primary) {
             Ok(runtime) => Arc::new(runtime),
             Err(error) => return error.status_code(),
         };
-        let resolver: Arc<dyn RuntimeResolver> = Arc::new(HostRuntimeResolver::new(binding));
+        // SAFETY: the catalog list pointer/count were validated above and the
+        // host contract guarantees the listed pointers remain valid for reads.
+        let resolver: Arc<dyn RuntimeResolver> =
+            Arc::new(unsafe { HostRuntimeResolver::from_catalog(&catalog) });
         let text = match HostText::new(binding, document, version) {
             Ok(text) => text,
             Err(status) => return status,
@@ -124,7 +132,7 @@ impl SyntaxServiceHandler for PluginCore {
 
     fn apply_edit(
         &self,
-        session: ManjaSyntaxSession,
+        session: ManjaSession,
         document: u64,
         delta: *const ManjaEditDeltaV1,
     ) -> i32 {
@@ -237,7 +245,7 @@ impl SyntaxServiceHandler for PluginCore {
 
     fn highlight(
         &self,
-        session: ManjaSyntaxSession,
+        session: ManjaSession,
         document: u64,
         version: u64,
         range: ManjaByteRange,
@@ -386,7 +394,7 @@ impl SyntaxServiceHandler for PluginCore {
         }
     }
 
-    fn destroy_session(&self, session: ManjaSyntaxSession) {
+    fn destroy_session(&self, session: ManjaSession) {
         if !self.is_service_instance() {
             return;
         }

@@ -6,9 +6,7 @@ use quote::{format_ident, quote};
 use crate::error::GeneratorError;
 use crate::schema::{AbiType, Schema};
 use crate::support::RustSupport;
-use crate::types::{
-    FieldDef, RustFieldDef, RustRequireDef, RustStructDef, RustValidateDef, StructDef,
-};
+use crate::types::{CallbackDef, FieldDef, InterfaceDef, RustFieldDef, RustStructDef, StructDef};
 
 /// Renders `crates/abi/src/convert.rs`.
 pub struct ConvertEmitter<'a> {
@@ -40,6 +38,7 @@ impl<'a> ConvertEmitter<'a> {
         for item in &self.schema.rust_structs {
             conversions.push(self.emit_struct_conversion(item)?);
         }
+        let service_dispatch = self.emit_service_dispatch()?;
         Ok(quote! {
             use crate::*;
             use std::ffi::c_void;
@@ -47,6 +46,7 @@ impl<'a> ConvertEmitter<'a> {
             #error_impl
             #helpers
             #(#conversions)*
+            #service_dispatch
         })
     }
 
@@ -306,6 +306,258 @@ impl<'a> ConvertEmitter<'a> {
         }
     }
 
+    fn emit_service_dispatch(&self) -> Result<TokenStream, GeneratorError> {
+        let mut impls = Vec::new();
+        for interface in &self.schema.interfaces {
+            if interface.call_enum.is_some() {
+                impls.push(self.emit_service_impl(interface)?);
+            }
+        }
+        Ok(quote! { #(#impls)* })
+    }
+
+    fn emit_service_impl(&self, interface: &InterfaceDef) -> Result<TokenStream, GeneratorError> {
+        let call_enum = interface
+            .call_enum
+            .as_deref()
+            .ok_or_else(|| GeneratorError::schema("service interface missing call_enum"))?;
+        let reply_enum = interface
+            .reply_enum
+            .as_deref()
+            .ok_or_else(|| GeneratorError::schema("service interface missing reply_enum"))?;
+        let owned = self
+            .schema
+            .rust_structs
+            .iter()
+            .find(|item| item.source == interface.struct_name)
+            .ok_or_else(|| {
+                GeneratorError::schema(format!(
+                    "service interface {} requires an owned rust struct",
+                    interface.name
+                ))
+            })?;
+        let owned_ident = format_ident!("{}", owned.name);
+        let call_ident = format_ident!("{}", call_enum);
+        let reply_ident = format_ident!("{}", reply_enum);
+        let context_ident = format_ident!("{}", interface.context_field);
+        let mut arms = Vec::new();
+        for mapping in &interface.callbacks {
+            let call = mapping
+                .call
+                .as_ref()
+                .ok_or_else(|| GeneratorError::schema("service callback missing call metadata"))?;
+            let callback = self.callback(&mapping.callback)?;
+            let variant_ident = format_ident!("{}", call.variant);
+            let reply_variant = format_ident!("{}", call.reply.variant);
+            let field_ident = format_ident!("{}", mapping.field);
+            let bindings: Vec<_> = call
+                .args
+                .iter()
+                .map(|arg| format_ident!("{}", arg.field))
+                .collect();
+            let missing_branch = if call.missing.as_deref().unwrap_or("error") == "ok" {
+                quote! { return Ok(#reply_ident::#reply_variant); }
+            } else {
+                quote! { return Err(ManjaStatus::INVALID_ARGUMENT); }
+            };
+            let mut setup = Vec::new();
+            let mut capacity_ident = None;
+            match call.reply.kind.as_str() {
+                "done" => {}
+                "out" => {
+                    let param_name = call.reply.param.as_deref().ok_or_else(|| {
+                        GeneratorError::schema(format!(
+                            "service call `{}` out reply requires param",
+                            call.variant
+                        ))
+                    })?;
+                    let param = callback
+                        .params
+                        .iter()
+                        .find(|param| param.name == param_name)
+                        .ok_or_else(|| {
+                            GeneratorError::schema(format!(
+                                "service call `{}` missing out param `{param_name}`",
+                                call.variant
+                            ))
+                        })?;
+                    let AbiType::Pointer { target, .. } = AbiType::parse(&param.abi_type)? else {
+                        return Err(GeneratorError::schema(format!(
+                            "service call `{}` out param must be a pointer",
+                            call.variant
+                        )));
+                    };
+                    let ty = RustSupport::type_tokens(&target);
+                    let initial = self.out_value_initial(&target)?;
+                    setup.push(quote! {
+                        let mut out_value: #ty = #initial;
+                    });
+                }
+                "buffer" => {
+                    let capacity_param = call.reply.capacity_param.as_deref().ok_or_else(|| {
+                        GeneratorError::schema(format!(
+                            "service call `{}` buffer reply requires capacity_param",
+                            call.variant
+                        ))
+                    })?;
+                    let capacity_arg = call
+                        .args
+                        .iter()
+                        .find(|arg| arg.param == capacity_param)
+                        .ok_or_else(|| {
+                            GeneratorError::schema(format!(
+                                "service call `{}` capacity_param `{capacity_param}` must be an arg",
+                                call.variant
+                            ))
+                        })?;
+                    let capacity = format_ident!("{}", capacity_arg.field);
+                    capacity_ident = Some(capacity.clone());
+                    setup.push(quote! {
+                        if #capacity > MAX_STRING_BYTES {
+                            return Err(ManjaStatus::LIMIT);
+                        }
+                        let mut buffer = vec![0_u8; #capacity];
+                        let mut written = 0_usize;
+                    });
+                }
+                other => {
+                    return Err(GeneratorError::schema(format!(
+                        "service call `{}` has unknown reply kind `{other}`",
+                        call.variant
+                    )));
+                }
+            }
+            let mut args = Vec::new();
+            for param in &callback.params {
+                if param.context {
+                    args.push(quote! { self.#context_ident });
+                    continue;
+                }
+                if call.host_param.as_deref() == Some(param.name.as_str()) {
+                    args.push(quote! { host });
+                    continue;
+                }
+                if call.reply.kind == "out"
+                    && call.reply.param.as_deref() == Some(param.name.as_str())
+                {
+                    args.push(quote! { &mut out_value });
+                    continue;
+                }
+                if call.reply.kind == "buffer" {
+                    if call.reply.buffer_param.as_deref() == Some(param.name.as_str()) {
+                        args.push(quote! { buffer.as_mut_ptr() });
+                        continue;
+                    }
+                    if call.reply.written_param.as_deref() == Some(param.name.as_str()) {
+                        args.push(quote! { &mut written });
+                        continue;
+                    }
+                }
+                let Some(arg) = call.args.iter().find(|arg| arg.param == param.name) else {
+                    return Err(GeneratorError::schema(format!(
+                        "service call `{}` does not map parameter `{}`",
+                        call.variant, param.name
+                    )));
+                };
+                let field = format_ident!("{}", arg.field);
+                match arg.kind.as_str() {
+                    "string" => args.push(quote! { ManjaString::from_text(&#field) }),
+                    "copy" => args.push(quote! { #field }),
+                    "ref" => args.push(quote! { &#field }),
+                    other => {
+                        return Err(GeneratorError::schema(format!(
+                            "service call `{}` arg `{}` has unknown kind `{other}`",
+                            call.variant, arg.param
+                        )));
+                    }
+                }
+            }
+            let invoke = if callback.returns == "void" {
+                quote! {
+                    unsafe { callback(#(#args),*) };
+                }
+            } else {
+                quote! {
+                    let status = unsafe { callback(#(#args),*) };
+                    if status != ManjaStatus::OK {
+                        return Err(status);
+                    }
+                }
+            };
+            let reply_expr = match call.reply.kind.as_str() {
+                "done" => quote! { Ok(#reply_ident::#reply_variant) },
+                "out" => quote! { Ok(#reply_ident::#reply_variant(out_value)) },
+                "buffer" => {
+                    let capacity = capacity_ident.clone().ok_or_else(|| {
+                        GeneratorError::schema("service buffer reply missing capacity field")
+                    })?;
+                    quote! {
+                        let written = written.min(#capacity);
+                        buffer.truncate(written);
+                        Ok(#reply_ident::#reply_variant(buffer))
+                    }
+                }
+                _ => TokenStream::new(),
+            };
+            arms.push(quote! {
+                #call_ident::#variant_ident { #(#bindings),* } => {
+                    let Some(callback) = self.#field_ident else {
+                        #missing_branch
+                    };
+                    #(#setup)*
+                    #invoke
+                    #reply_expr
+                }
+            });
+        }
+        let compute_doc = RustSupport::doc(&format!(
+            "Dispatches a typed call through the validated `{}` callbacks.",
+            interface.struct_name
+        ));
+        let multiple = interface.multiple;
+        Ok(quote! {
+            impl ServiceVtable for #owned_ident {
+                const MULTIPLE: bool = #multiple;
+                type Call = #call_ident;
+                type Reply = #reply_ident;
+
+                #compute_doc
+                unsafe fn compute(
+                    &self,
+                    host: *const ManjaHostApiV1,
+                    call: Self::Call,
+                ) -> Result<Self::Reply, i32> {
+                    let _ = host;
+                    match call {
+                        #(#arms)*
+                    }
+                }
+            }
+        })
+    }
+
+    fn callback(&self, name: &str) -> Result<&CallbackDef, GeneratorError> {
+        self.schema
+            .find_callback(name)
+            .ok_or_else(|| GeneratorError::schema(format!("unknown callback `{name}`")))
+    }
+
+    fn out_value_initial(&self, ty: &AbiType) -> Result<TokenStream, GeneratorError> {
+        match ty {
+            AbiType::Pointer { mutable: true, .. } => Ok(quote! { std::ptr::null_mut() }),
+            AbiType::Pointer { mutable: false, .. } => Ok(quote! { std::ptr::null() }),
+            AbiType::Named(name) => {
+                let Some(alias) = self.schema.aliases.iter().find(|alias| alias.name == *name)
+                else {
+                    return Ok(quote! { 0 });
+                };
+                let inner = AbiType::parse(&alias.abi_type)?;
+                self.out_value_initial(&inner)
+            }
+            _ => Ok(quote! { 0 }),
+        }
+    }
+
     fn emit_struct_conversion(&self, item: &RustStructDef) -> Result<TokenStream, GeneratorError> {
         if self.schema.find_struct(&item.source).is_none() {
             return Err(GeneratorError::schema(format!(
@@ -314,7 +566,6 @@ impl<'a> ConvertEmitter<'a> {
             )));
         }
         let source_ident = format_ident!("{}", item.source);
-        let owned_ident = format_ident!("{}", item.name);
         let to_rust = self.emit_to_rust(item)?;
         let validated = if item.header {
             self.emit_copy_validated(item)
@@ -322,16 +573,11 @@ impl<'a> ConvertEmitter<'a> {
             TokenStream::new()
         };
         let copy_methods = self.emit_copy_methods(item)?;
-        let validate_require = self.emit_validate_require(item)?;
         Ok(quote! {
             impl #source_ident {
                 #to_rust
                 #validated
                 #copy_methods
-            }
-
-            impl #owned_ident {
-                #validate_require
             }
         })
     }
@@ -600,212 +846,5 @@ impl<'a> ConvertEmitter<'a> {
                     item.name, field.name, field.from
                 ))
             })
-    }
-
-    fn emit_validate_require(&self, item: &RustStructDef) -> Result<TokenStream, GeneratorError> {
-        let validate_doc = RustSupport::doc("Validates copied field values of this descriptor.");
-        let require_doc = RustSupport::doc("Checks required callbacks of this descriptor.");
-        let mut checks = Vec::new();
-        for rule in &item.validate {
-            checks.push(self.emit_validate_rule(item, rule)?);
-        }
-        let mut requirements = Vec::new();
-        for rule in &item.require {
-            requirements.push(self.emit_require_rule(item, rule)?);
-        }
-        Ok(quote! {
-            #validate_doc
-            pub fn validate(&self) -> Result<(), AbiError> {
-                #(#checks)*
-                Ok(())
-            }
-
-            #require_doc
-            pub fn require(&self) -> Result<(), AbiError> {
-                #(#requirements)*
-                Ok(())
-            }
-        })
-    }
-
-    fn emit_validate_rule(
-        &self,
-        item: &RustStructDef,
-        rule: &RustValidateDef,
-    ) -> Result<TokenStream, GeneratorError> {
-        let field_ident = format_ident!("{}", rule.field);
-        let condition = match rule.rule.as_str() {
-            "plugin_id" => quote! { !AbiConvert::valid_plugin_id(&self.#field_ident) },
-            "semver" => quote! { !AbiConvert::valid_semver(&self.#field_ident) },
-            "non_empty" => quote! { self.#field_ident.is_empty() },
-            "extensions" => quote! {
-                self.#field_ident
-                    .iter()
-                    .any(|value| value.is_empty() || value.starts_with('.') || value.contains('/'))
-            },
-            "non_empty_items" => quote! {
-                self.#field_ident.iter().any(String::is_empty)
-            },
-            "non_empty_pairs" => quote! {
-                self.#field_ident
-                    .iter()
-                    .any(|pair| pair.open.is_empty() || pair.close.is_empty())
-            },
-            "range" => {
-                let min = rule.min.ok_or_else(|| {
-                    GeneratorError::schema(format!(
-                        "rust struct {} range validation on `{}` requires min",
-                        item.name, rule.field
-                    ))
-                })?;
-                let max = rule.max.ok_or_else(|| {
-                    GeneratorError::schema(format!(
-                        "rust struct {} range validation on `{}` requires max",
-                        item.name, rule.field
-                    ))
-                })?;
-                let min = RustSupport::int_tokens(i64::from(min));
-                let max = RustSupport::int_tokens(i64::from(max));
-                quote! { !(#min..=#max).contains(&self.#field_ident) }
-            }
-            other => {
-                return Err(GeneratorError::schema(format!(
-                    "rust struct {} has unknown validation rule `{other}`",
-                    item.name
-                )));
-            }
-        };
-        let error_field = rule.error_field.as_deref().unwrap_or(rule.field.as_str());
-        let message = self.validate_message(rule);
-        let status = if let Some(status) = &rule.status {
-            let status = format_ident!("{}", status);
-            quote! { ManjaStatus::#status }
-        } else {
-            quote! { ManjaStatus::INVALID_ARGUMENT }
-        };
-        let error = quote! {
-            AbiConvert::invalid(#error_field, #message, #status)
-        };
-        let error = self.attach_context(item, &rule.field, error);
-        Ok(quote! {
-            if #condition {
-                return Err(#error);
-            }
-        })
-    }
-
-    fn validate_message(&self, rule: &RustValidateDef) -> TokenStream {
-        if let Some(message) = &rule.message {
-            return quote! { #message };
-        }
-        let field_ident = format_ident!("{}", rule.field);
-        match rule.rule.as_str() {
-            "plugin_id" => quote! { format!("invalid plugin id {:?}", self.#field_ident) },
-            "semver" => quote! { format!("invalid plugin version {:?}", self.#field_ident) },
-            "non_empty" => {
-                let message = format!("{} must not be empty", rule.field);
-                quote! { #message }
-            }
-            "extensions" => {
-                let message = format!("{} contains an invalid extension", rule.field);
-                quote! { #message }
-            }
-            "non_empty_items" => {
-                let message = format!("{} entries must not be empty", rule.field);
-                quote! { #message }
-            }
-            "non_empty_pairs" => {
-                let message = format!(
-                    "{} pairs must have non-empty open and close delimiters",
-                    rule.field
-                );
-                quote! { #message }
-            }
-            "range" => {
-                let min = rule.min.unwrap_or_default();
-                let max = rule.max.unwrap_or_default();
-                let message = format!("{} must be between {min} and {max}", rule.field);
-                quote! { #message }
-            }
-            _ => {
-                let message = format!("{} is invalid", rule.field);
-                quote! { #message }
-            }
-        }
-    }
-
-    fn emit_require_rule(
-        &self,
-        item: &RustStructDef,
-        rule: &RustRequireDef,
-    ) -> Result<TokenStream, GeneratorError> {
-        let field_ident = format_ident!("{}", rule.field);
-        let path = if item.fields.iter().any(|field| field.name == rule.field) {
-            quote! { self.#field_ident }
-        } else {
-            let raw_field = item.raw_field.as_deref().ok_or_else(|| {
-                GeneratorError::schema(format!(
-                    "rust struct {} require references missing owned field `{}`",
-                    item.name, rule.field
-                ))
-            })?;
-            let raw_ident = format_ident!("{}", raw_field);
-            quote! { self.#raw_ident.#field_ident }
-        };
-        let label = rule.field.as_str();
-        let absent_message = if let Some(message) = &rule.message {
-            quote! { #message }
-        } else {
-            let message = format!("{} function pointer must not be null", rule.field);
-            quote! { #message }
-        };
-        match rule.rule.as_str() {
-            "callback" => {
-                let error = quote! {
-                    AbiConvert::invalid(#label, #absent_message, ManjaStatus::INVALID_ARGUMENT)
-                };
-                let error = self.attach_context(item, &rule.field, error);
-                Ok(quote! {
-                    if #path.is_none() {
-                        return Err(#error);
-                    }
-                })
-            }
-            "grammar" => {
-                let absent_error = quote! {
-                    AbiConvert::invalid(#label, #absent_message, ManjaStatus::INVALID_ARGUMENT)
-                };
-                let absent_error = self.attach_context(item, &rule.field, absent_error);
-                let null_message = format!("{} must return a non-null pointer", rule.field);
-                let null_error = quote! {
-                    AbiConvert::invalid(#label, #null_message, ManjaStatus::INVALID_ARGUMENT)
-                };
-                let null_error = self.attach_context(item, &rule.field, null_error);
-                Ok(quote! {
-                    let Some(callback) = #path else {
-                        return Err(#absent_error);
-                    };
-                    let grammar = unsafe { callback() };
-                    if grammar.is_null() {
-                        return Err(#null_error);
-                    }
-                })
-            }
-            other => Err(GeneratorError::schema(format!(
-                "rust struct {} has unknown require rule `{other}`",
-                item.name
-            ))),
-        }
-    }
-
-    fn attach_context(&self, item: &RustStructDef, field: &str, error: TokenStream) -> TokenStream {
-        let Some(context) = &item.context_field else {
-            return error;
-        };
-        if field == context {
-            return error;
-        }
-        let context_ident = format_ident!("{}", context);
-        quote! { #error.with_plugin(self.#context_ident.clone()) }
     }
 }

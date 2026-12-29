@@ -21,52 +21,79 @@ static const void *syntax_get_grammar(void) {
 
 static int32_t syntax_create_session(void *instance,
                                      const ManjaHostApiV1 *host,
-                                     ManjaString language_id,
+                                     const ManjaLanguageCatalogV1 *catalog,
                                      uint64_t document,
                                      uint64_t version,
-                                     ManjaSyntaxSession *out_session);
+                                     ManjaSession *out_session);
 
 static int32_t syntax_apply_edit(void *instance,
-                                 ManjaSyntaxSession session,
+                                 ManjaSession session,
                                  uint64_t document,
                                  const ManjaEditDeltaV1 *delta);
 
 static int32_t syntax_highlight(void *instance,
-                                ManjaSyntaxSession session,
+                                ManjaSession session,
                                 uint64_t document,
                                 uint64_t version,
                                 ManjaByteRange range,
                                 const ManjaHighlightSinkV1 *sink);
 
-static void syntax_destroy_session(void *instance, ManjaSyntaxSession session);
+static void syntax_destroy_session(void *instance, ManjaSession session);
+
+static ManjaString syntax_extensions[] = { MANJA_STR("fake") };
+
+static ManjaLanguageDescriptorV1 syntax_language_descriptor = {
+    .struct_size = (uint32_t)sizeof(ManjaLanguageDescriptorV1),
+    .abi_major = MANJA_PLUGIN_ABI_MAJOR,
+    .abi_minor = MANJA_PLUGIN_ABI_MINOR,
+    .id = MANJA_STR("fake"),
+    .display_name = MANJA_STR("Fake Syntax"),
+    .extensions = syntax_extensions,
+    .extension_count = 1u,
+    .line_comment = MANJA_STR("//"),
+    .block_comment_start = MANJA_STR("/*"),
+    .block_comment_end = MANJA_STR("*/"),
+    .highlights_query = MANJA_STR("(identifier) @variable"),
+    .injections_query = MANJA_STR(""),
+    .locals_query = MANJA_STR(""),
+    .tags_query = MANJA_STR(""),
+    .grammar_abi_version = MANJA_GRAMMAR_ABI_VERSION,
+    .get_grammar = syntax_get_grammar,
+};
+
+static int32_t syntax_language_descriptor_fn(
+    void *instance,
+    const ManjaLanguageDescriptorV1 **out_language) {
+    if (!instance || !out_language) {
+        return MANJA_ERR_INVALID_ARGUMENT;
+    }
+    *out_language = (const ManjaLanguageDescriptorV1 *)instance;
+    return MANJA_OK;
+}
 
 static int32_t syntax_create_session(void *instance,
                                      const ManjaHostApiV1 *host,
-                                     ManjaString language_id,
+                                     const ManjaLanguageCatalogV1 *catalog,
                                      uint64_t document,
                                      uint64_t version,
-                                     ManjaSyntaxSession *out_session) {
+                                     ManjaSession *out_session) {
     (void)instance;
-    if (!host || !host->host || !host->document_length || !out_session ||
-        language_id.data == NULL) {
+    if (!host || !host->host || !host->document_length || !catalog ||
+        !catalog->primary || !catalog->languages ||
+        catalog->language_count == 0u || !out_session) {
         return MANJA_ERR_INVALID_ARGUMENT;
     }
-    if (language_id.len != 4u || memcmp(language_id.data, "fake", 4u) != 0) {
+    const ManjaLanguageDescriptorV1 *primary = catalog->primary;
+    if (primary->id.data == NULL || primary->id.len != 4u ||
+        memcmp(primary->id.data, "fake", 4u) != 0) {
         return MANJA_ERR_NOT_FOUND;
     }
-    if (!host->find_language) {
-        return MANJA_ERR_INVALID_STATE;
-    }
-    const ManjaLanguageDescriptorV1 *found = NULL;
-    int32_t status =
-        host->find_language(host->host, (ManjaString)MANJA_STR("fake"), &found);
-    if (status != MANJA_OK || found == NULL || found->get_grammar == NULL ||
-        found->get_grammar != syntax_get_grammar ||
-        found->get_grammar() != &grammar_marker) {
+    if (primary->get_grammar == NULL || primary->get_grammar != syntax_get_grammar ||
+        primary->get_grammar() != &grammar_marker) {
         return MANJA_ERR_INTERNAL;
     }
     uint64_t length = 0;
-    status = host->document_length(host->host, document, version, &length);
+    int32_t status = host->document_length(host->host, document, version, &length);
     if (status != MANJA_OK) {
         return status;
     }
@@ -78,12 +105,12 @@ static int32_t syntax_create_session(void *instance,
     session->document = document;
     session->version = version;
     session->length = length;
-    *out_session = (ManjaSyntaxSession)(uintptr_t)session;
+    *out_session = (ManjaSession)(uintptr_t)session;
     return MANJA_OK;
 }
 
 static int32_t syntax_apply_edit(void *instance,
-                                 ManjaSyntaxSession session_handle,
+                                 ManjaSession session_handle,
                                  uint64_t document,
                                  const ManjaEditDeltaV1 *delta) {
     (void)instance;
@@ -109,7 +136,7 @@ static int32_t syntax_apply_edit(void *instance,
 }
 
 static int32_t syntax_highlight(void *instance,
-                                ManjaSyntaxSession session_handle,
+                                ManjaSession session_handle,
                                 uint64_t document,
                                 uint64_t version,
                                 ManjaByteRange range,
@@ -157,7 +184,7 @@ static int32_t syntax_highlight(void *instance,
     return sink->emit(sink->user_data, &span, 1, names, 1);
 }
 
-static void syntax_destroy_session(void *instance, ManjaSyntaxSession session_handle) {
+static void syntax_destroy_session(void *instance, ManjaSession session_handle) {
     (void)instance;
     if (session_handle != 0u) {
         free((void *)(uintptr_t)session_handle);
@@ -179,31 +206,19 @@ static ManjaSyntaxServiceV1 syntax_service(void) {
 }
 
 static int32_t syntax_activate(const ManjaHostApiV1 *host) {
-    if (!host || !host->host || !host->register_language ||
+    if (!host || !host->host || !host->register_language_service ||
         !host->register_syntax_service) {
         return MANJA_ERR_INVALID_ARGUMENT;
     }
 #ifndef DUPLICATE_SERVICE
-    if (!host->find_language) {
-        return MANJA_ERR_INVALID_ARGUMENT;
-    }
-    ManjaString extensions[1] = { MANJA_STR("fake") };
-    ManjaLanguageDescriptorV1 language;
-    memset(&language, 0, sizeof(language));
-    language.struct_size = (uint32_t)sizeof(language);
-    language.abi_major = MANJA_PLUGIN_ABI_MAJOR;
-    language.abi_minor = MANJA_PLUGIN_ABI_MINOR;
-    language.id = (ManjaString)MANJA_STR("fake");
-    language.display_name = (ManjaString)MANJA_STR("Fake Syntax");
-    language.extensions = extensions;
-    language.extension_count = 1u;
-    language.line_comment = (ManjaString)MANJA_STR("//");
-    language.block_comment_start = (ManjaString)MANJA_STR("/*");
-    language.block_comment_end = (ManjaString)MANJA_STR("*/");
-    language.highlights_query = (ManjaString)MANJA_STR("(identifier) @variable");
-    language.grammar_abi_version = MANJA_GRAMMAR_ABI_VERSION;
-    language.get_grammar = syntax_get_grammar;
-    int32_t status = host->register_language(host->host, &language);
+    ManjaLanguageServiceV1 language_service = {
+        .struct_size = (uint32_t)sizeof(ManjaLanguageServiceV1),
+        .abi_major = MANJA_PLUGIN_ABI_MAJOR,
+        .abi_minor = MANJA_PLUGIN_ABI_MINOR,
+        .instance = &syntax_language_descriptor,
+        .descriptor = syntax_language_descriptor_fn,
+    };
+    int32_t status = host->register_language_service(host->host, &language_service);
     if (status != MANJA_OK) {
         return status;
     }

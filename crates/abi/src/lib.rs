@@ -5,15 +5,17 @@
 //! Generated from `abi/plugin.v1.toml`. Keep C ABI names in their C
 //! spelling so bindings and `include/manja/plugin.h` compare directly.
 #![allow(non_camel_case_types)]
-use std::ffi::c_char;
 mod consts;
 mod convert;
+mod glue;
+mod service;
 mod types;
 pub use consts::*;
 pub use convert::*;
-pub use types::*;
-mod glue;
 pub use glue::*;
+pub use service::*;
+use std::ffi::c_char;
+pub use types::*;
 impl ManjaString {
     /// Empty borrowed string.
     #[must_use]

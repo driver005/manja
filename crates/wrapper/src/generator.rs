@@ -10,6 +10,7 @@ use crate::emit::convert::ConvertEmitter;
 use crate::emit::glue::GlueEmitter;
 use crate::emit::header::HeaderEmitter;
 use crate::emit::rust::RustEmitter;
+use crate::emit::service::ServiceEmitter;
 use crate::error::GeneratorError;
 use crate::schema::Schema;
 use crate::support::RustSupport;
@@ -68,6 +69,9 @@ impl Generator {
             files.insert(path, self.format_rust(content)?);
         }
         for (path, content) in GlueEmitter::new(&self.schema).render()? {
+            files.insert(path, self.format_rust(content)?);
+        }
+        for (path, content) in ServiceEmitter::new(&self.schema).render()? {
             files.insert(path, self.format_rust(content)?);
         }
         for (path, content) in ContractEmitter::new(&self.schema).render()? {
@@ -213,6 +217,7 @@ impl Generator {
     fn stale_roots(&self) -> Vec<PathBuf> {
         vec![
             self.output_dir(&self.schema.outputs.rust_lib),
+            self.output_dir(&self.schema.outputs.rust_service()),
             self.output_dir(&self.schema.outputs.rust_tests),
         ]
     }

@@ -2,30 +2,26 @@
 //!
 //! The runtime discovers and validates plugin manifests, loads dynamic
 //! libraries with `libloading`, hosts in-process plugins through the same
-//! lifecycle, owns language and service registries, and exposes a safe Rust
-//! API to the application. Plugin libraries are never unloaded.
+//! lifecycle, owns a generic service registry, and exposes a safe Rust API to
+//! the application. Plugin libraries are never unloaded.
 
 mod consts;
 mod error;
 mod host;
-mod language;
 mod loader;
 mod manifest;
 mod runtime;
-mod syntax;
 mod types;
 
 pub use ::abi::{
-    BracketPairInfo, DocumentService, DocumentServiceGlue, DocumentServiceHandler,
-    ManjaDocumentServiceV1, ManjaHostApiV1, ManjaPluginDescriptorV1, ManjaStatus, ManjaString,
-    PluginDescriptor,
+    ManjaHostApiV1, ManjaPluginDescriptorV1, ManjaSession, ManjaStatus, ManjaString,
+    PluginDescriptor, ServiceVtable,
 };
 pub use error::RuntimeError;
 pub use host::{HostApi, HostPlugin, LogEntry};
 pub use manifest::{ActivationPolicy, PluginKind, PluginManifest};
 pub use runtime::PluginRuntime;
-pub use syntax::{HighlightBatch, SyntaxService, SyntaxSession};
-pub use types::{HighlightSpan, LanguageInfo, PluginInfo, SyntaxEdit};
+pub use types::{PluginInfo, PluginService};
 
 /// Grammar ABI versions accepted by the runtime (tree-sitter 0.25 range).
 #[derive(Default)]

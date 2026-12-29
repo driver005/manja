@@ -6,3 +6,4 @@ pub(crate) mod convert;
 pub(crate) mod glue;
 pub(crate) mod header;
 pub(crate) mod rust;
+pub(crate) mod service;

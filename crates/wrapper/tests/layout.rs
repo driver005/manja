@@ -129,6 +129,7 @@ fn wrapper_sources_avoid_direct_line_formatting_and_use_prettyplease() {
         "emit/rust.rs",
         "emit/convert.rs",
         "emit/glue.rs",
+        "emit/service.rs",
         "emit/contract.rs",
     ] {
         let contents = fs::read_to_string(src_root.join(name)).expect("read Rust emitter");

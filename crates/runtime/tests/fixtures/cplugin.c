@@ -17,46 +17,81 @@ static const ManjaHostApiV1 *g_host = NULL;
 
 static int32_t c_create_session(void *instance,
                                 const ManjaHostApiV1 *host,
-                                ManjaString language_id,
+                                const ManjaLanguageCatalogV1 *catalog,
                                 uint64_t document,
                                 uint64_t version,
-                                ManjaSyntaxSession *out_session);
+                                ManjaSession *out_session);
 static int32_t c_apply_edit(void *instance,
-                            ManjaSyntaxSession session,
+                            ManjaSession session,
                             uint64_t document,
                             const ManjaEditDeltaV1 *delta);
 static int32_t c_highlight(void *instance,
-                           ManjaSyntaxSession session,
+                           ManjaSession session,
                            uint64_t document,
                            uint64_t version,
                            ManjaByteRange range,
                            const ManjaHighlightSinkV1 *sink);
-static void c_destroy_session(void *instance, ManjaSyntaxSession session);
+static void c_destroy_session(void *instance, ManjaSession session);
 
 static const void *c_get_grammar(void) {
     return &grammar_marker;
 }
 
-static int32_t c_create_session(void *instance,
-                                const ManjaHostApiV1 *host,
-                                ManjaString language_id,
-                                uint64_t document,
-                                uint64_t version,
-                                ManjaSyntaxSession *out_session) {
-    (void)instance;
-    if (!host || !host->host || !host->document_length || !host->find_language ||
-        !out_session || language_id.data == NULL) {
+static ManjaString c_extensions[] = { MANJA_STR("cfix") };
+static ManjaString c_filenames[] = { MANJA_STR("CPluginFixture") };
+static ManjaBracketPairV1 c_brackets[] = { { MANJA_STR("("), MANJA_STR(")") } };
+
+static ManjaLanguageDescriptorV1 c_language_descriptor = {
+    .struct_size = (uint32_t)sizeof(ManjaLanguageDescriptorV1),
+    .abi_major = MANJA_PLUGIN_ABI_MAJOR,
+    .abi_minor = MANJA_PLUGIN_ABI_MINOR,
+    .id = MANJA_STR("c_fixture"),
+    .display_name = MANJA_STR("C Fixture"),
+    .extensions = c_extensions,
+    .extension_count = 1u,
+    .filenames = c_filenames,
+    .filename_count = 1u,
+    .line_comment = MANJA_STR("//"),
+    .block_comment_start = MANJA_STR("/*"),
+    .block_comment_end = MANJA_STR("*/"),
+    .brackets = c_brackets,
+    .bracket_count = 1u,
+    .highlights_query = MANJA_STR("(identifier) @variable"),
+    .injections_query = MANJA_STR(""),
+    .locals_query = MANJA_STR(""),
+    .tags_query = MANJA_STR(""),
+    .grammar_abi_version = MANJA_GRAMMAR_ABI_VERSION,
+    .get_grammar = c_get_grammar,
+};
+
+static int32_t c_language_descriptor_fn(void *instance,
+                                        const ManjaLanguageDescriptorV1 **out_language) {
+    if (!instance || !out_language) {
         return MANJA_ERR_INVALID_ARGUMENT;
     }
-    if (language_id.len != 9u || memcmp(language_id.data, "c_fixture", 9u) != 0) {
+    *out_language = (const ManjaLanguageDescriptorV1 *)instance;
+    return MANJA_OK;
+}
+
+static int32_t c_create_session(void *instance,
+                                const ManjaHostApiV1 *host,
+                                const ManjaLanguageCatalogV1 *catalog,
+                                uint64_t document,
+                                uint64_t version,
+                                ManjaSession *out_session) {
+    (void)instance;
+    if (!host || !host->host || !host->document_length || !catalog ||
+        !catalog->primary || !catalog->languages ||
+        catalog->language_count == 0u || !out_session) {
+        return MANJA_ERR_INVALID_ARGUMENT;
+    }
+    const ManjaLanguageDescriptorV1 *primary = catalog->primary;
+    if (primary->id.data == NULL || primary->id.len != 9u ||
+        memcmp(primary->id.data, "c_fixture", 9u) != 0) {
         return MANJA_ERR_NOT_FOUND;
     }
-    const ManjaLanguageDescriptorV1 *found = NULL;
-    int32_t find_status =
-        host->find_language(host->host, (ManjaString)MANJA_STR("c_fixture"), &found);
-    if (find_status != MANJA_OK || found == NULL || found->get_grammar == NULL ||
-        found->get_grammar != c_get_grammar ||
-        found->get_grammar() != &grammar_marker) {
+    if (primary->get_grammar == NULL || primary->get_grammar != c_get_grammar ||
+        primary->get_grammar() != &grammar_marker) {
         return MANJA_ERR_INTERNAL;
     }
     uint64_t length = 0;
@@ -72,12 +107,12 @@ static int32_t c_create_session(void *instance,
     session->document = document;
     session->version = version;
     session->length = length;
-    *out_session = (ManjaSyntaxSession)(uintptr_t)session;
+    *out_session = (ManjaSession)(uintptr_t)session;
     return MANJA_OK;
 }
 
 static int32_t c_apply_edit(void *instance,
-                            ManjaSyntaxSession session_handle,
+                            ManjaSession session_handle,
                             uint64_t document,
                             const ManjaEditDeltaV1 *delta) {
     (void)instance;
@@ -103,7 +138,7 @@ static int32_t c_apply_edit(void *instance,
 }
 
 static int32_t c_highlight(void *instance,
-                           ManjaSyntaxSession session_handle,
+                           ManjaSession session_handle,
                            uint64_t document,
                            uint64_t version,
                            ManjaByteRange range,
@@ -151,7 +186,7 @@ static int32_t c_highlight(void *instance,
     return sink->emit(sink->user_data, &span, 1, names, 1);
 }
 
-static void c_destroy_session(void *instance, ManjaSyntaxSession session_handle) {
+static void c_destroy_session(void *instance, ManjaSession session_handle) {
     (void)instance;
     if (session_handle != 0u) {
         free((void *)(uintptr_t)session_handle);
@@ -159,51 +194,24 @@ static void c_destroy_session(void *instance, ManjaSyntaxSession session_handle)
 }
 
 static int32_t c_activate(const ManjaHostApiV1 *host) {
-    if (!host || !host->host || !host->log || !host->register_language ||
-        !host->register_syntax_service || !host->find_language ||
-        !host->register_document_service) {
+    if (!host || !host->host || !host->log || !host->register_language_service ||
+        !host->register_syntax_service || !host->register_document_service) {
         return MANJA_ERR_INVALID_ARGUMENT;
     }
     g_host = host;
     ManjaString activation_message = MANJA_STR("c fixture activate");
     host->log(host->host, 1, activation_message);
 
-    ManjaString extensions[] = { MANJA_STR("cfix") };
-    ManjaString filenames[] = { MANJA_STR("CPluginFixture") };
-    ManjaBracketPairV1 brackets[] = { { MANJA_STR("("), MANJA_STR(")") } };
-    ManjaLanguageDescriptorV1 language;
-    memset(&language, 0, sizeof(language));
-    language.struct_size = (uint32_t)sizeof(language);
-    language.abi_major = MANJA_PLUGIN_ABI_MAJOR;
-    language.abi_minor = MANJA_PLUGIN_ABI_MINOR;
-    language.id = (ManjaString)MANJA_STR("c_fixture");
-    language.display_name = (ManjaString)MANJA_STR("C Fixture");
-    language.extensions = extensions;
-    language.extension_count = 1u;
-    language.filenames = filenames;
-    language.filename_count = 1u;
-    language.line_comment = (ManjaString)MANJA_STR("//");
-    language.block_comment_start = (ManjaString)MANJA_STR("/*");
-    language.block_comment_end = (ManjaString)MANJA_STR("*/");
-    language.brackets = brackets;
-    language.bracket_count = 1u;
-    language.highlights_query = (ManjaString)MANJA_STR("(identifier) @variable");
-    language.grammar_abi_version = MANJA_GRAMMAR_ABI_VERSION;
-    language.get_grammar = c_get_grammar;
-
-    int32_t status = host->register_language(host->host, &language);
+    ManjaLanguageServiceV1 language_service = {
+        .struct_size = (uint32_t)sizeof(ManjaLanguageServiceV1),
+        .abi_major = MANJA_PLUGIN_ABI_MAJOR,
+        .abi_minor = MANJA_PLUGIN_ABI_MINOR,
+        .instance = &c_language_descriptor,
+        .descriptor = c_language_descriptor_fn,
+    };
+    int32_t status = host->register_language_service(host->host, &language_service);
     if (status != MANJA_OK) {
         return status;
-    }
-
-    const ManjaLanguageDescriptorV1 *found = NULL;
-    ManjaString query_id = MANJA_STR("c_fixture");
-    status = host->find_language(host->host, query_id, &found);
-    if (status != MANJA_OK || found == NULL || found->id.len != 9u ||
-        memcmp(found->id.data, "c_fixture", 9u) != 0 ||
-        found->get_grammar != c_get_grammar ||
-        found->get_grammar() != &grammar_marker) {
-        return MANJA_ERR_INTERNAL;
     }
 
     ManjaSyntaxServiceV1 service;

@@ -3,8 +3,8 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use abi::{
-    ManjaByteRange, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHostApiV1, ManjaStatus,
-    ManjaString, ManjaSyntaxSession, SyntaxServiceHandler,
+    ManjaByteRange, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHostApiV1, ManjaLanguageCatalogV1,
+    ManjaSession, ManjaStatus, SyntaxServiceHandler,
 };
 
 pub(super) struct GlueTestHandler {
@@ -41,10 +41,10 @@ impl SyntaxServiceHandler for GlueTestHandler {
     fn create_session(
         &self,
         _host: *const ManjaHostApiV1,
-        _language_id: ManjaString,
+        _catalog: *const ManjaLanguageCatalogV1,
         _document: u64,
         _version: u64,
-        out_session: *mut ManjaSyntaxSession,
+        out_session: *mut ManjaSession,
     ) -> i32 {
         self.create_calls.fetch_add(1, Ordering::SeqCst);
         if self.panic_create.load(Ordering::SeqCst) {
@@ -60,7 +60,7 @@ impl SyntaxServiceHandler for GlueTestHandler {
 
     fn apply_edit(
         &self,
-        _session: ManjaSyntaxSession,
+        _session: ManjaSession,
         _document: u64,
         _delta: *const ManjaEditDeltaV1,
     ) -> i32 {
@@ -73,7 +73,7 @@ impl SyntaxServiceHandler for GlueTestHandler {
 
     fn highlight(
         &self,
-        _session: ManjaSyntaxSession,
+        _session: ManjaSession,
         _document: u64,
         _version: u64,
         _range: ManjaByteRange,
@@ -86,7 +86,7 @@ impl SyntaxServiceHandler for GlueTestHandler {
         ManjaStatus::OK
     }
 
-    fn destroy_session(&self, _session: ManjaSyntaxSession) {
+    fn destroy_session(&self, _session: ManjaSession) {
         self.destroy_calls.fetch_add(1, Ordering::SeqCst);
         if self.panic_destroy.load(Ordering::SeqCst) {
             panic!("test destroy_session panic");

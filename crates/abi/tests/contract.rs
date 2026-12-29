@@ -8,6 +8,10 @@ mod convert;
 mod document;
 #[path = "contract/host.rs"]
 mod host;
+#[path = "contract/language.rs"]
+mod language;
+#[path = "contract/service.rs"]
+mod service;
 #[path = "contract/source.rs"]
 mod source;
 #[path = "contract/syntax.rs"]
@@ -18,6 +22,7 @@ use abi::*;
 use callbacks::DescriptorCallbacks;
 use document::TestDocument;
 use host::TestHost;
+use language::TestLanguage;
 use source::DescriptorSource;
 use std::mem::{offset_of, size_of};
 use std::sync::atomic::Ordering;
@@ -164,6 +169,17 @@ fn generated_struct_layouts_preserve_field_order() {
     assert!(
         offset_of!(ManjaLanguageDescriptorV1, get_grammar) < size_of::<ManjaLanguageDescriptorV1>()
     );
+    assert_eq!(offset_of!(ManjaLanguageCatalogV1, primary), 0);
+    assert!(
+        offset_of!(ManjaLanguageCatalogV1, primary) < offset_of!(ManjaLanguageCatalogV1, languages)
+    );
+    assert!(
+        offset_of!(ManjaLanguageCatalogV1, languages)
+            < offset_of!(ManjaLanguageCatalogV1, language_count)
+    );
+    assert!(
+        offset_of!(ManjaLanguageCatalogV1, language_count) < size_of::<ManjaLanguageCatalogV1>()
+    );
     assert_eq!(offset_of!(ManjaEditDeltaV1, version), 0);
     assert!(offset_of!(ManjaEditDeltaV1, version) < offset_of!(ManjaEditDeltaV1, start_byte));
     assert!(offset_of!(ManjaEditDeltaV1, start_byte) < offset_of!(ManjaEditDeltaV1, old_end_byte));
@@ -237,17 +253,10 @@ fn generated_struct_layouts_preserve_field_order() {
     assert!(offset_of!(ManjaHostApiV1, abi_major) < offset_of!(ManjaHostApiV1, abi_minor));
     assert!(offset_of!(ManjaHostApiV1, abi_minor) < offset_of!(ManjaHostApiV1, host));
     assert!(offset_of!(ManjaHostApiV1, host) < offset_of!(ManjaHostApiV1, log));
-    assert!(offset_of!(ManjaHostApiV1, log) < offset_of!(ManjaHostApiV1, register_language));
-    assert!(
-        offset_of!(ManjaHostApiV1, register_language)
-            < offset_of!(ManjaHostApiV1, register_syntax_service)
-    );
+    assert!(offset_of!(ManjaHostApiV1, log) < offset_of!(ManjaHostApiV1, register_syntax_service));
     assert!(
         offset_of!(ManjaHostApiV1, register_syntax_service)
-            < offset_of!(ManjaHostApiV1, find_language)
-    );
-    assert!(
-        offset_of!(ManjaHostApiV1, find_language) < offset_of!(ManjaHostApiV1, document_length)
+            < offset_of!(ManjaHostApiV1, document_length)
     );
     assert!(
         offset_of!(ManjaHostApiV1, document_length) < offset_of!(ManjaHostApiV1, document_read)
@@ -256,7 +265,11 @@ fn generated_struct_layouts_preserve_field_order() {
         offset_of!(ManjaHostApiV1, document_read)
             < offset_of!(ManjaHostApiV1, register_document_service)
     );
-    assert!(offset_of!(ManjaHostApiV1, register_document_service) < size_of::<ManjaHostApiV1>());
+    assert!(
+        offset_of!(ManjaHostApiV1, register_document_service)
+            < offset_of!(ManjaHostApiV1, register_language_service)
+    );
+    assert!(offset_of!(ManjaHostApiV1, register_language_service) < size_of::<ManjaHostApiV1>());
     assert_eq!(offset_of!(ManjaPluginDescriptorV1, struct_size), 0);
     assert!(
         offset_of!(ManjaPluginDescriptorV1, struct_size)
@@ -283,6 +296,24 @@ fn generated_struct_layouts_preserve_field_order() {
             < offset_of!(ManjaPluginDescriptorV1, deactivate)
     );
     assert!(offset_of!(ManjaPluginDescriptorV1, deactivate) < size_of::<ManjaPluginDescriptorV1>());
+    assert_eq!(offset_of!(ManjaLanguageServiceV1, struct_size), 0);
+    assert!(
+        offset_of!(ManjaLanguageServiceV1, struct_size)
+            < offset_of!(ManjaLanguageServiceV1, abi_major)
+    );
+    assert!(
+        offset_of!(ManjaLanguageServiceV1, abi_major)
+            < offset_of!(ManjaLanguageServiceV1, abi_minor)
+    );
+    assert!(
+        offset_of!(ManjaLanguageServiceV1, abi_minor)
+            < offset_of!(ManjaLanguageServiceV1, instance)
+    );
+    assert!(
+        offset_of!(ManjaLanguageServiceV1, instance)
+            < offset_of!(ManjaLanguageServiceV1, descriptor)
+    );
+    assert!(offset_of!(ManjaLanguageServiceV1, descriptor) < size_of::<ManjaLanguageServiceV1>());
 }
 #[test]
 fn generated_struct_derives_match_schema() {
@@ -298,6 +329,11 @@ fn generated_struct_derives_match_schema() {
     DeriveChecks::copy::<ManjaBracketPairV1>();
     DeriveChecks::clone::<ManjaLanguageDescriptorV1>();
     DeriveChecks::copy::<ManjaLanguageDescriptorV1>();
+    DeriveChecks::clone::<ManjaLanguageCatalogV1>();
+    DeriveChecks::copy::<ManjaLanguageCatalogV1>();
+    DeriveChecks::debug::<ManjaLanguageCatalogV1>();
+    DeriveChecks::eq::<ManjaLanguageCatalogV1>();
+    DeriveChecks::partial_eq::<ManjaLanguageCatalogV1>();
     DeriveChecks::clone::<ManjaEditDeltaV1>();
     DeriveChecks::copy::<ManjaEditDeltaV1>();
     DeriveChecks::debug::<ManjaEditDeltaV1>();
@@ -318,6 +354,8 @@ fn generated_struct_derives_match_schema() {
     DeriveChecks::copy::<ManjaHostApiV1>();
     DeriveChecks::clone::<ManjaPluginDescriptorV1>();
     DeriveChecks::copy::<ManjaPluginDescriptorV1>();
+    DeriveChecks::clone::<ManjaLanguageServiceV1>();
+    DeriveChecks::copy::<ManjaLanguageServiceV1>();
 }
 #[test]
 fn empty_descriptors_carry_current_size_and_version() {
@@ -497,12 +535,11 @@ fn host_glue_dispatches_all_callbacks_and_contains_panics() {
     assert_eq!(api.abi_minor, PluginAbi::MINOR);
     assert_eq!(api.host, pointer.cast::<std::ffi::c_void>());
     assert!(api.log.is_some());
-    assert!(api.register_language.is_some());
     assert!(api.register_syntax_service.is_some());
-    assert!(api.find_language.is_some());
     assert!(api.document_length.is_some());
     assert!(api.document_read.is_some());
     assert!(api.register_document_service.is_some());
+    assert!(api.register_language_service.is_some());
     let built = unsafe { HostGlue::<TestHost>::build(pointer.cast::<std::ffi::c_void>()) };
     assert_eq!(built.host, api.host);
     assert!(built.log.is_some());
@@ -513,18 +550,6 @@ fn host_glue_dispatches_all_callbacks_and_contains_panics() {
         assert_eq!(logs.len(), 1);
         assert_eq!(logs[0], "3:hello");
     }
-    let language = ManjaLanguageDescriptorV1::empty();
-    let register_language = api.register_language.expect("register_language callback");
-    assert_eq!(
-        unsafe { register_language(api.host, &language) },
-        ManjaStatus::OK
-    );
-    assert_eq!(host.registered_languages.load(Ordering::SeqCst), 1);
-    assert_eq!(
-        unsafe { register_language(api.host, std::ptr::null()) },
-        ManjaStatus::INVALID_ARGUMENT
-    );
-    assert_eq!(host.registered_languages.load(Ordering::SeqCst), 1);
     let service_value = ManjaSyntaxServiceV1 {
         struct_size: size_of::<ManjaSyntaxServiceV1>() as u32,
         abi_major: PluginAbi::MAJOR,
@@ -569,28 +594,26 @@ fn host_glue_dispatches_all_callbacks_and_contains_panics() {
         ManjaStatus::INVALID_ARGUMENT
     );
     assert_eq!(host.registered_document_services.load(Ordering::SeqCst), 1);
-    let find_language = api.find_language.expect("find_language callback");
-    let expected_language = &host.language as *const ManjaLanguageDescriptorV1;
-    let mut found: *const ManjaLanguageDescriptorV1 = std::ptr::null();
+    let language_service_value = ManjaLanguageServiceV1 {
+        struct_size: size_of::<ManjaLanguageServiceV1>() as u32,
+        abi_major: PluginAbi::MAJOR,
+        abi_minor: PluginAbi::MINOR,
+        instance: std::ptr::null_mut(),
+        descriptor: None,
+    };
+    let register_language_service = api
+        .register_language_service
+        .expect("register_language_service callback");
     assert_eq!(
-        unsafe { find_language(api.host, ManjaString::from_text("test"), &mut found,) },
+        unsafe { register_language_service(api.host, &language_service_value) },
         ManjaStatus::OK
     );
-    assert_eq!(found, expected_language);
+    assert_eq!(host.registered_language_services.load(Ordering::SeqCst), 1);
     assert_eq!(
-        unsafe { find_language(api.host, ManjaString::from_text("missing"), &mut found,) },
-        ManjaStatus::NOT_FOUND
-    );
-    assert_eq!(
-        unsafe {
-            find_language(
-                api.host,
-                ManjaString::from_text("test"),
-                std::ptr::null_mut(),
-            )
-        },
+        unsafe { register_language_service(api.host, std::ptr::null()) },
         ManjaStatus::INVALID_ARGUMENT
     );
+    assert_eq!(host.registered_language_services.load(Ordering::SeqCst), 1);
     let document_length = api.document_length.expect("document_length callback");
     let mut length = 0_u64;
     assert_eq!(
@@ -650,10 +673,6 @@ fn host_glue_dispatches_all_callbacks_and_contains_panics() {
         ManjaStatus::INVALID_ARGUMENT
     );
     assert_eq!(
-        unsafe { register_language(std::ptr::null_mut(), &language) },
-        ManjaStatus::INVALID_ARGUMENT
-    );
-    assert_eq!(
         unsafe { register_service(std::ptr::null_mut(), &service_value) },
         ManjaStatus::INVALID_ARGUMENT
     );
@@ -662,13 +681,7 @@ fn host_glue_dispatches_all_callbacks_and_contains_panics() {
         ManjaStatus::INVALID_ARGUMENT
     );
     assert_eq!(
-        unsafe {
-            find_language(
-                std::ptr::null_mut(),
-                ManjaString::from_text("test"),
-                &mut found,
-            )
-        },
+        unsafe { register_language_service(std::ptr::null_mut(), &language_service_value) },
         ManjaStatus::INVALID_ARGUMENT
     );
     let mut length = 0_u64;
@@ -700,12 +713,6 @@ fn host_glue_dispatches_all_callbacks_and_contains_panics() {
     }));
     assert!(result.is_ok());
     host.panic_log = false;
-    host.panic_register_language = true;
-    assert_eq!(
-        unsafe { register_language(api.host, &language) },
-        ManjaStatus::INTERNAL
-    );
-    host.panic_register_language = false;
     host.panic_register_syntax_service = true;
     assert_eq!(
         unsafe { register_service(api.host, &service_value) },
@@ -718,12 +725,12 @@ fn host_glue_dispatches_all_callbacks_and_contains_panics() {
         ManjaStatus::INTERNAL
     );
     host.panic_register_document_service = false;
-    host.panic_find_language = true;
+    host.panic_register_language_service = true;
     assert_eq!(
-        unsafe { find_language(api.host, ManjaString::from_text("test"), &mut found,) },
+        unsafe { register_language_service(api.host, &language_service_value) },
         ManjaStatus::INTERNAL
     );
-    host.panic_find_language = false;
+    host.panic_register_language_service = false;
     host.panic_document_length = true;
     let mut length = 0_u64;
     assert_eq!(
@@ -776,26 +783,24 @@ fn syntax_service_glue_dispatches_all_callbacks_and_contains_panics() {
         abi_minor: PluginAbi::MINOR,
         host: std::ptr::null_mut(),
         log: None,
-        register_language: None,
         register_syntax_service: None,
-        find_language: None,
         document_length: None,
         document_read: None,
         register_document_service: None,
+        register_language_service: None,
+    };
+    let primary = TestSyntax::descriptor("rust");
+    let injection = TestSyntax::descriptor("markdown");
+    let catalog_languages = [std::ptr::from_ref(&primary), std::ptr::from_ref(&injection)];
+    let catalog = ManjaLanguageCatalogV1 {
+        primary: std::ptr::from_ref(&primary),
+        languages: catalog_languages.as_ptr(),
+        language_count: catalog_languages.len(),
     };
     let create_session = service.create_session.expect("create_session callback");
     let mut session = 0_u64;
     assert_eq!(
-        unsafe {
-            create_session(
-                service.instance,
-                &host,
-                ManjaString::from_text("rust"),
-                7,
-                2,
-                &mut session,
-            )
-        },
+        unsafe { create_session(service.instance, &host, &catalog, 7, 2, &mut session,) },
         ManjaStatus::OK
     );
     assert_eq!(session, 99);
@@ -841,7 +846,7 @@ fn syntax_service_glue_dispatches_all_callbacks_and_contains_panics() {
             create_session(
                 std::ptr::null_mut(),
                 &host,
-                ManjaString::from_text("rust"),
+                &catalog,
                 7,
                 2,
                 &mut null_session,
@@ -874,16 +879,7 @@ fn syntax_service_glue_dispatches_all_callbacks_and_contains_panics() {
     syntax.panic_create = true;
     let mut session = 0_u64;
     assert_eq!(
-        unsafe {
-            create_session(
-                service.instance,
-                &host,
-                ManjaString::from_text("rust"),
-                7,
-                2,
-                &mut session,
-            )
-        },
+        unsafe { create_session(service.instance, &host, &catalog, 7, 2, &mut session,) },
         ManjaStatus::INTERNAL
     );
     syntax.panic_create = false;
@@ -1006,6 +1002,93 @@ fn document_service_glue_dispatches_all_callbacks_and_contains_panics() {
     document.panic_read = false;
     assert_eq!(document.length_calls.load(Ordering::SeqCst), 2);
     assert_eq!(document.read_calls.load(Ordering::SeqCst), 2);
+}
+#[test]
+fn language_service_glue_dispatches_descriptor_and_contains_panics() {
+    let mut language = TestLanguage::new();
+    let pointer = language.handler_pointer();
+    let expected = language.descriptor_pointer();
+    let service = unsafe { LanguageServiceGlue::<TestLanguage>::with_handler(pointer) };
+    assert_eq!(
+        service.struct_size as usize,
+        size_of::<ManjaLanguageServiceV1>()
+    );
+    assert_eq!(service.abi_major, PluginAbi::MAJOR);
+    assert_eq!(service.abi_minor, PluginAbi::MINOR);
+    assert_eq!(service.instance, pointer.cast::<std::ffi::c_void>());
+    assert!(service.descriptor.is_some());
+    let built =
+        unsafe { LanguageServiceGlue::<TestLanguage>::build(pointer.cast::<std::ffi::c_void>()) };
+    assert_eq!(built.instance, service.instance);
+    assert!(built.descriptor.is_some());
+    let descriptor = service.descriptor.expect("descriptor callback");
+    let mut found: *const ManjaLanguageDescriptorV1 = std::ptr::null();
+    assert_eq!(
+        unsafe { descriptor(service.instance, &mut found) },
+        ManjaStatus::OK
+    );
+    assert_eq!(found, expected);
+    assert_eq!(language.descriptor_calls.load(Ordering::SeqCst), 1);
+    let mut null_found: *const ManjaLanguageDescriptorV1 = std::ptr::null();
+    assert_eq!(
+        unsafe { descriptor(std::ptr::null_mut(), &mut null_found) },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    assert_eq!(language.descriptor_calls.load(Ordering::SeqCst), 1);
+    language.panic_descriptor = true;
+    let mut panic_found: *const ManjaLanguageDescriptorV1 = std::ptr::null();
+    assert_eq!(
+        unsafe { descriptor(service.instance, &mut panic_found) },
+        ManjaStatus::INTERNAL
+    );
+    language.panic_descriptor = false;
+    assert_eq!(language.descriptor_calls.load(Ordering::SeqCst), 2);
+}
+#[test]
+fn language_catalog_round_trips_through_syntax_create_session() {
+    let mut syntax = TestSyntax::new();
+    let pointer = syntax.handler_pointer();
+    let raw = unsafe { SyntaxServiceGlue::<TestSyntax>::with_handler(pointer) };
+    let service = SyntaxService {
+        instance: raw.instance,
+        create_session: raw.create_session,
+        apply_edit: raw.apply_edit,
+        highlight: raw.highlight,
+        destroy_session: raw.destroy_session,
+    };
+    let mut host = TestHost::new();
+    let host_api = unsafe { HostGlue::<TestHost>::with_handler(host.handler_pointer()) };
+    let primary = TestSyntax::descriptor("rust");
+    let injection = TestSyntax::descriptor("markdown");
+    let catalog_languages = [std::ptr::from_ref(&primary), std::ptr::from_ref(&injection)];
+    let catalog = ManjaLanguageCatalogV1 {
+        primary: std::ptr::from_ref(&primary),
+        languages: catalog_languages.as_ptr(),
+        language_count: catalog_languages.len(),
+    };
+    let copied = catalog;
+    assert_eq!(copied, catalog);
+    assert_eq!(
+        unsafe {
+            service.compute(
+                &host_api,
+                SyntaxCall::CreateSession {
+                    catalog,
+                    document: 7,
+                    version: 2,
+                },
+            )
+        },
+        Ok(SyntaxReply::Session(99))
+    );
+    assert_eq!(unsafe { (&*catalog.primary).id.to_str() }, Some("rust"));
+    assert_eq!(catalog.language_count, 2);
+    assert_eq!(unsafe { *catalog.languages }, std::ptr::from_ref(&primary));
+    assert_eq!(
+        unsafe { *catalog.languages.add(1) },
+        std::ptr::from_ref(&injection)
+    );
+    assert_eq!(syntax.create_calls.load(Ordering::SeqCst), 1);
 }
 abi::export_plugin_descriptor!(DescriptorSource::descriptor);
 #[test]

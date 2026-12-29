@@ -11,12 +11,18 @@ mod error;
 mod find;
 mod highlight;
 mod keymap;
+mod language;
 mod options;
 mod prompt;
 mod shell;
 mod smoke;
+mod syntax;
 mod types;
 mod view;
+
+#[cfg(test)]
+#[path = "../tests/fixture.rs"]
+mod fixture;
 
 use std::process::ExitCode;
 

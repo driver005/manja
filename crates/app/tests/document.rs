@@ -1,8 +1,8 @@
 use std::sync::Arc;
 use std::thread;
 
+use abi::{DocumentServiceHandler, ManjaStatus};
 use editor::{Editor, Mode};
-use runtime::{DocumentServiceHandler, ManjaStatus};
 
 use super::AppDocumentProvider;
 use crate::error::DocumentSnapshotError;

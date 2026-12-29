@@ -1,20 +1,19 @@
 use super::*;
 use abi::{
-    HostGlue, HostHandler, ManjaDocumentServiceV1, ManjaLanguageDescriptorV1, ManjaSyntaxServiceV1,
+    HostGlue, HostHandler, ManjaDocumentServiceV1, ManjaLanguageCatalogV1, ManjaLanguageServiceV1,
+    ManjaSyntaxServiceV1,
 };
 
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 struct MiniHost {
     service: Mutex<Option<ManjaSyntaxServiceV1>>,
-    find_calls: Mutex<usize>,
 }
 
 impl Default for MiniHost {
     fn default() -> Self {
         Self {
             service: Mutex::new(None),
-            find_calls: Mutex::new(0),
         }
     }
 }
@@ -41,10 +40,6 @@ impl MiniHost {
 impl HostHandler for MiniHost {
     fn log(&self, _level: i32, _message: ManjaString) {}
 
-    fn register_language(&self, _language: *const ManjaLanguageDescriptorV1) -> i32 {
-        ManjaStatus::OK
-    }
-
     fn register_syntax_service(&self, service: *const ManjaSyntaxServiceV1) -> i32 {
         if service.is_null() {
             return ManjaStatus::INVALID_ARGUMENT;
@@ -62,23 +57,8 @@ impl HostHandler for MiniHost {
         ManjaStatus::OK
     }
 
-    fn find_language(
-        &self,
-        _language_id: ManjaString,
-        out_language: *mut *const ManjaLanguageDescriptorV1,
-    ) -> i32 {
-        if out_language.is_null() {
-            return ManjaStatus::INVALID_ARGUMENT;
-        }
-        *self
-            .find_calls
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) += 1;
-        // SAFETY: checked non-null above.
-        unsafe {
-            out_language.write(std::ptr::null());
-        }
-        ManjaStatus::NOT_FOUND
+    fn register_language_service(&self, _service: *const ManjaLanguageServiceV1) -> i32 {
+        ManjaStatus::OK
     }
 
     fn document_length(&self, _document: u64, _version: u64, out_length: *mut u64) -> i32 {
@@ -126,7 +106,7 @@ fn non_global_handler_instance_is_rejected_without_ub() {
         (service.create_session.expect("create_session callback"))(
             service.instance,
             std::ptr::null(),
-            ManjaString::empty(),
+            std::ptr::null(),
             1,
             1,
             &mut session,
@@ -267,37 +247,23 @@ fn activation_lifecycle_and_service_error_paths() {
         emit: Some(MiniHost::emit_ok),
     };
     let mut session = 9u64;
+    let catalog = ManjaLanguageCatalogV1 {
+        primary: std::ptr::null(),
+        languages: std::ptr::null(),
+        language_count: 0,
+    };
 
     // SAFETY: all pointers reference live test values for these calls.
     assert_eq!(
-        unsafe {
-            create(
-                service.instance,
-                &api,
-                ManjaString::from_text("missing"),
-                1,
-                1,
-                std::ptr::null_mut(),
-            )
-        },
+        unsafe { create(service.instance, &api, &catalog, 1, 1, std::ptr::null_mut(),) },
         ManjaStatus::INVALID_ARGUMENT
     );
     // SAFETY: all pointers reference live test values for these calls.
     assert_eq!(
-        unsafe {
-            create(
-                service.instance,
-                &api,
-                ManjaString::from_text("missing"),
-                1,
-                1,
-                &mut session,
-            )
-        },
+        unsafe { create(service.instance, &api, &catalog, 1, 1, &mut session,) },
         ManjaStatus::NOT_FOUND
     );
     assert_eq!(session, 0);
-    assert_eq!(*host.find_calls.lock().expect("find calls"), 1);
 
     // SAFETY: all pointers reference live test values for these calls.
     assert_eq!(
@@ -341,16 +307,7 @@ fn activation_lifecycle_and_service_error_paths() {
     session = 77;
     // SAFETY: all pointers reference live test values for these calls.
     assert_eq!(
-        unsafe {
-            create(
-                service.instance,
-                &api,
-                ManjaString::from_text("missing"),
-                1,
-                1,
-                &mut session,
-            )
-        },
+        unsafe { create(service.instance, &api, &catalog, 1, 1, &mut session,) },
         ManjaStatus::INVALID_STATE
     );
     assert_eq!(session, 0);

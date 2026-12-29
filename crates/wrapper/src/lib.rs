@@ -20,6 +20,6 @@ pub use generator::Generator;
 pub use schema::{AbiType, Outputs, Schema};
 pub use types::{
     CallbackDef, Constant, ConstantValue, FieldDef, InterfaceCallback, InterfaceDef, ParamDef,
-    RustFieldDef, RustRequireDef, RustStructDef, RustValidateDef, Scalar, StatusCode, StructDef,
-    TypeAliasDef,
+    RustFieldDef, RustRequireDef, RustStructDef, RustValidateDef, Scalar, ServiceArgDef,
+    ServiceCallDef, ServiceReplyDef, StatusCode, StructDef, TypeAliasDef,
 };

@@ -21,6 +21,8 @@ fn generated_rust_library_contains_helpers_macros_and_no_test_module() {
     assert!(lib.contains("pub use types::*;"));
     assert!(lib.contains("pub use convert::*;"));
     assert!(lib.contains("mod glue;"));
+    assert!(lib.contains("mod service;"));
+    assert!(lib.contains("pub use service::*;"));
     assert!(!lib.contains("#[cfg(test)]"));
     assert!(!lib.contains("mod tests;"));
 
@@ -74,12 +76,27 @@ fn generated_rust_library_contains_helpers_macros_and_no_test_module() {
     assert!(types.contains("pub struct LanguageDescriptor"));
     assert!(types.contains("pub struct SyntaxService"));
     assert!(types.contains("pub struct DocumentService"));
+    assert!(types.contains("pub struct LanguageService"));
+    assert!(types.contains("pub struct ManjaLanguageServiceV1"));
+    assert!(types.contains("pub struct ManjaLanguageCatalogV1"));
     assert!(types.contains("pub struct ManjaDocumentServiceV1"));
+    assert!(types.contains("pub trait ServiceVtable"));
+    assert!(types.contains("const MULTIPLE: bool;"));
+    assert!(types.contains("pub enum LanguageCall"));
+    assert!(types.contains("pub enum LanguageReply"));
+    assert!(types.contains("Descriptor(*const ManjaLanguageDescriptorV1)"));
     assert!(types.contains("pub enum AbiError"));
     assert!(types.contains("Invalid {"));
     assert!(types.contains("Size {"));
     assert!(types.contains("Major {"));
     assert!(types.contains("Minor {"));
+    assert!(types.contains("use macros::{Require, Validate};"));
+    assert!(types.contains("#[validate("));
+    assert!(types.contains("#[require("));
+    assert_eq!(types.matches("Validate, Require)]").count(), 6);
+    assert!(types.contains("activate function pointer must not be null"));
+    assert!(types.contains("grammar ABI version is not supported"));
+    assert!(types.contains("plugin = \"self.id.clone()\""));
     assert!(!types.contains("impl "));
     assert!(!types.contains("pub const "));
 }
@@ -108,6 +125,7 @@ fn generated_conversion_module_splits_copy_helpers_validate_and_require() {
         "impl ManjaLanguageDescriptorV1",
         "impl ManjaSyntaxServiceV1",
         "impl ManjaDocumentServiceV1",
+        "impl ManjaLanguageServiceV1",
         "impl ManjaBracketPairV1",
         "pub unsafe fn to_rust",
         "unsafe fn copy_validated(pointer: *const Self)",
@@ -115,32 +133,73 @@ fn generated_conversion_module_splits_copy_helpers_validate_and_require() {
         "unsafe fn copy_version(&self) -> Result<String, AbiError>",
         "unsafe fn copy_extensions(&self) -> Result<Vec<String>, AbiError>",
         "unsafe fn copy_brackets(&self) -> Result<Vec<BracketPairInfo>, AbiError>",
-        "impl PluginDescriptor",
-        "impl LanguageDescriptor",
-        "impl SyntaxService",
-        "impl DocumentService",
-        "impl BracketPairInfo",
-        "pub fn validate(&self) -> Result<(), AbiError>",
-        "pub fn require(&self) -> Result<(), AbiError>",
+        "value.validate()?;",
+        "value.require()?;",
         "error.with_plugin(id.clone())",
-        "activate function pointer must not be null",
-        "grammar ABI version is not supported",
+        "impl ServiceVtable for LanguageService",
+        "const MULTIPLE: bool = true;",
+        "const MULTIPLE: bool = false;",
+        "let mut out_value: *const ManjaLanguageDescriptorV1 = std::ptr::null();",
+        "Ok(LanguageReply::Descriptor(out_value))",
     ] {
         assert!(convert.contains(marker), "convert missing {marker}");
     }
     assert!(!convert.contains("fn validate_id"));
     assert!(!convert.contains("fn require_activate"));
     assert!(!convert.contains("fn validate_plugin"));
+    assert!(!convert.contains("impl PluginDescriptor"));
+    assert!(!convert.contains("impl LanguageDescriptor"));
+    assert!(!convert.contains("impl SyntaxService"));
+    assert!(!convert.contains("impl DocumentService"));
+    assert!(!convert.contains("impl LanguageService"));
+    assert!(!convert.contains("impl BracketPairInfo"));
+    assert!(!convert.contains("pub fn validate(&self)"));
+    assert!(!convert.contains("pub fn require(&self)"));
     let to_rust_count = convert.matches("pub unsafe fn to_rust").count();
-    assert_eq!(to_rust_count, 5);
-    let validate_count = convert
-        .matches("pub fn validate(&self) -> Result<(), AbiError>")
-        .count();
-    assert_eq!(validate_count, 5);
-    let require_count = convert
-        .matches("pub fn require(&self) -> Result<(), AbiError>")
-        .count();
-    assert_eq!(require_count, 5);
+    assert_eq!(to_rust_count, 6);
+}
+
+#[test]
+fn generated_service_module_exposes_generic_handle_contract() {
+    let root = TestDir::workspace_root();
+    let generator = Generator::open(&root).expect("open workspace generator");
+    let rendered = generator.render().expect("render workspace");
+    let service = rendered
+        .get("crates/abi/src/service.rs")
+        .expect("generated service module present");
+    for marker in [
+        "use std::any::TypeId;",
+        "use std::marker::PhantomData;",
+        "use std::sync::Arc;",
+        "pub trait ServiceEntrySource: Send + Sync",
+        "fn plugin_id(&self) -> &str;",
+        "fn is_active(&self) -> bool;",
+        "fn host_api(&self) -> *const ManjaHostApiV1;",
+        "fn vtable_ptr(&self, type_id: TypeId) -> Option<*const ()>;",
+        "pub trait ServiceErrorFactory: Sized",
+        "fn service_inactive() -> Self;",
+        "fn service_type_mismatch() -> Self;",
+        "fn service_status(plugin_id: &str, status: i32) -> Self;",
+        "pub struct PluginService<S: ServiceVtable + 'static, E: ServiceErrorFactory>",
+        "impl<S: ServiceVtable + 'static, E: ServiceErrorFactory> Clone for PluginService<S, E>",
+        "pub fn new(entry: Arc<dyn ServiceEntrySource>) -> Self",
+        "pub fn destroy(self)",
+        "pub fn plugin_id(&self) -> &str",
+        "pub fn is_available(&self) -> bool",
+        "pub fn compute(&self, call: S::Call) -> Result<S::Reply, E>",
+        "self.entry.vtable_ptr(TypeId::of::<S>())",
+        "E::service_inactive()",
+        "E::service_type_mismatch()",
+        "E::service_status(self.entry.plugin_id(), status)",
+        "// SAFETY: the entry source keeps the host API/context alive; the pointer is",
+        "valid after the type_id match and was validated at registration.",
+    ] {
+        assert!(
+            service.contains(marker),
+            "service module missing expected contract text: {marker}"
+        );
+    }
+    assert!(!service.contains("pub enum "));
 }
 
 #[test]
@@ -157,11 +216,18 @@ fn generated_glue_emits_traits_trampolines_and_panic_policies() {
     let document = rendered
         .get("crates/abi/src/documentserviceglue.rs")
         .expect("generated document service glue present");
+    let language = rendered
+        .get("crates/abi/src/languageserviceglue.rs")
+        .expect("generated language service glue present");
 
     assert!(glue.contains("pub trait HostHandler"));
     assert!(glue.contains("fn log(&self, level: i32, message: ManjaString);"));
+    assert!(glue.contains(
+        "fn register_language_service(&self, service: *const ManjaLanguageServiceV1) -> i32;"
+    ));
     assert!(glue.contains("pub trait SyntaxServiceHandler"));
     assert!(glue.contains("pub trait DocumentServiceHandler"));
+    assert!(glue.contains("pub trait LanguageServiceHandler"));
     assert!(glue.contains("pub struct HostGlue<H>"));
     assert!(
         glue.contains("pub struct SyntaxServiceGlue<H>")
@@ -171,15 +237,16 @@ fn generated_glue_emits_traits_trampolines_and_panic_policies() {
     assert!(glue.contains("#[path = \"syntaxglue.rs\"]"));
     assert!(glue.contains("pub use documentserviceglue::*;"));
     assert!(glue.contains("#[path = \"documentserviceglue.rs\"]"));
+    assert!(glue.contains("pub use languageserviceglue::*;"));
+    assert!(glue.contains("#[path = \"languageserviceglue.rs\"]"));
 
     for callback in [
         "trampoline_log",
-        "trampoline_register_language",
         "trampoline_register_syntax_service",
-        "trampoline_find_language",
         "trampoline_document_length",
         "trampoline_document_read",
         "trampoline_register_document_service",
+        "trampoline_register_language_service",
     ] {
         assert!(glue.contains(callback), "glue missing {callback}");
     }
@@ -227,6 +294,14 @@ fn generated_glue_emits_traits_trampolines_and_panic_policies() {
     assert!(document.contains("pub unsafe fn build(context: *mut c_void)"));
     assert!(document.contains("pub unsafe fn with_handler(handler: *mut H)"));
     assert!(document.contains("instance: context"));
+    assert!(language.contains("pub struct LanguageServiceGlue<H>"));
+    assert!(language.contains("trampoline_descriptor"));
+    assert!(language.contains("if instance.is_null()"));
+    assert!(language.contains("return ManjaStatus::INVALID_ARGUMENT;"));
+    assert!(language.contains("Err(_) => ManjaStatus::INTERNAL"));
+    assert!(language.contains("pub unsafe fn build(context: *mut c_void)"));
+    assert!(language.contains("pub unsafe fn with_handler(handler: *mut H)"));
+    assert!(language.contains("instance: context"));
 }
 
 #[test]
@@ -255,6 +330,8 @@ fn generated_tests_live_under_tests_and_cover_abi_capabilities() {
         "fn host_glue_dispatches_all_callbacks_and_contains_panics()",
         "fn syntax_service_glue_dispatches_all_callbacks_and_contains_panics()",
         "fn document_service_glue_dispatches_all_callbacks_and_contains_panics()",
+        "fn language_service_glue_dispatches_descriptor_and_contains_panics()",
+        "fn language_catalog_round_trips_through_syntax_create_session()",
         "fn export_plugin_descriptor_macro_forwards_symbol()",
     ] {
         assert!(tests.contains(test), "generated test missing {test}");
@@ -278,6 +355,8 @@ fn generated_tests_live_under_tests_and_cover_abi_capabilities() {
         "fn syntax_service_to_rust_header_and_require_errors()",
         "fn document_service_to_rust_copies_callbacks_and_validates_requirements()",
         "fn document_service_to_rust_header_and_require_errors()",
+        "fn language_service_to_rust_copies_callback_and_validates_requirement()",
+        "fn language_service_to_rust_header_and_require_errors()",
     ] {
         assert!(convert_tests.contains(test), "convert test missing {test}");
     }
@@ -287,12 +366,11 @@ fn generated_tests_live_under_tests_and_cover_abi_capabilities() {
         .expect("generated host helper present");
     for panic_flag in [
         "panic_log",
-        "panic_register_language",
         "panic_register_syntax_service",
-        "panic_find_language",
         "panic_document_length",
         "panic_document_read",
         "panic_register_document_service",
+        "panic_register_language_service",
     ] {
         assert!(
             host.contains(panic_flag),
@@ -322,12 +400,81 @@ fn generated_tests_live_under_tests_and_cover_abi_capabilities() {
             "document helper missing {panic_flag}"
         );
     }
+    let language = rendered
+        .get("crates/abi/tests/contract/language.rs")
+        .expect("generated language helper present");
+    for marker in [
+        "struct TestLanguage",
+        "descriptor_calls",
+        "panic_descriptor",
+        "impl LanguageServiceHandler for TestLanguage",
+    ] {
+        assert!(
+            language.contains(marker),
+            "language helper missing {marker}"
+        );
+    }
     let traits = rendered
         .get("crates/abi/tests/contract/traits.rs")
         .expect("generated derive helper present");
     for method in ["copy", "clone", "debug", "default", "eq", "partial_eq"] {
         assert!(traits.contains(method), "derive checks missing {method}");
     }
+    let service = rendered
+        .get("crates/abi/tests/contract/service.rs")
+        .expect("generated service tests present");
+    for test in [
+        "fn manja_session_alias_preserves_u64_handle_layout()",
+        "fn plugin_service_clone_destroy_and_entry_lifetime()",
+        "fn plugin_service_dispatches_and_maps_errors()",
+        "fn service_vtable_multiple_flags_match_schema()",
+        "fn language_service_compute_dispatches_descriptor_reply()",
+        "fn syntax_service_compute_dispatches_every_call_and_reply()",
+        "fn syntax_service_compute_handles_missing_callbacks_errors_and_host()",
+        "fn document_service_compute_dispatches_every_call_and_limits()",
+    ] {
+        assert!(service.contains(test), "service test missing {test}");
+    }
+    assert!(service.contains("struct TestServiceEntry"));
+    assert!(service.contains("enum TestServiceError"));
+    assert!(service.contains("impl ServiceEntrySource for TestServiceEntry"));
+    assert!(service.contains("impl ServiceErrorFactory for TestServiceError"));
+    assert!(service.contains("impl ServiceVtable for TestServiceEntry"));
+    assert!(service.contains("PluginService::<TestServiceEntry, TestServiceError>"));
+    assert!(service.contains("TestServiceError::Inactive"));
+    assert!(service.contains("TestServiceError::TypeMismatch"));
+    assert!(service.contains("TestServiceError::Status"));
+    assert!(service.contains("SyntaxCall::CreateSession"));
+    assert!(service.contains("DocumentCall::Read"));
+    assert!(service.contains("MAX_STRING_BYTES + 1"));
+
+    let types = rendered
+        .get("crates/abi/src/types.rs")
+        .expect("generated types present");
+    assert!(types.contains("pub trait ServiceVtable"));
+    assert!(types.contains("const MULTIPLE: bool;"));
+    assert!(types.contains("pub enum SyntaxCall"));
+    assert!(types.contains("pub enum SyntaxReply"));
+    assert!(types.contains("pub enum DocumentCall"));
+    assert!(types.contains("pub enum DocumentReply"));
+    assert!(types.contains("pub enum LanguageCall"));
+    assert!(types.contains("pub enum LanguageReply"));
+    assert!(types.contains("pub type ManjaSession = u64;"));
+    assert!(types.contains("catalog: ManjaLanguageCatalogV1"));
+    let convert = rendered
+        .get("crates/abi/src/convert.rs")
+        .expect("generated convert present");
+    assert!(convert.contains("impl ServiceVtable for SyntaxService"));
+    assert!(convert.contains("impl ServiceVtable for DocumentService"));
+    assert!(convert.contains("impl ServiceVtable for LanguageService"));
+    assert!(convert.contains("const MULTIPLE: bool = true;"));
+    assert!(convert.contains("const MULTIPLE: bool = false;"));
+    assert!(
+        convert.contains("let mut out_value: *const ManjaLanguageDescriptorV1 = std::ptr::null();")
+    );
+    assert!(convert.contains("ManjaStatus::INVALID_ARGUMENT"));
+    assert!(convert.contains("ManjaStatus::LIMIT"));
+    assert!(convert.contains("written.min("));
 
     assert!(rendered.contains_key("crates/abi/tests/contract.rs"));
     assert!(rendered.contains_key("crates/abi/tests/contract/convert.rs"));

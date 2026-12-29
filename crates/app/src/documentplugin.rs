@@ -3,10 +3,8 @@
 
 use std::sync::Arc;
 
-use runtime::{
-    DocumentServiceGlue, HostApi, HostPlugin, ManjaDocumentServiceV1, ManjaStatus, PluginKind,
-    PluginManifest,
-};
+use abi::{DocumentServiceGlue, ManjaDocumentServiceV1, ManjaStatus};
+use runtime::{HostApi, HostPlugin, PluginKind, PluginManifest};
 
 use crate::consts::DOCUMENT_PLUGIN_ID;
 use crate::document::AppDocumentProvider;

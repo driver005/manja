@@ -11,6 +11,7 @@ name = "wrapper"
 path = "src/main.rs"
 
 [dependencies]
+macros = { path = "../macros" }
 serde = { version = "=1.0.230", features = ["derive"] }
 toml = "=1.2.3"
 prettyplease = "=0.2.37"

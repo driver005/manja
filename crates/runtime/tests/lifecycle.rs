@@ -1,9 +1,12 @@
 use std::sync::Arc;
 
-use abi::ManjaStatus;
+use abi::{LanguageService, ManjaStatus, SyntaxService};
 use runtime::{ActivationPolicy, PluginKind, PluginRuntime, RuntimeError};
 
-use support::{TestDocumentService, TestWorkspace, event_messages, register_document_plugin};
+use support::{
+    TestDocumentService, TestWorkspace, event_messages, language_descriptor,
+    register_document_plugin, syntax_create_session, syntax_destroy_session,
+};
 
 mod support;
 
@@ -33,8 +36,8 @@ fn activation_failure_cleans_partial_registrations() {
             if plugin == "fail_plugin" && status == ManjaStatus::PLUGIN
     ));
     assert!(!runtime.plugin("fail_plugin").expect("plugin").active);
-    assert!(runtime.find_language("orphan").is_none());
-    assert!(runtime.languages().is_empty());
+    assert!(runtime.services::<LanguageService>().is_empty());
+    assert!(runtime.service::<LanguageService>().is_none());
 }
 
 #[test]
@@ -297,7 +300,7 @@ fn activate_unknown_idempotence_reactivation_logs_and_clear() {
     );
     let mut runtime = PluginRuntime::new();
     assert!(runtime.plugins().is_empty());
-    assert_eq!(runtime.languages().len(), 0);
+    assert!(runtime.services::<LanguageService>().is_empty());
     runtime.activate_all().expect("empty activate all");
     runtime.activate_eager().expect("empty activate eager");
     assert!(matches!(
@@ -584,15 +587,22 @@ fn shutdown_clears_registrations_and_blocks_operations_until_drop() {
         .expect("activate document service plugin");
     runtime.load_manifest(&manifest).expect("load syntax");
     runtime.activate_eager().expect("activate eager");
-    let service = runtime.syntax_service().expect("service");
-    let session = service.create_session("fake", 1, 1).expect("session");
+    let service = runtime.service::<SyntaxService>().expect("service");
+    let language_service = runtime
+        .service::<LanguageService>()
+        .expect("language service");
+    let descriptor = language_descriptor(&language_service);
+    let session = syntax_create_session(&service, descriptor, 1, 1).expect("session");
     runtime.shutdown().expect("shutdown");
-    assert!(runtime.languages().is_empty());
-    assert!(runtime.syntax_service().is_none());
+    assert!(runtime.services::<LanguageService>().is_empty());
+    assert!(runtime.service::<SyntaxService>().is_none());
     assert!(!service.is_available());
-    drop(session);
     assert!(matches!(
-        runtime.require_syntax_service(),
+        syntax_destroy_session(&service, session),
+        Err(RuntimeError::InvalidState { .. })
+    ));
+    assert!(matches!(
+        runtime.require_service::<SyntaxService>(),
         Err(RuntimeError::InvalidState { .. })
     ));
     assert!(matches!(
@@ -615,12 +625,18 @@ fn shutdown_clears_registrations_and_blocks_operations_until_drop() {
     dropped_runtime
         .activate("fake_syntax")
         .expect("activate for drop");
-    let dropped_service = dropped_runtime.require_syntax_service().expect("service");
+    let dropped_service = dropped_runtime
+        .require_service::<SyntaxService>()
+        .expect("service");
+    let dropped_language = dropped_runtime
+        .require_service::<LanguageService>()
+        .expect("language service");
+    let dropped_descriptor = language_descriptor(&dropped_language);
     assert!(dropped_service.is_available());
     drop(dropped_runtime);
     assert!(!dropped_service.is_available());
     assert!(matches!(
-        dropped_service.create_session("fake", 1, 1),
+        syntax_create_session(&dropped_service, dropped_descriptor, 1, 1),
         Err(RuntimeError::InvalidState { .. })
     ));
 }
@@ -629,7 +645,7 @@ fn shutdown_clears_registrations_and_blocks_operations_until_drop() {
 fn default_runtime_matches_new() {
     let runtime = PluginRuntime::default();
     assert!(runtime.plugins().is_empty());
-    assert!(runtime.languages().is_empty());
-    assert!(runtime.syntax_service().is_none());
+    assert!(runtime.services::<LanguageService>().is_empty());
+    assert!(runtime.service::<SyntaxService>().is_none());
     assert!(runtime.logs().is_empty());
 }

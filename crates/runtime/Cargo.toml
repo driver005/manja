@@ -45,3 +45,7 @@ path = "tests/plugins.rs"
 [[test]]
 name = "syntax"
 path = "tests/syntax.rs"
+
+[[test]]
+name = "service"
+path = "tests/service.rs"

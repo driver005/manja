@@ -2,8 +2,8 @@ use std::mem::size_of;
 use std::ptr;
 
 use abi::{
-    ManjaHighlightSinkV1, ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaPluginDescriptorV1,
-    ManjaStatus, ManjaSyntaxServiceV1, ManjaSyntaxSession, PluginAbi,
+    ManjaHighlightSinkV1, ManjaHostApiV1, ManjaPluginDescriptorV1, ManjaSession, ManjaStatus,
+    ManjaSyntaxServiceV1, PluginAbi,
 };
 use syntax::{SyntaxPlugin, manja_plugin_descriptor_v1};
 
@@ -20,12 +20,11 @@ impl HostFixture {
                 abi_minor: PluginAbi::MINOR,
                 host: ptr::null_mut(),
                 log: None,
-                register_language: None,
                 register_syntax_service: Some(Self::register_syntax_service),
-                find_language: Some(Self::find_language),
                 document_length: Some(Self::document_length),
                 document_read: Some(Self::document_read),
                 register_document_service: None,
+                register_language_service: None,
             },
         }
     }
@@ -51,14 +50,6 @@ impl HostFixture {
         _service: *const ManjaSyntaxServiceV1,
     ) -> i32 {
         ManjaStatus::OK
-    }
-
-    unsafe extern "C" fn find_language(
-        _host: *mut std::ffi::c_void,
-        _language_id: abi::ManjaString,
-        _out_language: *mut *const ManjaLanguageDescriptorV1,
-    ) -> i32 {
-        ManjaStatus::NOT_FOUND
     }
 
     unsafe extern "C" fn document_length(
@@ -130,10 +121,6 @@ fn activation_rejects_null_and_malformed_host_tables() {
     no_register.api.register_syntax_service = None;
     assert_eq!(no_register.activate(), ManjaStatus::INVALID_ARGUMENT);
 
-    let mut no_find = HostFixture::valid();
-    no_find.api.find_language = None;
-    assert_eq!(no_find.activate(), ManjaStatus::INVALID_ARGUMENT);
-
     let mut no_length = HostFixture::valid();
     no_length.api.document_length = None;
     assert_eq!(no_length.activate(), ManjaStatus::INVALID_ARGUMENT);
@@ -147,5 +134,5 @@ fn activation_rejects_null_and_malformed_host_tables() {
 fn descriptor_types_are_complete() {
     let _ = size_of::<ManjaSyntaxServiceV1>();
     let _ = size_of::<ManjaHighlightSinkV1>();
-    let _: Option<ManjaSyntaxSession> = None;
+    let _: Option<ManjaSession> = None;
 }

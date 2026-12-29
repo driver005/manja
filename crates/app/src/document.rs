@@ -10,8 +10,8 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::PoisonError;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
+use abi::{DocumentServiceHandler, ManjaStatus};
 use editor::{Editor, Rope};
-use runtime::{DocumentServiceHandler, ManjaStatus};
 
 use crate::consts::DEFAULT_MAX_VERSIONS_PER_DOCUMENT;
 use crate::error::DocumentSnapshotError;

@@ -7,7 +7,7 @@ use std::ptr;
 use std::sync::Mutex;
 
 use abi::{
-    ManjaByteRange, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHostApiV1,
+    ManjaByteRange, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHostApiV1, ManjaLanguageCatalogV1,
     ManjaLanguageDescriptorV1, ManjaStatus, ManjaString, ManjaSyntaxServiceV1, PluginAbi,
 };
 
@@ -17,6 +17,11 @@ use super::types::MockState;
 
 pub(super) struct MockHost {
     pub(super) shared: Box<MockShared>,
+}
+
+pub(super) struct MockCatalog {
+    pub(super) _languages: Vec<*const ManjaLanguageDescriptorV1>,
+    pub(super) catalog: ManjaLanguageCatalogV1,
 }
 
 impl MockHost {
@@ -41,12 +46,39 @@ impl MockHost {
                 .cast_mut()
                 .cast::<c_void>(),
             log: Some(Self::log_cb),
-            register_language: Some(Self::register_language_cb),
             register_syntax_service: Some(Self::register_syntax_service_cb),
-            find_language: Some(Self::find_language_cb),
             document_length: Some(Self::document_length_cb),
             document_read: Some(Self::document_read_cb),
             register_document_service: None,
+            register_language_service: None,
+        }
+    }
+
+    pub(super) fn catalog(&self, language: &str) -> MockCatalog {
+        let state = self.shared.lock_state();
+        let languages: Vec<*const ManjaLanguageDescriptorV1> = state
+            .languages
+            .values()
+            .map(|fixture| &fixture.descriptor as *const ManjaLanguageDescriptorV1)
+            .collect();
+        let primary = state
+            .languages
+            .get(language)
+            .map_or(ptr::null(), |fixture| {
+                &fixture.descriptor as *const ManjaLanguageDescriptorV1
+            });
+        let languages_pointer = if languages.is_empty() {
+            ptr::null()
+        } else {
+            languages.as_ptr()
+        };
+        MockCatalog {
+            _languages: languages,
+            catalog: ManjaLanguageCatalogV1 {
+                primary,
+                languages: languages_pointer,
+                language_count: state.languages.len(),
+            },
         }
     }
 
@@ -79,6 +111,17 @@ impl MockHost {
         document: u64,
         version: u64,
     ) -> (i32, u64) {
+        let catalog = self.catalog(language);
+        self.create_session_with_catalog(service, &catalog.catalog, document, version)
+    }
+
+    pub(super) fn create_session_with_catalog(
+        &self,
+        service: &ManjaSyntaxServiceV1,
+        catalog: &ManjaLanguageCatalogV1,
+        document: u64,
+        version: u64,
+    ) -> (i32, u64) {
         let api = self.api_full();
         let mut session = 0u64;
         // SAFETY: all pointers reference live test values for this call.
@@ -86,7 +129,7 @@ impl MockHost {
             (service.create_session.expect("create_session callback"))(
                 service.instance,
                 &api,
-                ManjaString::from_text(language),
+                catalog,
                 document,
                 version,
                 &mut session,
@@ -154,13 +197,6 @@ impl MockHost {
     pub(super) unsafe extern "C" fn log_cb(_host: *mut c_void, _level: i32, _message: ManjaString) {
     }
 
-    pub(super) unsafe extern "C" fn register_language_cb(
-        _host: *mut c_void,
-        _language: *const ManjaLanguageDescriptorV1,
-    ) -> i32 {
-        ManjaStatus::OK
-    }
-
     pub(super) unsafe extern "C" fn register_syntax_service_cb(
         host: *mut c_void,
         service: *const ManjaSyntaxServiceV1,
@@ -182,55 +218,6 @@ impl MockHost {
         let copied = unsafe { *service };
         state.registered_service = Some(copied);
         state.register_service_status.unwrap_or(ManjaStatus::OK)
-    }
-
-    pub(super) unsafe extern "C" fn find_language_cb(
-        host: *mut c_void,
-        language_id: ManjaString,
-        out_language: *mut *const ManjaLanguageDescriptorV1,
-    ) -> i32 {
-        if out_language.is_null() {
-            return ManjaStatus::INVALID_ARGUMENT;
-        }
-        let Some(id) = language_id.to_str() else {
-            return ManjaStatus::INVALID_ARGUMENT;
-        };
-        // SAFETY: host pointer comes from the mock API.
-        let Some(shared) = (unsafe { Self::shared_from(host) }) else {
-            return ManjaStatus::INVALID_ARGUMENT;
-        };
-        let mut state = shared.lock_state();
-        *state.find_calls.entry(id.to_owned()).or_default() += 1;
-        if let Some(status) = state.find_language_status {
-            return status;
-        }
-        if state.find_language_null {
-            // SAFETY: out_language is non-null and writable.
-            unsafe {
-                out_language.write(ptr::null());
-            }
-            return ManjaStatus::OK;
-        }
-        let pointer = state
-            .languages
-            .get(id)
-            .map(|fixture| &fixture.descriptor as *const ManjaLanguageDescriptorV1);
-        match pointer {
-            Some(pointer) => {
-                // SAFETY: out_language is non-null and writable.
-                unsafe {
-                    out_language.write(pointer);
-                }
-                ManjaStatus::OK
-            }
-            None => {
-                // SAFETY: out_language is non-null and writable.
-                unsafe {
-                    out_language.write(ptr::null());
-                }
-                ManjaStatus::NOT_FOUND
-            }
-        }
     }
 
     pub(super) unsafe extern "C" fn document_length_cb(

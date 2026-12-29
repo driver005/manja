@@ -2,8 +2,8 @@
 //!
 //! The crate builds as an `rlib` for tests and as a `cdylib` exporting the
 //! canonical C ABI symbol `manja_plugin_descriptor_v1`. Activating the plugin
-//! registers its immutable static language descriptor through
-//! `ManjaHostApiV1::register_language`; `get_grammar` returns the official
+//! registers its language service vtable through
+//! `ManjaHostApiV1::register_language_service`; `get_grammar` returns the official
 //! `TSLanguage*` pointer from the pinned grammar crate.
 
 mod consts;

@@ -7,7 +7,8 @@ is copied here.
 `syntax` builds as an `rlib` plus a `cdylib` C ABI plugin with ID
 `syntax.tree-sitter`. It does not depend on any language plugin crate, the plugin runtime,
 or GPUI. Language IDs, grammar pointers, and query text arrive only through the
-host-owned `ManjaLanguageDescriptorV1` returned by `host->find_language`.
+`ManjaLanguageDescriptorV1` entries in the `ManjaLanguageCatalogV1` supplied by
+the app to syntax session creation.
 
 ## Dependencies
 

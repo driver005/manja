@@ -1,15 +1,21 @@
-use super::*;
-use abi::AbiConvert;
+use std::ffi::c_void;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
-/// Sink-side accumulator used by the safe highlight wrapper.
-pub(super) struct HighlightCollector {
-    pub(super) spans: Vec<HighlightSpan>,
-    pub(super) names: Vec<String>,
-    pub(super) status: i32,
+use abi::{AbiConvert, ManjaHighlightSinkV1, ManjaHighlightSpanV1, ManjaStatus, ManjaString};
+
+use crate::syntax::HighlightBatch;
+use crate::types::HighlightSpan;
+
+/// Sink-side accumulator used by the app syntax wrapper.
+pub(crate) struct HighlightCollector {
+    pub(crate) spans: Vec<HighlightSpan>,
+    pub(crate) names: Vec<String>,
+    pub(crate) status: i32,
 }
 
 impl HighlightCollector {
-    pub(super) fn new() -> Self {
+    /// Creates an empty collector with OK status.
+    pub(crate) fn new() -> Self {
         Self {
             spans: Vec::new(),
             names: Vec::new(),
@@ -19,13 +25,14 @@ impl HighlightCollector {
 
     /// Releases accumulated highlight data.
     #[allow(dead_code)]
-    pub(super) fn destroy(mut self) {
+    pub(crate) fn destroy(mut self) {
         self.spans.clear();
         self.names.clear();
         self.status = ManjaStatus::OK;
     }
 
-    pub(super) fn finish(&self) -> Result<(), i32> {
+    /// Returns the first sink error recorded during collection.
+    pub(crate) fn finish(&self) -> Result<(), i32> {
         if self.status == ManjaStatus::OK {
             Ok(())
         } else {
@@ -33,14 +40,16 @@ impl HighlightCollector {
         }
     }
 
-    pub(super) fn finish_batch(self) -> HighlightBatch {
+    /// Consumes the collector into an owned highlight batch.
+    pub(crate) fn finish_batch(self) -> HighlightBatch {
         HighlightBatch {
             spans: self.spans,
             names: self.names,
         }
     }
 
-    pub(super) fn try_collect(
+    /// Validates and copies one emitted span/name batch.
+    pub(crate) fn try_collect(
         &mut self,
         spans_pointer: *const ManjaHighlightSpanV1,
         span_count: usize,
@@ -87,19 +96,20 @@ impl HighlightCollector {
             let highlight_id = offset
                 .checked_add(raw.highlight_id)
                 .ok_or(ManjaStatus::LIMIT)?;
-            local_spans.push(HighlightSpan {
-                start_byte: raw.start_byte,
-                end_byte: raw.end_byte,
+            local_spans.push(HighlightSpan::new(
+                raw.start_byte,
+                raw.end_byte,
                 highlight_id,
-                flags: raw.flags,
-            });
+                raw.flags,
+            ));
         }
         self.names.extend(local_names);
         self.spans.extend(local_spans);
         Ok(())
     }
 
-    pub(super) fn collect(
+    /// Collects one batch and records any error status.
+    pub(crate) fn collect(
         &mut self,
         spans_pointer: *const ManjaHighlightSpanV1,
         span_count: usize,
@@ -115,9 +125,18 @@ impl HighlightCollector {
         }
     }
 
+    /// Builds the C highlight sink table whose `emit` updates this collector.
+    pub(crate) fn vtable(&mut self) -> ManjaHighlightSinkV1 {
+        ManjaHighlightSinkV1 {
+            struct_size: std::mem::size_of::<ManjaHighlightSinkV1>() as u32,
+            user_data: (self as *mut Self).cast::<c_void>(),
+            emit: Some(Self::emit),
+        }
+    }
+
     // SAFETY: called by the plugin through ManjaHighlightSinkV1.emit with a
     // pointer to this stack collector and borrowed arrays valid for the call.
-    pub(super) unsafe extern "C" fn emit(
+    pub(crate) unsafe extern "C" fn emit(
         user_data: *mut c_void,
         spans: *const ManjaHighlightSpanV1,
         span_count: usize,

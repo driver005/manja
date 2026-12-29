@@ -1,13 +1,14 @@
 use std::sync::{Arc, OnceLock, Weak};
 
 use abi::{
-    AbiConvert, HostGlue, HostHandler, ManjaDocumentServiceV1, ManjaHostApiV1,
-    ManjaLanguageDescriptorV1, ManjaStatus, ManjaString, ManjaSyntaxServiceV1,
+    AbiConvert, DocumentCall, DocumentReply, DocumentService, HostGlue, HostHandler,
+    ManjaDocumentServiceV1, ManjaHostApiV1, ManjaLanguageServiceV1, ManjaStatus, ManjaString,
+    ManjaSyntaxServiceV1, ServiceVtable,
 };
 
-use crate::language::LanguageSlot;
+use crate::error::RuntimeError;
 
-use super::{DocumentServiceEntry, LogEntry, ServiceEntry, SharedHostState};
+use super::{LogEntry, SharedHostState};
 
 /// Per-plugin host context stored behind the C ABI `host` pointer.
 pub(crate) struct HostContext {
@@ -57,6 +58,36 @@ impl HostContext {
     pub(super) fn clone_context_arc(&self) -> Option<Arc<Self>> {
         self.self_weak.get().and_then(Weak::upgrade)
     }
+
+    fn normalize_status(status: i32) -> i32 {
+        if (ManjaStatus::PLUGIN..=ManjaStatus::OK).contains(&status) {
+            status
+        } else {
+            ManjaStatus::INTERNAL
+        }
+    }
+
+    fn service_error_status(error: RuntimeError) -> i32 {
+        match error {
+            RuntimeError::PluginStatus { status, .. } => Self::normalize_status(status),
+            error => error.status(),
+        }
+    }
+
+    fn register_service<S: ServiceVtable + 'static>(
+        &self,
+        shared: &SharedHostState,
+        vtable: S,
+    ) -> i32 {
+        let Some(context) = self.clone_context_arc() else {
+            return ManjaStatus::INVALID_STATE;
+        };
+        let host_api = Self::api_for(&context);
+        match shared.register_service(self.plugin_id.clone(), context, host_api, vtable) {
+            Ok(()) => ManjaStatus::OK,
+            Err(status) => status,
+        }
+    }
 }
 
 impl HostHandler for HostContext {
@@ -76,23 +107,16 @@ impl HostHandler for HostContext {
         logs.push(LogEntry::new(level, Some(self.plugin_id.clone()), text));
     }
 
-    fn register_language(&self, language: *const ManjaLanguageDescriptorV1) -> i32 {
+    fn register_language_service(&self, service: *const ManjaLanguageServiceV1) -> i32 {
         let Some(shared) = self.shared_upgrade() else {
             return ManjaStatus::INVALID_STATE;
         };
-        // SAFETY: descriptor is borrowed for this callback.
-        let slot = match unsafe { LanguageSlot::from_ffi(language) } {
-            Ok(slot) => slot,
-            Err(status) => return status,
+        // SAFETY: service vtable is borrowed for this callback.
+        let vtable = match unsafe { ManjaLanguageServiceV1::to_rust(service) } {
+            Ok(vtable) => vtable,
+            Err(error) => return error.status(),
         };
-        let mut registry = shared
-            .languages
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match registry.register(slot, &self.plugin_id) {
-            Ok(()) => ManjaStatus::OK,
-            Err(status) => status,
-        }
+        self.register_service(&shared, vtable)
     }
 
     fn register_syntax_service(&self, service: *const ManjaSyntaxServiceV1) -> i32 {
@@ -104,25 +128,7 @@ impl HostHandler for HostContext {
             Ok(vtable) => vtable,
             Err(error) => return error.status(),
         };
-        let mut guard = shared
-            .syntax_service
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if guard.is_some() {
-            return ManjaStatus::ALREADY_EXISTS;
-        }
-        let Some(context_arc) = self.clone_context_arc() else {
-            return ManjaStatus::INVALID_STATE;
-        };
-        let host_api = Self::api_for(&context_arc);
-        let entry = Arc::new(ServiceEntry::new(
-            self.plugin_id.clone(),
-            context_arc,
-            host_api,
-            vtable,
-        ));
-        *guard = Some(entry);
-        ManjaStatus::OK
+        self.register_service(&shared, vtable)
     }
 
     fn register_document_service(&self, service: *const ManjaDocumentServiceV1) -> i32 {
@@ -134,51 +140,7 @@ impl HostHandler for HostContext {
             Ok(vtable) => vtable,
             Err(error) => return error.status(),
         };
-        let mut guard = shared
-            .document_service
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if guard.is_some() {
-            return ManjaStatus::ALREADY_EXISTS;
-        }
-        *guard = Some(Arc::new(DocumentServiceEntry::new(
-            self.plugin_id.clone(),
-            vtable,
-        )));
-        ManjaStatus::OK
-    }
-
-    fn find_language(
-        &self,
-        language_id: ManjaString,
-        out_language: *mut *const ManjaLanguageDescriptorV1,
-    ) -> i32 {
-        if out_language.is_null() {
-            return ManjaStatus::INVALID_ARGUMENT;
-        }
-        let Some(shared) = self.shared_upgrade() else {
-            return ManjaStatus::INVALID_STATE;
-        };
-        // SAFETY: query string is borrowed for this callback.
-        let id = match unsafe { AbiConvert::string("language_id", language_id) } {
-            Ok(id) => id,
-            Err(error) => return error.status(),
-        };
-        if id.is_empty() {
-            return ManjaStatus::INVALID_ARGUMENT;
-        }
-        let registry = shared
-            .languages
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(entry) = registry.get(&id) else {
-            return ManjaStatus::NOT_FOUND;
-        };
-        let pointer = entry.descriptor_pointer();
-        // SAFETY: out_language is validated non-null; descriptor storage is
-        // kept alive for the runtime lifetime.
-        unsafe { out_language.write(pointer) };
-        ManjaStatus::OK
+        self.register_service(&shared, vtable)
     }
 
     fn document_length(&self, document: u64, version: u64, out_length: *mut u64) -> i32 {
@@ -188,10 +150,19 @@ impl HostHandler for HostContext {
         let Some(shared) = self.shared_upgrade() else {
             return ManjaStatus::INVALID_STATE;
         };
-        let Some(entry) = shared.document_service() else {
+        let Some(service) = shared.service::<DocumentService>() else {
             return ManjaStatus::INVALID_STATE;
         };
-        entry.length(document, version, out_length)
+        let result = service.compute(DocumentCall::Length { document, version });
+        match result {
+            Ok(DocumentReply::Length(length)) => {
+                // SAFETY: out_length was checked non-null above.
+                unsafe { out_length.write(length) };
+                ManjaStatus::OK
+            }
+            Ok(DocumentReply::Read(_)) => ManjaStatus::INTERNAL,
+            Err(error) => Self::service_error_status(error),
+        }
     }
 
     fn document_read(
@@ -212,22 +183,35 @@ impl HostHandler for HostContext {
         let Some(shared) = self.shared_upgrade() else {
             return ManjaStatus::INVALID_STATE;
         };
-        let Some(entry) = shared.document_service() else {
+        let Some(service) = shared.service::<DocumentService>() else {
             return ManjaStatus::INVALID_STATE;
         };
+        if !service.is_available() {
+            return ManjaStatus::INVALID_STATE;
+        }
         // SAFETY: out_written was checked non-null.
         unsafe { out_written.write(0) };
-        let status = entry.read(document, version, offset, buffer, capacity, out_written);
-        if status != ManjaStatus::OK {
-            return status;
-        }
-        // SAFETY: out_written was checked non-null and initialized above.
-        let written = unsafe { *out_written };
-        if written > capacity {
-            // SAFETY: out_written was checked non-null.
-            unsafe { out_written.write(0) };
+        let result = service.compute(DocumentCall::Read {
+            document,
+            version,
+            offset,
+            capacity,
+        });
+        let bytes = match result {
+            Ok(DocumentReply::Read(bytes)) => bytes,
+            Ok(DocumentReply::Length(_)) => return ManjaStatus::INTERNAL,
+            Err(error) => return Self::service_error_status(error),
+        };
+        if bytes.len() > capacity {
             return ManjaStatus::INTERNAL;
         }
+        if !bytes.is_empty() {
+            // SAFETY: buffer is non-null for non-zero capacity and the reply
+            // length was checked against capacity above.
+            unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), buffer, bytes.len()) };
+        }
+        // SAFETY: out_written was checked non-null.
+        unsafe { out_written.write(bytes.len()) };
         ManjaStatus::OK
     }
 }

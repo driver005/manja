@@ -4,21 +4,22 @@ use std::path::Path;
 use std::sync::Arc;
 
 use editor::{Editor, Version};
-use runtime::{
-    HighlightBatch, PluginRuntime, RuntimeError, SyntaxEdit, SyntaxService, SyntaxSession,
-};
+use runtime::{PluginRuntime, PluginService, RuntimeError};
 
 use crate::consts::DOCUMENT_PLUGIN_ID;
 use crate::document::AppDocumentProvider;
 use crate::documentplugin::DocumentPlugin;
 use crate::highlight::span::TokenSpan;
 use crate::highlight::{HighlightProvider, TokenClass};
+use crate::language::LanguageResolver;
+use crate::syntax::{HighlightBatch, SyntaxSession};
+use crate::types::{LanguageResolution, SyntaxEdit};
 
 /// Plugin-runtime-backed highlight provider for the visible editor range.
 pub struct SyntaxHighlighter {
     pub(super) runtime: PluginRuntime,
     pub(super) provider: Arc<AppDocumentProvider>,
-    pub(super) service: Option<SyntaxService>,
+    pub(super) service: Option<PluginService<abi::SyntaxService>>,
     pub(super) document: Option<u64>,
     pub(super) language: Option<String>,
     pub(super) session: Option<SyntaxSession>,
@@ -46,7 +47,7 @@ impl SyntaxHighlighter {
         );
         let service = match registration {
             Ok(()) => match Self::load_plugins(&mut runtime, plugin_dir.as_ref()) {
-                Ok(()) => match runtime.syntax_service() {
+                Ok(()) => match runtime.service::<abi::SyntaxService>() {
                     Some(service) => Some(service),
                     None => {
                         last_error = Some(String::from("syntax service is not registered"));
@@ -80,7 +81,7 @@ impl SyntaxHighlighter {
     pub(super) fn from_runtime(
         runtime: PluginRuntime,
         provider: Arc<AppDocumentProvider>,
-        service: Option<SyntaxService>,
+        service: Option<PluginService<abi::SyntaxService>>,
         last_error: Option<String>,
     ) -> Self {
         Self {
@@ -153,12 +154,13 @@ impl SyntaxHighlighter {
 
     pub(super) fn open_session(
         &mut self,
-        service: &SyntaxService,
-        language: &str,
+        service: &PluginService<abi::SyntaxService>,
+        resolution: &LanguageResolution,
         document: u64,
         version: u64,
     ) -> bool {
-        match service.create_session(language, document, version) {
+        let catalog = LanguageResolver::catalog(resolution);
+        match SyntaxSession::create(service, catalog, document, version) {
             Ok(session) => {
                 self.session = Some(session);
                 self.session_version = Some(version);
@@ -270,10 +272,8 @@ impl HighlightProvider for SyntaxHighlighter {
             return;
         }
 
-        let language = editor
-            .path()
-            .and_then(|path| self.runtime.find_language_by_path(path))
-            .map(|info| info.id);
+        let resolution = LanguageResolver::new().resolve(&self.runtime, editor.path());
+        let language = resolution.as_ref().map(|found| found.id.clone());
         if language != self.language {
             self.session = None;
             self.session_version = None;
@@ -281,7 +281,7 @@ impl HighlightProvider for SyntaxHighlighter {
             self.clear_highlight();
         }
 
-        let Some(language) = self.language.clone() else {
+        let Some(resolution) = resolution else {
             self.session = None;
             self.session_version = None;
             self.clear_highlight();
@@ -295,7 +295,7 @@ impl HighlightProvider for SyntaxHighlighter {
 
         let needs_open = self.session.is_none();
         if needs_open {
-            if !self.open_session(&service, &language, document, version) {
+            if !self.open_session(&service, &resolution, document, version) {
                 return;
             }
         } else if self.session_version != Some(version)
@@ -303,7 +303,7 @@ impl HighlightProvider for SyntaxHighlighter {
         {
             self.session = None;
             self.session_version = None;
-            if !self.open_session(&service, &language, document, version) {
+            if !self.open_session(&service, &resolution, document, version) {
                 return;
             }
         }

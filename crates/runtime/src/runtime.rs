@@ -1,20 +1,18 @@
-//! Plugin runtime: manifest loading, lifecycle, registries, and safe API.
+//! Plugin runtime: manifest loading, lifecycle, service registry, and safe API.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use abi::{ManjaHostApiV1, ManjaStatus};
+use abi::{ManjaHostApiV1, ManjaStatus, ServiceVtable};
 
 use crate::error::RuntimeError;
 use crate::host::{HostApi, HostContext, HostPlugin, LogEntry, SharedHostState};
-use crate::language::LanguageInfo;
 use crate::loader::PluginLoader;
 use crate::manifest::{ActivationPolicy, PluginManifest};
-use crate::syntax::SyntaxService;
 
 pub use crate::types::PluginInfo;
-use crate::types::{PluginHost, PluginRecord, PluginSource};
+use crate::types::{PluginHost, PluginRecord, PluginService, PluginSource};
 
 /// Hosts dynamically loaded and in-process plugins with one registry lifecycle.
 pub struct PluginRuntime {
@@ -483,7 +481,7 @@ impl PluginRuntime {
     }
 
     /// Deactivates active plugins in reverse activation order and clears
-    /// language, syntax-service, and document-service registrations.
+    /// service registrations.
     pub fn shutdown(&mut self) -> Result<(), RuntimeError> {
         if self.shut_down {
             return Ok(());
@@ -541,47 +539,32 @@ impl PluginRuntime {
         })
     }
 
-    /// Returns all registered languages in registration order.
+    /// Returns the safe handle for a registered service type.
     #[must_use]
-    pub fn languages(&self) -> Vec<LanguageInfo> {
-        self.shared.languages()
+    pub fn service<S: ServiceVtable + 'static>(&self) -> Option<PluginService<S>> {
+        self.shared.service::<S>()
     }
 
-    /// Finds a language by its stable identifier.
+    /// Returns safe handles for all active services of a type in registration order.
     #[must_use]
-    pub fn find_language(&self, id: &str) -> Option<LanguageInfo> {
-        self.shared.language_by_id(id)
+    pub fn services<S: ServiceVtable + 'static>(&self) -> Vec<PluginService<S>> {
+        self.shared
+            .services::<S>()
+            .into_iter()
+            .map(|entry| {
+                let source: std::sync::Arc<dyn ::abi::ServiceEntrySource> = entry;
+                PluginService::new(source)
+            })
+            .collect()
     }
 
-    /// Finds a language by its stable identifier.
-    #[must_use]
-    pub fn find_language_by_id(&self, id: &str) -> Option<LanguageInfo> {
-        self.shared.language_by_id(id)
-    }
-
-    /// Finds a language by file extension (leading dot optional).
-    #[must_use]
-    pub fn find_language_by_extension(&self, extension: &str) -> Option<LanguageInfo> {
-        self.shared.language_by_extension(extension)
-    }
-
-    /// Finds a language by exact file name first, then file extension.
-    #[must_use]
-    pub fn find_language_by_path(&self, path: impl AsRef<Path>) -> Option<LanguageInfo> {
-        self.shared.language_by_path(path.as_ref())
-    }
-
-    /// Returns the safe syntax-service handle when one is registered.
-    #[must_use]
-    pub fn syntax_service(&self) -> Option<SyntaxService> {
-        self.shared.syntax_service().map(SyntaxService::new)
-    }
-
-    /// Returns the syntax service or an invalid-state error.
-    pub fn require_syntax_service(&self) -> Result<SyntaxService, RuntimeError> {
-        self.syntax_service()
+    /// Returns the service or an invalid-state error when it is not registered.
+    pub fn require_service<S: ServiceVtable + 'static>(
+        &self,
+    ) -> Result<PluginService<S>, RuntimeError> {
+        self.service::<S>()
             .ok_or_else(|| RuntimeError::InvalidState {
-                message: "syntax service is not registered".to_owned(),
+                message: "requested service is not registered".to_owned(),
             })
     }
 

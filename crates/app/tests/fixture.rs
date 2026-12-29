@@ -4,12 +4,26 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Temporary plugin directory containing a compiled deterministic fixture.
-pub(super) struct PluginFixture {
+pub(crate) struct PluginFixture {
     root: PathBuf,
 }
 
 impl PluginFixture {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        Self::from_source(&manifest_dir.join("plugin.c"), "syntax.fixture", "syntax")
+    }
+
+    pub(crate) fn invalid_languages() -> Self {
+        let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        Self::from_source(
+            &manifest_dir.join("tests").join("invalid.c"),
+            "language.invalid",
+            "general",
+        )
+    }
+
+    fn from_source(source: &Path, id: &str, kind: &str) -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -25,14 +39,13 @@ impl PluginFixture {
         std::fs::create_dir_all(&plugin_dir).expect("create fixture plugin directory");
 
         let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let source = manifest_dir.join("plugin.c");
         let include_dir = manifest_dir.join("../../include");
         let library = plugin_dir.join("libfixture.so");
         let compiler = std::env::var("CC").unwrap_or_else(|_| "cc".to_owned());
         let output = Command::new(compiler)
             .args(["-shared", "-fPIC", "-O2", "-std=c11", "-I"])
             .arg(&include_dir)
-            .arg(&source)
+            .arg(source)
             .arg("-o")
             .arg(&library)
             .output()
@@ -45,13 +58,15 @@ impl PluginFixture {
 
         std::fs::write(
             plugin_dir.join("plugin.toml"),
-            "[plugin]\nid = \"syntax.fixture\"\nversion = \"0.1.0\"\napi_version = \"1.0\"\nkind = \"syntax\"\nentry = \"libfixture.so\"\nactivation = \"explicit\"\n",
+            format!(
+                "[plugin]\nid = \"{id}\"\nversion = \"0.1.0\"\napi_version = \"1.0\"\nkind = \"{kind}\"\nentry = \"libfixture.so\"\nactivation = \"explicit\"\n"
+            ),
         )
         .expect("write fixture manifest");
         Self { root }
     }
 
-    pub(super) fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         &self.root
     }
 }

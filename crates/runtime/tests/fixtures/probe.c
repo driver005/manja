@@ -1,7 +1,6 @@
 #include "manja/plugin.h"
 
 #include <stdio.h>
-#include <string.h>
 
 #define MANJA_STR(s) { (s), sizeof(s) - 1u }
 
@@ -11,75 +10,77 @@ static const void *probe_get_grammar(void) {
     return &grammar_marker;
 }
 
-static ManjaLanguageDescriptorV1 probe_base_descriptor(void) {
-    ManjaLanguageDescriptorV1 descriptor;
-    memset(&descriptor, 0, sizeof(descriptor));
-    descriptor.struct_size = (uint32_t)sizeof(descriptor);
-    descriptor.abi_major = MANJA_PLUGIN_ABI_MAJOR;
-    descriptor.abi_minor = MANJA_PLUGIN_ABI_MINOR;
-    descriptor.id = (ManjaString)MANJA_STR("probe");
-    descriptor.display_name = (ManjaString)MANJA_STR("Probe");
-    descriptor.line_comment = (ManjaString)MANJA_STR("//");
-    descriptor.block_comment_start = (ManjaString)MANJA_STR("/*");
-    descriptor.block_comment_end = (ManjaString)MANJA_STR("*/");
-    descriptor.highlights_query = (ManjaString)MANJA_STR("(identifier) @variable");
-    descriptor.grammar_abi_version = MANJA_GRAMMAR_ABI_VERSION;
-    descriptor.get_grammar = probe_get_grammar;
-    return descriptor;
+static ManjaString probe_extensions[] = { MANJA_STR("probe") };
+
+static ManjaLanguageDescriptorV1 probe_language_descriptor = {
+    .struct_size = (uint32_t)sizeof(ManjaLanguageDescriptorV1),
+    .abi_major = MANJA_PLUGIN_ABI_MAJOR,
+    .abi_minor = MANJA_PLUGIN_ABI_MINOR,
+    .id = MANJA_STR("probe"),
+    .display_name = MANJA_STR("Probe"),
+    .extensions = probe_extensions,
+    .extension_count = 1u,
+    .line_comment = MANJA_STR("//"),
+    .block_comment_start = MANJA_STR("/*"),
+    .block_comment_end = MANJA_STR("*/"),
+    .highlights_query = MANJA_STR("(identifier) @variable"),
+    .injections_query = MANJA_STR(""),
+    .locals_query = MANJA_STR(""),
+    .tags_query = MANJA_STR(""),
+    .grammar_abi_version = MANJA_GRAMMAR_ABI_VERSION,
+    .get_grammar = probe_get_grammar,
+};
+
+static int32_t probe_language_descriptor_fn(
+    void *instance,
+    const ManjaLanguageDescriptorV1 **out_language) {
+    if (!instance || !out_language) {
+        return MANJA_ERR_INVALID_ARGUMENT;
+    }
+    *out_language = (const ManjaLanguageDescriptorV1 *)instance;
+    return MANJA_OK;
 }
 
 static int32_t probe_activate(const ManjaHostApiV1 *host) {
-    if (!host || !host->host || !host->log || !host->register_language) {
+    if (!host || !host->host || !host->log || !host->register_language_service) {
         return MANJA_ERR_INVALID_ARGUMENT;
     }
-    ManjaString extensions[1] = { MANJA_STR("probe") };
-    ManjaLanguageDescriptorV1 base = probe_base_descriptor();
-    base.extensions = extensions;
-    base.extension_count = 1u;
-
-    int32_t statuses[8];
-    statuses[0] = host->register_language(host->host, &base);
-    statuses[1] = host->register_language(host->host, &base);
-
-    ManjaLanguageDescriptorV1 bad_grammar = base;
-    bad_grammar.grammar_abi_version = 12u;
-    statuses[2] = host->register_language(host->host, &bad_grammar);
-
-    ManjaLanguageDescriptorV1 missing_grammar_fn = base;
-    missing_grammar_fn.get_grammar = NULL;
-    statuses[3] = host->register_language(host->host, &missing_grammar_fn);
-
-    ManjaLanguageDescriptorV1 bad_size = base;
+    ManjaLanguageServiceV1 base = {
+        .struct_size = (uint32_t)sizeof(ManjaLanguageServiceV1),
+        .abi_major = MANJA_PLUGIN_ABI_MAJOR,
+        .abi_minor = MANJA_PLUGIN_ABI_MINOR,
+        .instance = &probe_language_descriptor,
+        .descriptor = probe_language_descriptor_fn,
+    };
+    ManjaLanguageServiceV1 missing_descriptor = base;
+    missing_descriptor.descriptor = NULL;
+    ManjaLanguageServiceV1 bad_size = base;
     bad_size.struct_size -= 4u;
-    statuses[4] = host->register_language(host->host, &bad_size);
+    ManjaLanguageServiceV1 bad_major = base;
+    bad_major.abi_major = MANJA_PLUGIN_ABI_MAJOR + 1u;
+    ManjaLanguageServiceV1 bad_minor = base;
+    bad_minor.abi_minor = MANJA_PLUGIN_ABI_MINOR + 1u;
 
-    ManjaLanguageDescriptorV1 bad_major = base;
-    bad_major.abi_major = 2u;
-    statuses[5] = host->register_language(host->host, &bad_major);
-
-    ManjaString bad_extensions[1] = { MANJA_STR(".bad") };
-    ManjaLanguageDescriptorV1 bad_extension = base;
-    bad_extension.extensions = bad_extensions;
-    bad_extension.extension_count = 1u;
-    statuses[6] = host->register_language(host->host, &bad_extension);
-
-    static const char invalid_id[1] = { (char)0xff };
-    ManjaLanguageDescriptorV1 bad_utf8 = base;
-    bad_utf8.id = (ManjaString){ invalid_id, 1u };
-    statuses[7] = host->register_language(host->host, &bad_utf8);
+    int32_t statuses[7];
+    statuses[0] = host->register_language_service(host->host, &base);
+    statuses[1] = host->register_language_service(host->host, &base);
+    statuses[2] = host->register_language_service(host->host, NULL);
+    statuses[3] = host->register_language_service(host->host, &missing_descriptor);
+    statuses[4] = host->register_language_service(host->host, &bad_size);
+    statuses[5] = host->register_language_service(host->host, &bad_major);
+    statuses[6] = host->register_language_service(host->host, &bad_minor);
 
     char message[160];
     int written = snprintf(message,
                            sizeof(message),
-                           "probe-statuses:%d,%d,%d,%d,%d,%d,%d,%d",
+                           "probe-statuses:%d,%d,%d,%d,%d,%d,%d",
                            statuses[0],
                            statuses[1],
                            statuses[2],
                            statuses[3],
                            statuses[4],
                            statuses[5],
-                           statuses[6],
-                           statuses[7]);
+                           statuses[6]);
     if (written < 0 || (size_t)written >= sizeof(message)) {
         return MANJA_ERR_INTERNAL;
     }

@@ -2,12 +2,15 @@ use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
 
-use abi::{ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaStatus, ManjaString, PluginAbi};
+use abi::{
+    ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaLanguageServiceV1, ManjaStatus, ManjaString,
+    PluginAbi,
+};
 
 use crate::QuerySource;
 
 pub(crate) struct MockHost {
-    pub(crate) registered: Option<*const ManjaLanguageDescriptorV1>,
+    pub(crate) registered: Option<ManjaLanguageServiceV1>,
     pub(crate) register_status: i32,
     pub(crate) register_calls: usize,
 }
@@ -21,16 +24,17 @@ impl MockHost {
         }
     }
 
-    unsafe extern "C" fn register_language(
+    unsafe extern "C" fn register_language_service(
         host: *mut c_void,
-        language: *const ManjaLanguageDescriptorV1,
+        service: *const ManjaLanguageServiceV1,
     ) -> i32 {
-        if host.is_null() || language.is_null() {
+        if host.is_null() || service.is_null() {
             return ManjaStatus::INVALID_ARGUMENT;
         }
-        // SAFETY: callers pass a live `MockHost` pointer for this call.
+        // SAFETY: callers pass a live `MockHost` pointer and readable vtable.
         let host = unsafe { &mut *host.cast::<MockHost>() };
-        host.registered = Some(language);
+        // SAFETY: `service` is non-null and points to a readable vtable.
+        host.registered = Some(unsafe { *service });
         host.register_calls += 1;
         host.register_status
     }
@@ -42,12 +46,11 @@ impl MockHost {
             abi_minor: PluginAbi::MINOR,
             host: ptr::from_mut(self).cast(),
             log: None,
-            register_language: Some(Self::register_language),
             register_syntax_service: None,
-            find_language: None,
             document_length: None,
             document_read: None,
             register_document_service: None,
+            register_language_service: Some(Self::register_language_service),
         }
     }
 }

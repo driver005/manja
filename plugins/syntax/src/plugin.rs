@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use abi::{
     ManjaByteRange, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHighlightSpanV1, ManjaHostApiV1,
-    ManjaPluginDescriptorV1, ManjaStatus, ManjaString, ManjaSyntaxSession, PluginAbi,
-    SyntaxServiceGlue, SyntaxServiceHandler,
+    ManjaLanguageCatalogV1, ManjaPluginDescriptorV1, ManjaSession, ManjaStatus, ManjaString,
+    PluginAbi, SyntaxServiceGlue, SyntaxServiceHandler,
 };
 
 use crate::consts::PLUGIN_VERSION;

@@ -15,64 +15,139 @@ typedef struct FixtureSession {
 static int grammar_marker = 15;
 static const ManjaHostApiV1 *g_host = NULL;
 
-static ManjaString fixture_string(const char *data) {
-    ManjaString value;
-    value.data = data;
-    value.len = strlen(data);
-    return value;
-}
-
 static const void *fixture_get_grammar(void) {
     return &grammar_marker;
 }
 
-static int32_t register_language(const ManjaHostApiV1 *host,
-                                 const char *id,
-                                 const char *display_name,
-                                 const char *extension) {
-    ManjaString extensions[] = { fixture_string(extension) };
-    ManjaBracketPairV1 brackets[] = {
-        { .open = (ManjaString)MANJA_STR("("), .close = (ManjaString)MANJA_STR(")") },
-    };
+static const ManjaBracketPairV1 fixture_brackets[] = {
+    { .open = MANJA_STR("("), .close = MANJA_STR(")") },
+};
 
-    ManjaLanguageDescriptorV1 language;
-    memset(&language, 0, sizeof(language));
-    language.struct_size = (uint32_t)sizeof(language);
-    language.abi_major = MANJA_PLUGIN_ABI_MAJOR;
-    language.abi_minor = MANJA_PLUGIN_ABI_MINOR;
-    language.id = fixture_string(id);
-    language.display_name = fixture_string(display_name);
-    language.extensions = extensions;
-    language.extension_count = 1u;
-    language.line_comment = (ManjaString)MANJA_STR("//");
-    language.block_comment_start = (ManjaString)MANJA_STR("/*");
-    language.block_comment_end = (ManjaString)MANJA_STR("*/");
-    language.brackets = brackets;
-    language.bracket_count = 1u;
-    language.highlights_query = (ManjaString)MANJA_STR("(identifier) @variable");
-    language.injections_query = (ManjaString)MANJA_STR("");
-    language.locals_query = (ManjaString)MANJA_STR("");
-    language.tags_query = (ManjaString)MANJA_STR("");
-    language.grammar_abi_version = MANJA_GRAMMAR_ABI_VERSION;
-    language.get_grammar = fixture_get_grammar;
-    return host->register_language(host->host, &language);
+static const ManjaString fixture_rust_extensions[] = { MANJA_STR("rs") };
+static const ManjaString fixture_rust_filenames[] = { MANJA_STR("RustFile") };
+static const ManjaString fixture_json_extensions[] = { MANJA_STR("json") };
+static const ManjaString fixture_json_filenames[] = {
+    MANJA_STR("script.rs"),
+    MANJA_STR("JsonFile"),
+};
+
+static const ManjaLanguageDescriptorV1 fixture_rust_descriptor = {
+    .struct_size = (uint32_t)sizeof(ManjaLanguageDescriptorV1),
+    .abi_major = MANJA_PLUGIN_ABI_MAJOR,
+    .abi_minor = MANJA_PLUGIN_ABI_MINOR,
+    .id = MANJA_STR("rust"),
+    .display_name = MANJA_STR("Rust"),
+    .extensions = fixture_rust_extensions,
+    .extension_count = 1u,
+    .filenames = fixture_rust_filenames,
+    .filename_count = 1u,
+    .line_comment = MANJA_STR("//"),
+    .block_comment_start = MANJA_STR("/*"),
+    .block_comment_end = MANJA_STR("*/"),
+    .brackets = fixture_brackets,
+    .bracket_count = 1u,
+    .highlights_query = MANJA_STR("(identifier) @variable"),
+    .injections_query = MANJA_STR(""),
+    .locals_query = MANJA_STR(""),
+    .tags_query = MANJA_STR(""),
+    .grammar_abi_version = MANJA_GRAMMAR_ABI_VERSION,
+    .get_grammar = fixture_get_grammar,
+};
+
+static const ManjaLanguageDescriptorV1 fixture_json_descriptor = {
+    .struct_size = (uint32_t)sizeof(ManjaLanguageDescriptorV1),
+    .abi_major = MANJA_PLUGIN_ABI_MAJOR,
+    .abi_minor = MANJA_PLUGIN_ABI_MINOR,
+    .id = MANJA_STR("json"),
+    .display_name = MANJA_STR("JSON"),
+    .extensions = fixture_json_extensions,
+    .extension_count = 1u,
+    .filenames = fixture_json_filenames,
+    .filename_count = 2u,
+    .line_comment = MANJA_STR("//"),
+    .block_comment_start = MANJA_STR("/*"),
+    .block_comment_end = MANJA_STR("*/"),
+    .brackets = fixture_brackets,
+    .bracket_count = 1u,
+    .highlights_query = MANJA_STR("(identifier) @variable"),
+    .injections_query = MANJA_STR(""),
+    .locals_query = MANJA_STR(""),
+    .tags_query = MANJA_STR(""),
+    .grammar_abi_version = MANJA_GRAMMAR_ABI_VERSION,
+    .get_grammar = fixture_get_grammar,
+};
+
+static int32_t fixture_rust_descriptor_fn(
+    void *instance, const ManjaLanguageDescriptorV1 **out_language) {
+    (void)instance;
+    if (!out_language) {
+        return MANJA_ERR_INVALID_ARGUMENT;
+    }
+    *out_language = &fixture_rust_descriptor;
+    return MANJA_OK;
 }
+
+static int32_t fixture_json_descriptor_fn(
+    void *instance, const ManjaLanguageDescriptorV1 **out_language) {
+    (void)instance;
+    if (!out_language) {
+        return MANJA_ERR_INVALID_ARGUMENT;
+    }
+    *out_language = &fixture_json_descriptor;
+    return MANJA_OK;
+}
+
+static const ManjaLanguageServiceV1 fixture_rust_service = {
+    .struct_size = (uint32_t)sizeof(ManjaLanguageServiceV1),
+    .abi_major = MANJA_PLUGIN_ABI_MAJOR,
+    .abi_minor = MANJA_PLUGIN_ABI_MINOR,
+    .instance = NULL,
+    .descriptor = fixture_rust_descriptor_fn,
+};
+
+static const ManjaLanguageServiceV1 fixture_json_service = {
+    .struct_size = (uint32_t)sizeof(ManjaLanguageServiceV1),
+    .abi_major = MANJA_PLUGIN_ABI_MAJOR,
+    .abi_minor = MANJA_PLUGIN_ABI_MINOR,
+    .instance = NULL,
+    .descriptor = fixture_json_descriptor_fn,
+};
 
 static int32_t fixture_create_session(void *instance,
                                       const ManjaHostApiV1 *host,
-                                      ManjaString language_id,
+                                      const ManjaLanguageCatalogV1 *catalog,
                                       uint64_t document,
                                       uint64_t version,
-                                      ManjaSyntaxSession *out_session) {
+                                      ManjaSession *out_session) {
     (void)instance;
-    if (!host || !host->host || !host->document_length || !out_session ||
-        language_id.data == NULL) {
+    if (!host || !host->host || !host->document_length || !catalog || !out_session) {
         return MANJA_ERR_INVALID_ARGUMENT;
     }
-    int matches_rust = language_id.len == 4u &&
-                       memcmp(language_id.data, "rust", 4u) == 0;
-    int matches_json = language_id.len == 4u &&
-                       memcmp(language_id.data, "json", 4u) == 0;
+    const ManjaLanguageDescriptorV1 *primary = catalog->primary;
+    if (!primary || primary->id.data == NULL || primary->id.len == 0u ||
+        primary->struct_size != sizeof(ManjaLanguageDescriptorV1)) {
+        return MANJA_ERR_INVALID_ARGUMENT;
+    }
+    if (catalog->language_count == 0u || !catalog->languages) {
+        return MANJA_ERR_INVALID_ARGUMENT;
+    }
+    int contains_primary = 0;
+    for (size_t index = 0; index < catalog->language_count; ++index) {
+        const ManjaLanguageDescriptorV1 *language = catalog->languages[index];
+        if (!language) {
+            return MANJA_ERR_INVALID_ARGUMENT;
+        }
+        if (language == primary) {
+            contains_primary = 1;
+        }
+    }
+    if (!contains_primary) {
+        return MANJA_ERR_INVALID_ARGUMENT;
+    }
+    int matches_rust = primary->id.len == 4u &&
+                       memcmp(primary->id.data, "rust", 4u) == 0;
+    int matches_json = primary->id.len == 4u &&
+                       memcmp(primary->id.data, "json", 4u) == 0;
     if (!matches_rust && !matches_json) {
         return MANJA_ERR_NOT_FOUND;
     }
@@ -89,12 +164,12 @@ static int32_t fixture_create_session(void *instance,
     session->document = document;
     session->version = version;
     session->length = length;
-    *out_session = (ManjaSyntaxSession)(uintptr_t)session;
+    *out_session = (ManjaSession)(uintptr_t)session;
     return MANJA_OK;
 }
 
 static int32_t fixture_apply_edit(void *instance,
-                                  ManjaSyntaxSession session_handle,
+                                  ManjaSession session_handle,
                                   uint64_t document,
                                   const ManjaEditDeltaV1 *delta) {
     (void)instance;
@@ -120,7 +195,7 @@ static int32_t fixture_apply_edit(void *instance,
 }
 
 static int32_t fixture_highlight(void *instance,
-                                 ManjaSyntaxSession session_handle,
+                                 ManjaSession session_handle,
                                  uint64_t document,
                                  uint64_t version,
                                  ManjaByteRange range,
@@ -172,7 +247,7 @@ static int32_t fixture_highlight(void *instance,
     return sink->emit(sink->user_data, &span, 1, names, 1);
 }
 
-static void fixture_destroy_session(void *instance, ManjaSyntaxSession session_handle) {
+static void fixture_destroy_session(void *instance, ManjaSession session_handle) {
     (void)instance;
     if (session_handle != 0u) {
         free((void *)(uintptr_t)session_handle);
@@ -180,16 +255,17 @@ static void fixture_destroy_session(void *instance, ManjaSyntaxSession session_h
 }
 
 static int32_t fixture_activate(const ManjaHostApiV1 *host) {
-    if (!host || !host->host || !host->register_language ||
+    if (!host || !host->host || !host->register_language_service ||
         !host->register_syntax_service) {
         return MANJA_ERR_INVALID_ARGUMENT;
     }
     g_host = host;
-    int32_t status = register_language(host, "rust", "Rust", "rs");
+    int32_t status =
+        host->register_language_service(host->host, &fixture_rust_service);
     if (status != MANJA_OK) {
         return status;
     }
-    status = register_language(host, "json", "JSON", "json");
+    status = host->register_language_service(host->host, &fixture_json_service);
     if (status != MANJA_OK) {
         return status;
     }

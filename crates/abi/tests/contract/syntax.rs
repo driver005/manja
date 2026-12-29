@@ -29,25 +29,45 @@ impl TestSyntax {
     pub(super) fn handler_pointer(&mut self) -> *mut Self {
         self as *mut Self
     }
+    pub(super) fn descriptor(id: &'static str) -> ManjaLanguageDescriptorV1 {
+        let mut language = ManjaLanguageDescriptorV1::empty();
+        language.id = ManjaString::from_text(id);
+        language.display_name = ManjaString::from_text("Test Language");
+        language
+    }
 }
 impl SyntaxServiceHandler for TestSyntax {
     fn create_session(
         &self,
         host: *const ManjaHostApiV1,
-        language_id: ManjaString,
+        catalog: *const ManjaLanguageCatalogV1,
         document: u64,
         version: u64,
-        out_session: *mut ManjaSyntaxSession,
+        out_session: *mut ManjaSession,
     ) -> i32 {
         self.create_calls.fetch_add(1, Ordering::SeqCst);
         if self.panic_create {
             panic!("test create_session panic");
         }
-        if host.is_null() || out_session.is_null() {
+        if host.is_null() || catalog.is_null() || out_session.is_null() {
             return ManjaStatus::INVALID_ARGUMENT;
         }
-        if language_id.as_bytes() != b"rust".as_slice() {
+        let catalog = unsafe { &*catalog };
+        if catalog.primary.is_null() || catalog.languages.is_null() || catalog.language_count != 2 {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        let primary = unsafe { &*catalog.primary };
+        if primary.id.as_bytes() != b"rust".as_slice() {
             return ManjaStatus::NOT_FOUND;
+        }
+        let languages =
+            unsafe { std::slice::from_raw_parts(catalog.languages, catalog.language_count) };
+        if languages[0] != catalog.primary || languages[1].is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        let injection = unsafe { &*languages[1] };
+        if injection.id.as_bytes() != b"markdown".as_slice() {
+            return ManjaStatus::INVALID_ARGUMENT;
         }
         if document != 7 || version != 2 {
             return ManjaStatus::INVALID_ARGUMENT;
@@ -57,7 +77,7 @@ impl SyntaxServiceHandler for TestSyntax {
     }
     fn apply_edit(
         &self,
-        session: ManjaSyntaxSession,
+        session: ManjaSession,
         document: u64,
         delta: *const ManjaEditDeltaV1,
     ) -> i32 {
@@ -80,7 +100,7 @@ impl SyntaxServiceHandler for TestSyntax {
     }
     fn highlight(
         &self,
-        session: ManjaSyntaxSession,
+        session: ManjaSession,
         document: u64,
         version: u64,
         range: ManjaByteRange,
@@ -101,7 +121,7 @@ impl SyntaxServiceHandler for TestSyntax {
         }
         ManjaStatus::OK
     }
-    fn destroy_session(&self, session: ManjaSyntaxSession) {
+    fn destroy_session(&self, session: ManjaSession) {
         self.destroy_calls.fetch_add(1, Ordering::SeqCst);
         if self.panic_destroy {
             panic!("test destroy_session panic");

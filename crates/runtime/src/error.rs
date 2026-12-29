@@ -46,12 +46,6 @@ pub enum RuntimeError {
     DuplicatePlugin {
         id: String,
     },
-    /// A language with this identifier is already registered.
-    DuplicateLanguage {
-        id: String,
-    },
-    /// A syntax service is already registered.
-    DuplicateSyntaxService,
     UnknownPlugin {
         id: String,
     },
@@ -126,9 +120,7 @@ impl RuntimeError {
             Self::AbiMismatch { .. }
             | Self::ManifestMismatch { .. }
             | Self::MissingSymbol { .. } => ManjaStatus::ABI_MISMATCH,
-            Self::DuplicatePlugin { .. }
-            | Self::DuplicateLanguage { .. }
-            | Self::DuplicateSyntaxService => ManjaStatus::ALREADY_EXISTS,
+            Self::DuplicatePlugin { .. } => ManjaStatus::ALREADY_EXISTS,
             Self::UnknownPlugin { .. } | Self::MissingDependency { .. } => ManjaStatus::NOT_FOUND,
             Self::DependencyCycle { .. } | Self::InvalidState { .. } => ManjaStatus::INVALID_STATE,
             Self::ActivationFailed { status, .. }
@@ -182,10 +174,6 @@ impl fmt::Display for RuntimeError {
                 path.display()
             ),
             Self::DuplicatePlugin { id } => write!(formatter, "duplicate plugin ID {id}"),
-            Self::DuplicateLanguage { id } => write!(formatter, "duplicate language ID {id}"),
-            Self::DuplicateSyntaxService => {
-                formatter.write_str("syntax service already registered")
-            }
             Self::UnknownPlugin { id } => write!(formatter, "plugin not registered: {id}"),
             Self::MissingDependency { plugin, dependency } => {
                 write!(
@@ -224,3 +212,25 @@ impl fmt::Display for RuntimeError {
 }
 
 impl std::error::Error for RuntimeError {}
+
+impl ::abi::ServiceErrorFactory for RuntimeError {
+    fn service_inactive() -> Self {
+        Self::InvalidState {
+            message: "service is no longer active".to_owned(),
+        }
+    }
+
+    fn service_type_mismatch() -> Self {
+        Self::Internal {
+            message: "service vtable type mismatch".to_owned(),
+        }
+    }
+
+    fn service_status(plugin_id: &str, status: i32) -> Self {
+        Self::PluginStatus {
+            plugin: plugin_id.to_owned(),
+            operation: "compute".to_owned(),
+            status,
+        }
+    }
+}

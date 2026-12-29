@@ -36,6 +36,7 @@ typedef struct ManjaString ManjaString;
 typedef struct ManjaByteRange ManjaByteRange;
 typedef struct ManjaBracketPairV1 ManjaBracketPairV1;
 typedef struct ManjaLanguageDescriptorV1 ManjaLanguageDescriptorV1;
+typedef struct ManjaLanguageCatalogV1 ManjaLanguageCatalogV1;
 typedef struct ManjaEditDeltaV1 ManjaEditDeltaV1;
 typedef struct ManjaHighlightSpanV1 ManjaHighlightSpanV1;
 typedef struct ManjaHighlightSinkV1 ManjaHighlightSinkV1;
@@ -43,9 +44,10 @@ typedef struct ManjaSyntaxServiceV1 ManjaSyntaxServiceV1;
 typedef struct ManjaDocumentServiceV1 ManjaDocumentServiceV1;
 typedef struct ManjaHostApiV1 ManjaHostApiV1;
 typedef struct ManjaPluginDescriptorV1 ManjaPluginDescriptorV1;
+typedef struct ManjaLanguageServiceV1 ManjaLanguageServiceV1;
 
-/* Opaque syntax session handle owned by the syntax service plugin. */
-typedef uint64_t ManjaSyntaxSession;
+/* Opaque generic session handle owned by a service plugin. */
+typedef uint64_t ManjaSession;
 
 /* Returns a borrowed tree-sitter TSLanguage pointer. */
 typedef const void *(*ManjaGetGrammarFn)(void);
@@ -53,29 +55,23 @@ typedef const void *(*ManjaGetGrammarFn)(void);
 /* Copies and processes one coarse highlight batch during the call. */
 typedef int32_t (*ManjaHighlightEmitFn)(void *user_data, const ManjaHighlightSpanV1 *spans, size_t span_count, const ManjaString *names, size_t name_count);
 
-/* Starts a syntax session for a language and document version. */
-typedef int32_t (*ManjaSyntaxCreateSessionFn)(void *instance, const ManjaHostApiV1 *host, ManjaString language_id, uint64_t document, uint64_t version, ManjaSyntaxSession *out_session);
+/* Starts a syntax session from a resolved language catalog and document version. */
+typedef int32_t (*ManjaSyntaxCreateSessionFn)(void *instance, const ManjaHostApiV1 *host, const ManjaLanguageCatalogV1 *catalog, uint64_t document, uint64_t version, ManjaSession *out_session);
 
 /* Applies an incremental edit and reparses the document version. */
-typedef int32_t (*ManjaSyntaxApplyEditFn)(void *instance, ManjaSyntaxSession session, uint64_t document, const ManjaEditDeltaV1 *delta);
+typedef int32_t (*ManjaSyntaxApplyEditFn)(void *instance, ManjaSession session, uint64_t document, const ManjaEditDeltaV1 *delta);
 
 /* Queries highlights for a visible byte range. */
-typedef int32_t (*ManjaSyntaxHighlightFn)(void *instance, ManjaSyntaxSession session, uint64_t document, uint64_t version, ManjaByteRange range, const ManjaHighlightSinkV1 *sink);
+typedef int32_t (*ManjaSyntaxHighlightFn)(void *instance, ManjaSession session, uint64_t document, uint64_t version, ManjaByteRange range, const ManjaHighlightSinkV1 *sink);
 
 /* Releases a plugin-owned syntax session. */
-typedef void (*ManjaSyntaxDestroySessionFn)(void *instance, ManjaSyntaxSession session);
+typedef void (*ManjaSyntaxDestroySessionFn)(void *instance, ManjaSession session);
 
 /* Writes one diagnostic/log line. */
 typedef void (*ManjaHostLogFn)(void *host, int32_t level, ManjaString message);
 
-/* Registers a language descriptor. Host copies all borrowed data. */
-typedef int32_t (*ManjaHostRegisterLanguageFn)(void *host, const ManjaLanguageDescriptorV1 *language);
-
 /* Registers the syntax service. Host copies the vtable. */
 typedef int32_t (*ManjaHostRegisterSyntaxServiceFn)(void *host, const ManjaSyntaxServiceV1 *service);
-
-/* Returns the host-owned descriptor for a language ID. */
-typedef int32_t (*ManjaHostFindLanguageFn)(void *host, ManjaString language_id, const ManjaLanguageDescriptorV1 **out_language);
 
 /* Returns the byte length of a document version. */
 typedef int32_t (*ManjaHostDocumentLengthFn)(void *host, uint64_t document, uint64_t version, uint64_t *out_length);
@@ -92,6 +88,9 @@ typedef int32_t (*ManjaDocumentReadFn)(void *instance, uint64_t document, uint64
 /* Registers the document service. Host copies the vtable. */
 typedef int32_t (*ManjaHostRegisterDocumentServiceFn)(void *host, const ManjaDocumentServiceV1 *service);
 
+/* Registers the language service. Host copies the vtable. */
+typedef int32_t (*ManjaHostRegisterLanguageServiceFn)(void *host, const ManjaLanguageServiceV1 *service);
+
 /* Registers plugin contributions with the host. */
 typedef int32_t (*ManjaPluginActivateFn)(const ManjaHostApiV1 *host);
 
@@ -100,6 +99,9 @@ typedef int32_t (*ManjaPluginDeactivateFn)(void);
 
 /* Exported dynamic-plugin entry point type. */
 typedef const ManjaPluginDescriptorV1 *(*ManjaPluginDescriptorFn)(void);
+
+/* Returns a borrowed static language descriptor. */
+typedef int32_t (*ManjaLanguageDescriptorFn)(void *instance, const ManjaLanguageDescriptorV1 **out_language);
 
 /* Borrowed UTF-8 bytes. Not NUL-terminated. A null pointer is permitted only when len == 0. */
 struct ManjaString {
@@ -125,7 +127,7 @@ struct ManjaBracketPairV1 {
     ManjaString close;
 };
 
-/* Language contribution registered by a language plugin. */
+/* Language contribution exposed by a language plugin. */
 struct ManjaLanguageDescriptorV1 {
     /* Size of this struct in bytes. */
     uint32_t struct_size;
@@ -167,6 +169,16 @@ struct ManjaLanguageDescriptorV1 {
     uint32_t grammar_abi_version;
     /* Returns a borrowed tree-sitter TSLanguage pointer. */
     ManjaGetGrammarFn get_grammar;
+};
+
+/* Language descriptors supplied to a syntax session. */
+struct ManjaLanguageCatalogV1 {
+    /* Resolved primary language descriptor. */
+    const ManjaLanguageDescriptorV1 *primary;
+    /* All active language descriptors for injection lookup. */
+    const ManjaLanguageDescriptorV1 * const *languages;
+    /* Number of entries in languages. */
+    size_t language_count;
 };
 
 /* One edit between document versions, using old/new byte coordinates. */
@@ -213,7 +225,7 @@ struct ManjaSyntaxServiceV1 {
     uint32_t abi_minor;
     /* Plugin-owned instance passed to every function. */
     void *instance;
-    /* Starts a syntax session for a language and document version. */
+    /* Starts a syntax session from a resolved language catalog and document version. */
     ManjaSyntaxCreateSessionFn create_session;
     /* Applies an incremental edit and reparses the document version. */
     ManjaSyntaxApplyEditFn apply_edit;
@@ -251,18 +263,16 @@ struct ManjaHostApiV1 {
     void *host;
     /* Writes one diagnostic/log line. */
     ManjaHostLogFn log;
-    /* Registers a language descriptor. Host copies all borrowed data. */
-    ManjaHostRegisterLanguageFn register_language;
     /* Registers the syntax service. Host copies the vtable. */
     ManjaHostRegisterSyntaxServiceFn register_syntax_service;
-    /* Returns the host-owned descriptor for a language ID. */
-    ManjaHostFindLanguageFn find_language;
     /* Returns the byte length of a document version. */
     ManjaHostDocumentLengthFn document_length;
     /* Copies bytes from a document version into the caller's buffer. */
     ManjaHostDocumentReadFn document_read;
     /* Registers the document service. Host copies the vtable. */
     ManjaHostRegisterDocumentServiceFn register_document_service;
+    /* Registers the language service. Host copies the vtable. */
+    ManjaHostRegisterLanguageServiceFn register_language_service;
 };
 
 /* Descriptor exported by every plugin. */
@@ -281,6 +291,20 @@ struct ManjaPluginDescriptorV1 {
     ManjaPluginActivateFn activate;
     /* Releases plugin-owned contributions. */
     ManjaPluginDeactivateFn deactivate;
+};
+
+/* Language service vtable returning the plugin's language descriptor. */
+struct ManjaLanguageServiceV1 {
+    /* Size of this struct in bytes. */
+    uint32_t struct_size;
+    /* ABI major version. */
+    uint32_t abi_major;
+    /* ABI minor version. */
+    uint32_t abi_minor;
+    /* Plugin-owned instance passed to every function. */
+    void *instance;
+    /* Returns a borrowed static language descriptor. */
+    ManjaLanguageDescriptorFn descriptor;
 };
 
 /* Status/error codes. */

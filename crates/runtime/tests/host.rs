@@ -1,13 +1,15 @@
+use std::any::TypeId;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
 use std::sync::Arc;
 
 use abi::{
-    DocumentServiceGlue, DocumentServiceHandler, HostGlue, HostHandler, ManjaByteRange,
-    ManjaDocumentServiceV1, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHostApiV1,
-    ManjaLanguageDescriptorV1, ManjaStatus, ManjaString, ManjaSyntaxServiceV1, ManjaSyntaxSession,
-    PluginAbi,
+    DocumentService, DocumentServiceGlue, DocumentServiceHandler, HostGlue, HostHandler,
+    LanguageCall, LanguageReply, LanguageService, ManjaByteRange, ManjaDocumentServiceV1,
+    ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHostApiV1, ManjaLanguageCatalogV1,
+    ManjaLanguageDescriptorV1, ManjaLanguageServiceV1, ManjaSession, ManjaStatus, ManjaString,
+    ManjaSyntaxServiceV1, PluginAbi, ServiceEntrySource, SyntaxService,
 };
 
 use super::{HostApi, HostContext, LogEntry, SharedHostState};
@@ -39,6 +41,28 @@ impl TestAbi {
         descriptor
     }
 
+    fn language_service(instance: *mut c_void) -> ManjaLanguageServiceV1 {
+        ManjaLanguageServiceV1 {
+            struct_size: size_of::<ManjaLanguageServiceV1>() as u32,
+            abi_major: PluginAbi::MAJOR,
+            abi_minor: PluginAbi::MINOR,
+            instance,
+            descriptor: Some(Self::language_descriptor_callback),
+        }
+    }
+
+    unsafe extern "C" fn language_descriptor_callback(
+        instance: *mut c_void,
+        out_language: *mut *const ManjaLanguageDescriptorV1,
+    ) -> i32 {
+        if instance.is_null() || out_language.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        // SAFETY: instance points at the caller's live descriptor storage.
+        unsafe { out_language.write(instance.cast::<ManjaLanguageDescriptorV1>()) };
+        ManjaStatus::OK
+    }
+
     fn syntax_service() -> ManjaSyntaxServiceV1 {
         ManjaSyntaxServiceV1 {
             struct_size: size_of::<ManjaSyntaxServiceV1>() as u32,
@@ -55,17 +79,17 @@ impl TestAbi {
     unsafe extern "C" fn create_session(
         _instance: *mut c_void,
         _host: *const ManjaHostApiV1,
-        _language_id: ManjaString,
+        _catalog: *const ManjaLanguageCatalogV1,
         _document: u64,
         _version: u64,
-        _out_session: *mut ManjaSyntaxSession,
+        _out_session: *mut ManjaSession,
     ) -> i32 {
         ManjaStatus::OK
     }
 
     unsafe extern "C" fn apply_edit(
         _instance: *mut c_void,
-        _session: ManjaSyntaxSession,
+        _session: ManjaSession,
         _document: u64,
         _delta: *const ManjaEditDeltaV1,
     ) -> i32 {
@@ -74,7 +98,7 @@ impl TestAbi {
 
     unsafe extern "C" fn highlight(
         _instance: *mut c_void,
-        _session: ManjaSyntaxSession,
+        _session: ManjaSession,
         _document: u64,
         _version: u64,
         _range: ManjaByteRange,
@@ -83,7 +107,7 @@ impl TestAbi {
         ManjaStatus::OK
     }
 
-    unsafe extern "C" fn destroy_session(_instance: *mut c_void, _session: ManjaSyntaxSession) {}
+    unsafe extern "C" fn destroy_session(_instance: *mut c_void, _session: ManjaSession) {}
 }
 
 struct HostDocument {
@@ -199,16 +223,17 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
     assert_eq!(api.abi_minor, PluginAbi::MINOR);
     assert_eq!(api.host, Arc::as_ptr(&context).cast_mut().cast::<c_void>());
     let log = api.log.expect("log callback");
-    let register_language = api.register_language.expect("register_language callback");
     let register_syntax_service = api
         .register_syntax_service
         .expect("register_syntax_service callback");
-    let find_language = api.find_language.expect("find_language callback");
     let document_length = api.document_length.expect("document_length callback");
     let document_read = api.document_read.expect("document_read callback");
     let register_document_service = api
         .register_document_service
         .expect("register_document_service callback");
+    let register_language_service = api
+        .register_language_service
+        .expect("register_language_service callback");
 
     // SAFETY: api.host points to the live HostContext for this test.
     unsafe { log(api.host, 2, ManjaString::from_text("hello")) };
@@ -240,82 +265,71 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
     );
 
     let extensions = [ManjaString::from_bytes(b"tst")];
-    let descriptor = TestAbi::language_descriptor(
+    let mut descriptor = TestAbi::language_descriptor(
         ManjaString::from_bytes(b"test"),
         ManjaString::from_bytes(b"Test"),
         &extensions,
     );
-    // SAFETY: null descriptor is validated by the runtime callback.
+    let language_service =
+        TestAbi::language_service(ptr::from_mut(&mut descriptor).cast::<c_void>());
+    // SAFETY: null service pointer is validated by the runtime callback.
     assert_eq!(
-        unsafe { register_language(api.host, ptr::null()) },
+        unsafe { register_language_service(api.host, ptr::null()) },
         ManjaStatus::INVALID_ARGUMENT
     );
-    let mut bad_size = descriptor;
-    bad_size.struct_size -= 4;
-    // SAFETY: malformed descriptor is validated by the runtime callback.
+    let mut bad_language_size = language_service;
+    bad_language_size.struct_size -= 4;
+    // SAFETY: malformed language service vtable is validated by the callback.
     assert_eq!(
-        unsafe { register_language(api.host, &bad_size) },
+        unsafe { register_language_service(api.host, &bad_language_size) },
         ManjaStatus::ABI_MISMATCH
     );
-    let invalid_id = [0xff_u8];
-    let bad_utf8 = TestAbi::language_descriptor(
-        ManjaString::from_bytes(&invalid_id),
-        ManjaString::from_bytes(b"Bad"),
-        &extensions,
-    );
-    // SAFETY: malformed descriptor is validated by the runtime callback.
+    let mut bad_language_major = language_service;
+    bad_language_major.abi_major = PluginAbi::MAJOR + 1;
+    // SAFETY: incompatible language service ABI major is validated.
     assert_eq!(
-        unsafe { register_language(api.host, &bad_utf8) },
+        unsafe { register_language_service(api.host, &bad_language_major) },
+        ManjaStatus::ABI_MISMATCH
+    );
+    let mut missing_descriptor = language_service;
+    missing_descriptor.descriptor = None;
+    // SAFETY: incomplete language service vtable is validated.
+    assert_eq!(
+        unsafe { register_language_service(api.host, &missing_descriptor) },
         ManjaStatus::INVALID_ARGUMENT
     );
-    // SAFETY: descriptor is borrowed for the duration of the call.
+    // SAFETY: language service vtable is borrowed for the duration of the call.
     assert_eq!(
-        unsafe { register_language(api.host, &descriptor) },
+        unsafe { register_language_service(api.host, &language_service) },
         ManjaStatus::OK
     );
-    // SAFETY: duplicate descriptor is rejected by the registry.
+    // SAFETY: language services allow multiple active providers.
     assert_eq!(
-        unsafe { register_language(api.host, &descriptor) },
-        ManjaStatus::ALREADY_EXISTS
-    );
-
-    let mut found: *const ManjaLanguageDescriptorV1 = ptr::null();
-    // SAFETY: api.host is live and found is writable for this call.
-    assert_eq!(
-        unsafe { find_language(api.host, ManjaString::from_text("test"), &mut found) },
+        unsafe { register_language_service(api.host, &language_service) },
         ManjaStatus::OK
     );
-    assert!(!found.is_null());
-    // SAFETY: found points to host-owned descriptor storage.
-    assert_eq!(unsafe { (*found).id.as_bytes() }, b"test");
-    // SAFETY: unknown language is handled as a status result.
-    assert_eq!(
-        unsafe { find_language(api.host, ManjaString::from_text("missing"), &mut found) },
-        ManjaStatus::NOT_FOUND
+    let language_handles = shared.services::<LanguageService>();
+    assert_eq!(language_handles.len(), 2);
+    assert!(
+        language_handles
+            .iter()
+            .all(|entry| entry.plugin_id() == "test_plugin")
     );
-    // SAFETY: null output pointer is validated by the callback.
-    assert_eq!(
-        unsafe { find_language(api.host, ManjaString::from_text("test"), ptr::null_mut()) },
-        ManjaStatus::INVALID_ARGUMENT
-    );
-    // SAFETY: empty and malformed query strings are validated.
-    assert_eq!(
-        unsafe { find_language(api.host, ManjaString::empty(), &mut found) },
-        ManjaStatus::INVALID_ARGUMENT
-    );
-    assert_eq!(
-        unsafe {
-            find_language(
-                api.host,
-                ManjaString {
-                    data: ptr::null(),
-                    len: 3,
-                },
-                &mut found,
-            )
-        },
-        ManjaStatus::INVALID_ARGUMENT
-    );
+    let language_handle = shared
+        .service::<LanguageService>()
+        .expect("language service");
+    assert_eq!(language_handle.plugin_id(), "test_plugin");
+    assert!(language_handle.is_available());
+    let LanguageReply::Descriptor(language_pointer) = language_handle
+        .compute(LanguageCall::Descriptor {})
+        .expect("language descriptor");
+    assert_eq!(language_pointer, ptr::from_ref(&descriptor));
+    // SAFETY: descriptor storage stays alive for the duration of this test.
+    let language = unsafe { ManjaLanguageDescriptorV1::to_rust(language_pointer) }
+        .expect("valid language descriptor");
+    assert_eq!(language.id, "test");
+    assert_eq!(language.display_name, "Test");
+    assert_eq!(language.extensions, vec!["tst"]);
 
     let service = TestAbi::syntax_service();
     // SAFETY: null service pointer is validated by the callback.
@@ -354,17 +368,35 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
         unsafe { register_syntax_service(api.host, &service) },
         ManjaStatus::ALREADY_EXISTS
     );
-    let entry = shared.syntax_service().expect("registered service");
-    assert_eq!(entry.plugin_id, "test_plugin");
+    let syntax_handle = shared
+        .service::<SyntaxService>()
+        .expect("registered service");
+    assert_eq!(syntax_handle.plugin_id(), "test_plugin");
+    assert!(syntax_handle.is_available());
+    let entries = shared
+        .services
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&TypeId::of::<SyntaxService>())
+        .cloned()
+        .expect("registered service entry");
+    let entry = entries.first().expect("registered service entry").clone();
+    assert_eq!(ServiceEntrySource::plugin_id(entry.as_ref()), "test_plugin");
+    assert!(ServiceEntrySource::is_active(entry.as_ref()));
     assert!(Arc::ptr_eq(&entry._host_context, &context));
+    assert!(
+        ServiceEntrySource::vtable_ptr(entry.as_ref(), TypeId::of::<SyntaxService>()).is_some()
+    );
+    assert!(
+        ServiceEntrySource::vtable_ptr(entry.as_ref(), TypeId::of::<DocumentService>()).is_none()
+    );
     assert_eq!(entry.host_api.host, api.host);
     assert!(entry.host_api.log.is_some());
-    assert!(entry.host_api.register_language.is_some());
     assert!(entry.host_api.register_syntax_service.is_some());
-    assert!(entry.host_api.find_language.is_some());
     assert!(entry.host_api.document_length.is_some());
     assert!(entry.host_api.document_read.is_some());
     assert!(entry.host_api.register_document_service.is_some());
+    assert!(entry.host_api.register_language_service.is_some());
 
     let mut length = 0;
     // SAFETY: api.host is live and out pointer is writable.
@@ -440,13 +472,29 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
         ManjaStatus::ALREADY_EXISTS
     );
     safe_api.destroy();
-    let entry = shared
-        .document_service()
+    let document_handle = shared
+        .service::<DocumentService>()
         .expect("registered document service");
-    assert_eq!(entry.plugin_id, "test_plugin");
-    assert!(entry.is_active());
-    assert!(entry.service.length.is_some());
-    assert!(entry.service.read.is_some());
+    assert_eq!(document_handle.plugin_id(), "test_plugin");
+    assert!(document_handle.is_available());
+    let entries = shared
+        .services
+        .read()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&TypeId::of::<DocumentService>())
+        .cloned()
+        .expect("registered document service entry");
+    let entry = entries
+        .first()
+        .expect("registered document service entry")
+        .clone();
+    let data = ServiceEntrySource::vtable_ptr(entry.as_ref(), TypeId::of::<DocumentService>())
+        .expect("typed document vtable");
+    // SAFETY: vtable_ptr returns the stored concrete DocumentService pointer
+    // for a matching TypeId while the entry keeps it alive.
+    let vtable = unsafe { &*data.cast::<DocumentService>() };
+    assert!(vtable.length.is_some());
+    assert!(vtable.read.is_some());
 
     // SAFETY: api.host is live and length is writable for this call.
     assert_eq!(
@@ -559,7 +607,7 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
 
     // SAFETY: null context is rejected by generated trampolines.
     assert_eq!(
-        unsafe { register_language(ptr::null_mut(), &descriptor) },
+        unsafe { register_language_service(ptr::null_mut(), &language_service) },
         ManjaStatus::INVALID_ARGUMENT
     );
     assert_eq!(
@@ -568,10 +616,6 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
     );
     assert_eq!(
         unsafe { register_document_service(ptr::null_mut(), &document_service) },
-        ManjaStatus::INVALID_ARGUMENT
-    );
-    assert_eq!(
-        unsafe { find_language(ptr::null_mut(), ManjaString::empty(), &mut found) },
         ManjaStatus::INVALID_ARGUMENT
     );
     assert_eq!(
@@ -604,15 +648,20 @@ fn host_callbacks_are_safe_from_worker_threads() {
     let context = HostContext::new("worker_plugin".to_owned(), &shared);
     let api = HostContext::api_for(&context);
     let extensions = [ManjaString::from_bytes(b"tst")];
-    let descriptor = TestAbi::language_descriptor(
+    let mut descriptor = TestAbi::language_descriptor(
         ManjaString::from_bytes(b"test"),
         ManjaString::from_bytes(b"Test"),
         &extensions,
     );
-    let register_language = api.register_language.expect("register_language callback");
-    // SAFETY: api.host is live and descriptor is borrowed for this call.
+    let descriptor_address = ptr::from_ref(&descriptor) as usize;
+    let language_service =
+        TestAbi::language_service(ptr::from_mut(&mut descriptor).cast::<c_void>());
+    let register_language_service = api
+        .register_language_service
+        .expect("register_language_service callback");
+    // SAFETY: api.host is live and service vtable is borrowed for this call.
     assert_eq!(
-        unsafe { register_language(api.host, &descriptor) },
+        unsafe { register_language_service(api.host, &language_service) },
         ManjaStatus::OK
     );
     let mut handler = HostDocument::new(b"hello".to_vec());
@@ -626,10 +675,14 @@ fn host_callbacks_are_safe_from_worker_threads() {
         ManjaStatus::OK
     );
     let worker_api = WorkerApi(api);
+    let language_handle = shared
+        .service::<LanguageService>()
+        .expect("language service handle");
 
     std::thread::scope(|scope| {
         for _ in 0..4 {
-            scope.spawn(|| {
+            let language_handle = language_handle.clone();
+            scope.spawn(move || {
                 let api = worker_api.api();
                 for _ in 0..16 {
                     let log = api.log.expect("log callback");
@@ -663,16 +716,14 @@ fn host_callbacks_are_safe_from_worker_threads() {
                     );
                     assert_eq!(written, 5);
                     assert_eq!(&buffer, b"hello");
-                    let find_language = api.find_language.expect("find_language callback");
-                    let mut found: *const ManjaLanguageDescriptorV1 = ptr::null();
-                    // SAFETY: api.host is live and found is writable.
                     assert_eq!(
-                        unsafe {
-                            find_language(api.host, ManjaString::from_text("test"), &mut found)
-                        },
-                        ManjaStatus::OK
+                        language_handle
+                            .compute(LanguageCall::Descriptor {})
+                            .expect("language descriptor"),
+                        LanguageReply::Descriptor(
+                            descriptor_address as *const ManjaLanguageDescriptorV1
+                        )
                     );
-                    assert!(!found.is_null());
                 }
             });
         }
@@ -686,14 +737,15 @@ fn generated_trampolines_contain_handler_panics() {
     // SAFETY: handler lives for the duration of this test and is not moved.
     let api = unsafe { HostGlue::<PanickingHandler>::with_handler(&mut handler) };
     let log = api.log.expect("log callback");
-    let register_language = api.register_language.expect("register_language callback");
+    let register_language_service = api
+        .register_language_service
+        .expect("register_language_service callback");
     let register_syntax_service = api
         .register_syntax_service
         .expect("register_syntax_service callback");
     let register_document_service = api
         .register_document_service
         .expect("register_document_service callback");
-    let find_language = api.find_language.expect("find_language callback");
     let document_length = api.document_length.expect("document_length callback");
     let document_read = api.document_read.expect("document_read callback");
 
@@ -704,7 +756,7 @@ fn generated_trampolines_contain_handler_panics() {
     assert!(result.is_ok());
     // SAFETY: callback panics inside the generated trampoline.
     assert_eq!(
-        unsafe { register_language(api.host, ptr::null()) },
+        unsafe { register_language_service(api.host, ptr::null()) },
         ManjaStatus::INTERNAL
     );
     // SAFETY: callback panics inside the generated trampoline.
@@ -715,12 +767,6 @@ fn generated_trampolines_contain_handler_panics() {
     // SAFETY: callback panics inside the generated trampoline.
     assert_eq!(
         unsafe { register_document_service(api.host, ptr::null()) },
-        ManjaStatus::INTERNAL
-    );
-    let mut found: *const ManjaLanguageDescriptorV1 = ptr::null();
-    // SAFETY: callback panics inside the generated trampoline.
-    assert_eq!(
-        unsafe { find_language(api.host, ManjaString::empty(), &mut found) },
         ManjaStatus::INTERNAL
     );
     let mut length = 0;
@@ -813,20 +859,12 @@ impl HostHandler for PanickingHandler {
         panic!("test handler log panic");
     }
 
-    fn register_language(&self, _language: *const ManjaLanguageDescriptorV1) -> i32 {
-        panic!("test handler register_language panic");
+    fn register_language_service(&self, _service: *const ManjaLanguageServiceV1) -> i32 {
+        panic!("test handler register_language_service panic");
     }
 
     fn register_syntax_service(&self, _service: *const ManjaSyntaxServiceV1) -> i32 {
         panic!("test handler register_syntax_service panic");
-    }
-
-    fn find_language(
-        &self,
-        _language_id: ManjaString,
-        _out_language: *mut *const ManjaLanguageDescriptorV1,
-    ) -> i32 {
-        panic!("test handler find_language panic");
     }
 
     fn document_length(&self, _document: u64, _version: u64, _out_length: *mut u64) -> i32 {
@@ -871,14 +909,15 @@ fn host_context_handles_dropped_shared_state_and_invalid_logs() {
     assert!(context.shared_upgrade().is_some());
     let api = HostContext::api_for(&context);
     let log = api.log.expect("log callback");
-    let register_language = api.register_language.expect("register_language callback");
+    let register_language_service = api
+        .register_language_service
+        .expect("register_language_service callback");
     let register_syntax_service = api
         .register_syntax_service
         .expect("register_syntax_service callback");
     let register_document_service = api
         .register_document_service
         .expect("register_document_service callback");
-    let find_language = api.find_language.expect("find_language callback");
     let document_length = api.document_length.expect("document_length callback");
     let document_read = api.document_read.expect("document_read callback");
 
@@ -896,9 +935,9 @@ fn host_context_handles_dropped_shared_state_and_invalid_logs() {
 
     // SAFETY: live context has dead weak shared state.
     unsafe { log(api.host, 1, ManjaString::from_text("ignored")) };
-    // SAFETY: callback validates dead shared state before reading descriptors.
+    // SAFETY: callback validates dead shared state before reading vtable.
     assert_eq!(
-        unsafe { register_language(api.host, ptr::null()) },
+        unsafe { register_language_service(api.host, ptr::null()) },
         ManjaStatus::INVALID_STATE
     );
     // SAFETY: callback validates dead shared state before reading vtable.
@@ -909,12 +948,6 @@ fn host_context_handles_dropped_shared_state_and_invalid_logs() {
     // SAFETY: callback validates dead shared state before reading vtable.
     assert_eq!(
         unsafe { register_document_service(api.host, ptr::null()) },
-        ManjaStatus::INVALID_STATE
-    );
-    let mut found: *const ManjaLanguageDescriptorV1 = ptr::null();
-    // SAFETY: out pointer is valid and shared state is dead.
-    assert_eq!(
-        unsafe { find_language(api.host, ManjaString::from_text("test"), &mut found) },
         ManjaStatus::INVALID_STATE
     );
     let mut length = 0;
@@ -1057,7 +1090,9 @@ fn host_document_callbacks_map_service_errors_short_reads_and_foreign_statuses()
 
     handler.overreport = true;
     let mut written = 99;
-    // SAFETY: api.host is live and output pointers are writable.
+    // SAFETY: api.host is live and output pointers are writable. The generic
+    // service compute clamps an over-reported write count to the requested
+    // capacity before the host copies the reply.
     assert_eq!(
         unsafe {
             document_read(
@@ -1070,31 +1105,28 @@ fn host_document_callbacks_map_service_errors_short_reads_and_foreign_statuses()
                 &mut written,
             )
         },
-        ManjaStatus::INTERNAL
+        ManjaStatus::OK
     );
-    assert_eq!(written, 0);
+    assert_eq!(written, 4);
+    assert_eq!(&buffer, b"abcd");
 }
 
 #[test]
 fn shared_host_state_registry_document_service_logs_and_cleanup() {
     let shared = Arc::new(SharedHostState::new());
     assert!(shared.logs().is_empty());
-    assert!(shared.language_by_id("missing").is_none());
-    assert!(shared.language_by_extension("missing").is_none());
-    assert!(
-        shared
-            .language_by_path(std::path::Path::new("missing.txt"))
-            .is_none()
-    );
-    assert!(shared.syntax_service().is_none());
-    assert!(shared.document_service().is_none());
+    assert!(shared.service::<LanguageService>().is_none());
+    assert!(shared.service::<SyntaxService>().is_none());
+    assert!(shared.service::<DocumentService>().is_none());
     shared.clear_logs();
     shared.cleanup_plugin("unknown");
     shared.clear_registrations();
 
     let context = HostContext::new("owner".to_owned(), &shared);
     let api = HostContext::api_for(&context);
-    let register_language = api.register_language.expect("register_language callback");
+    let register_language_service = api
+        .register_language_service
+        .expect("register_language_service callback");
     let register_syntax_service = api
         .register_syntax_service
         .expect("register_syntax_service callback");
@@ -1110,35 +1142,31 @@ fn shared_host_state_registry_document_service_logs_and_cleanup() {
     assert!(shared.logs().is_empty());
 
     let extensions = [ManjaString::from_text("tst")];
-    let descriptor = TestAbi::language_descriptor(
+    let mut descriptor = TestAbi::language_descriptor(
         ManjaString::from_text("test"),
         ManjaString::from_text("Test"),
         &extensions,
     );
-    // SAFETY: descriptor is borrowed for the call.
+    let language_service =
+        TestAbi::language_service(ptr::from_mut(&mut descriptor).cast::<c_void>());
+    // SAFETY: service vtable is borrowed for the call.
     assert_eq!(
-        unsafe { register_language(api.host, &descriptor) },
+        unsafe { register_language_service(api.host, &language_service) },
         ManjaStatus::OK
     );
+    let language_handle = shared
+        .service::<LanguageService>()
+        .expect("language service handle");
+    let LanguageReply::Descriptor(language_pointer) = language_handle
+        .compute(LanguageCall::Descriptor {})
+        .expect("language descriptor");
+    // SAFETY: descriptor storage remains alive for the test.
     assert_eq!(
-        shared.language_by_id("test").expect("by id").display_name,
+        unsafe { ManjaLanguageDescriptorV1::to_rust(language_pointer) }
+            .expect("valid descriptor")
+            .display_name,
         "Test"
     );
-    assert_eq!(
-        shared
-            .language_by_extension("tst")
-            .expect("by extension")
-            .id,
-        "test"
-    );
-    assert_eq!(
-        shared
-            .language_by_path(std::path::Path::new("/tmp/file.tst"))
-            .expect("by path")
-            .id,
-        "test"
-    );
-    assert!(shared.language_by_extension("").is_none());
 
     let service = TestAbi::syntax_service();
     // SAFETY: service is borrowed for the call.
@@ -1153,20 +1181,23 @@ fn shared_host_state_registry_document_service_logs_and_cleanup() {
         unsafe { register_document_service(api.host, &document_service) },
         ManjaStatus::OK
     );
-    let entry = shared.syntax_service().expect("service entry");
-    let document_entry = shared.document_service().expect("document service entry");
-    assert!(entry.is_active());
-    assert!(document_entry.is_active());
+    let syntax_handle = shared.service::<SyntaxService>().expect("service handle");
+    let document_handle = shared
+        .service::<DocumentService>()
+        .expect("document service handle");
+    assert!(syntax_handle.is_available());
+    assert!(document_handle.is_available());
     shared.cleanup_plugin("other");
-    assert!(shared.language_by_id("test").is_some());
-    assert!(shared.syntax_service().is_some());
-    assert!(shared.document_service().is_some());
+    assert!(shared.service::<LanguageService>().is_some());
+    assert!(shared.service::<SyntaxService>().is_some());
+    assert!(shared.service::<DocumentService>().is_some());
     shared.cleanup_plugin("owner");
-    assert!(shared.language_by_id("test").is_none());
-    assert!(shared.syntax_service().is_none());
-    assert!(shared.document_service().is_none());
-    assert!(!entry.is_active());
-    assert!(!document_entry.is_active());
+    assert!(shared.service::<LanguageService>().is_none());
+    assert!(shared.service::<SyntaxService>().is_none());
+    assert!(shared.service::<DocumentService>().is_none());
+    assert!(!language_handle.is_available());
+    assert!(!syntax_handle.is_available());
+    assert!(!document_handle.is_available());
     let mut length = 0;
     // SAFETY: api.host is live and out pointer is writable.
     assert_eq!(
@@ -1174,9 +1205,9 @@ fn shared_host_state_registry_document_service_logs_and_cleanup() {
         ManjaStatus::INVALID_STATE
     );
 
-    // SAFETY: descriptor is borrowed for the call.
+    // SAFETY: service vtable is borrowed for the call.
     assert_eq!(
-        unsafe { register_language(api.host, &descriptor) },
+        unsafe { register_language_service(api.host, &language_service) },
         ManjaStatus::OK
     );
     // SAFETY: service is borrowed for the call.
@@ -1189,16 +1220,22 @@ fn shared_host_state_registry_document_service_logs_and_cleanup() {
         unsafe { register_document_service(api.host, &document_service) },
         ManjaStatus::OK
     );
-    let entry = shared.syntax_service().expect("second service entry");
-    let document_entry = shared
-        .document_service()
-        .expect("second document service entry");
+    let language_handle = shared
+        .service::<LanguageService>()
+        .expect("second language service handle");
+    let syntax_handle = shared
+        .service::<SyntaxService>()
+        .expect("second service handle");
+    let document_handle = shared
+        .service::<DocumentService>()
+        .expect("second document service handle");
     shared.clear_registrations();
-    assert!(shared.language_by_id("test").is_none());
-    assert!(shared.syntax_service().is_none());
-    assert!(shared.document_service().is_none());
-    assert!(!entry.is_active());
-    assert!(!document_entry.is_active());
+    assert!(shared.service::<LanguageService>().is_none());
+    assert!(shared.service::<SyntaxService>().is_none());
+    assert!(shared.service::<DocumentService>().is_none());
+    assert!(!language_handle.is_available());
+    assert!(!syntax_handle.is_available());
+    assert!(!document_handle.is_available());
     // SAFETY: api.host is live; null output pointer is validated.
     assert_eq!(
         unsafe { document_length(api.host, 7, 1, ptr::null_mut()) },

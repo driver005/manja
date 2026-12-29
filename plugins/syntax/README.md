@@ -5,14 +5,21 @@ Incremental tree-sitter parsing and semantic highlighting for Manja.
 The crate builds as an `rlib` and a C ABI `cdylib` plugin with plugin ID
 `syntax.tree-sitter`. It implements the `ManjaSyntaxServiceV1` contract from
 `include/manja/plugin.h` and exports the entry symbol
-`manja_plugin_descriptor_v1`.
+`manja_plugin_descriptor_v1`. Session handles use the generic `ManjaSession`
+alias; the host reaches the service only through the generated
+`abi::SyntaxCall`/`abi::SyntaxReply` dispatch and
+`runtime::PluginService<abi::SyntaxService>::compute`. Language plugins publish
+their descriptors through the generic language service; the app resolves them
+into the language catalog passed to syntax session creation.
 
 ## Host contract
 
-- **Language data** comes only from `host->find_language(language_id)`: the
-  plugin reads the descriptor ID, `get_grammar`, and the highlight, injection,
-  locals, and tags query strings. There is no static language registry and no
-  dependency on `languages`.
+- **Language data** comes only from the app-supplied
+  `ManjaLanguageCatalogV1`: the catalog's `primary` descriptor starts the
+  session, and its `languages` list supplies descriptors for injected language
+  lookup. The plugin reads the descriptor ID, `get_grammar`, and the highlight,
+  injection, locals, and tags query strings. There is no static language
+  registry, no dependency on `languages`, and no host lookup callback.
 - The descriptor `grammar_abi_version` is validated against the plugin contract
   (15). The actual `TSLanguage` returned by `get_grammar` is validated against
   tree-sitter's compatible ABI range (currently 13..=15), so grammars such as
@@ -24,9 +31,11 @@ The crate builds as an `rlib` and a C ABI `cdylib` plugin with plugin ID
 
 ## Service behavior
 
-- `create_session(host, language_id, document, version)` resolves the
-  descriptor, loads the grammar, compiles the queries, and parses the document
-  version through the host-backed `TextSnapshot`.
+- `create_session(host, catalog, document, version)` validates the catalog,
+  loads the primary descriptor's grammar, compiles its queries, and parses the
+  document version through the host-backed `TextSnapshot`. Null catalogs and
+  null list pointers with a nonzero count are rejected; a null primary
+  descriptor is reported as `MANJA_ERR_NOT_FOUND`.
 - `apply_edit(session, document, delta)` validates monotonically increasing
   versions and edit bounds. When both the old session version and the delta's
   new version are readable through the host, it derives a tree-sitter
@@ -36,8 +45,9 @@ The crate builds as an `rlib` and a C ABI `cdylib` plugin with plugin ID
   on the next `highlight` call.
 - `highlight(session, document, version, range, sink)` ensures the tree matches
   the requested version, queries only the requested visible byte range using
-  the host descriptor's queries (following injections through
-  `host->find_language`), and emits one coarse batch through `sink->emit`. Span
+  the host descriptor's queries (following injections through descriptors
+  listed in the session catalog), and emits one coarse batch through
+  `sink->emit`. Span
   `highlight_id` values index the emitted UTF-8 capture `names`; no colors are
   produced. Older versions are rejected as stale; a newer readable version is
   reparsed from host text.
@@ -58,10 +68,11 @@ dereferencing freed memory.
 
 `SyntaxService`, `SyntaxSession`, `SyntaxSnapshot`, `HighlightSet`,
 `TextSnapshot`, `ByteEdit`, and `TextEdit` remain public for tests and embedded
-use. They accept a host-compatible `ManjaLanguageDescriptorV1` directly and do
-not require a plugin host. The pure API has no host resolver, so injection
-queries are not followed there; the FFI service follows injections through the
-host.
+use (these pure-Rust session types are distinct from the C ABI `ManjaSession`
+handle alias). They accept a host-compatible `ManjaLanguageDescriptorV1`
+directly and do not require a plugin host. The pure API has no catalog
+resolver, so injection queries are not followed there; the FFI service follows
+injections through the descriptors listed in the session catalog.
 
 ## Limitations
 

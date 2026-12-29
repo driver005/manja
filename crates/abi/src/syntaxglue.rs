@@ -39,17 +39,17 @@ impl<H: SyntaxServiceHandler> SyntaxServiceGlue<H> {
     unsafe extern "C" fn trampoline_create_session(
         instance: *mut c_void,
         host: *const ManjaHostApiV1,
-        language_id: ManjaString,
+        catalog: *const ManjaLanguageCatalogV1,
         document: u64,
         version: u64,
-        out_session: *mut ManjaSyntaxSession,
+        out_session: *mut ManjaSession,
     ) -> i32 {
         if instance.is_null() {
             return ManjaStatus::INVALID_ARGUMENT;
         }
         let handler = unsafe { &*instance.cast::<H>() };
         match catch_unwind(AssertUnwindSafe(|| {
-            handler.create_session(host, language_id, document, version, out_session)
+            handler.create_session(host, catalog, document, version, out_session)
         })) {
             Ok(status) => status,
             Err(_) => ManjaStatus::INTERNAL,
@@ -57,7 +57,7 @@ impl<H: SyntaxServiceHandler> SyntaxServiceGlue<H> {
     }
     unsafe extern "C" fn trampoline_apply_edit(
         instance: *mut c_void,
-        session: ManjaSyntaxSession,
+        session: ManjaSession,
         document: u64,
         delta: *const ManjaEditDeltaV1,
     ) -> i32 {
@@ -74,7 +74,7 @@ impl<H: SyntaxServiceHandler> SyntaxServiceGlue<H> {
     }
     unsafe extern "C" fn trampoline_highlight(
         instance: *mut c_void,
-        session: ManjaSyntaxSession,
+        session: ManjaSession,
         document: u64,
         version: u64,
         range: ManjaByteRange,
@@ -91,10 +91,7 @@ impl<H: SyntaxServiceHandler> SyntaxServiceGlue<H> {
             Err(_) => ManjaStatus::INTERNAL,
         }
     }
-    unsafe extern "C" fn trampoline_destroy_session(
-        instance: *mut c_void,
-        session: ManjaSyntaxSession,
-    ) {
+    unsafe extern "C" fn trampoline_destroy_session(instance: *mut c_void, session: ManjaSession) {
         if instance.is_null() {
             return;
         }

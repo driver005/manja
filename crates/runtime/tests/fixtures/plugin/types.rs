@@ -13,12 +13,11 @@ pub(super) struct ManjaHostApiV1 {
     pub(super) abi_minor:  u32,
     pub(super) host:  *mut c_void,
     pub(super) log:  Option<LogFn>,
-    pub(super) register_language:  Option<RegisterLanguageFn>,
     pub(super) register_syntax_service:  Option<RegisterServiceFn>,
-    pub(super) find_language:  Option<FindLanguageFn>,
     pub(super) document_length:  Option<DocumentLengthFn>,
     pub(super) document_read:  Option<DocumentReadFn>,
     pub(super) register_document_service:  Option<RegisterServiceFn>,
+    pub(super) register_language_service:  Option<RegisterLanguageServiceFn>,
 }
 
 #[repr(C)]
@@ -43,6 +42,18 @@ pub(super) struct ManjaLanguageDescriptorV1 {
     pub(super) tags_query:  ManjaString,
     pub(super) grammar_abi_version:  u32,
     pub(super) get_grammar:  Option<unsafe extern "C" fn() -> *const c_void>,
+}
+
+// SAFETY: the fixture descriptor points only at immutable static data.
+unsafe impl Sync for ManjaLanguageDescriptorV1 {}
+
+#[repr(C)]
+pub(super) struct ManjaLanguageServiceV1 {
+    pub(super) struct_size:  u32,
+    pub(super) abi_major:  u32,
+    pub(super) abi_minor:  u32,
+    pub(super) instance:  *mut c_void,
+    pub(super) descriptor:  Option<LanguageDescriptorFn>,
 }
 
 #[repr(C)]

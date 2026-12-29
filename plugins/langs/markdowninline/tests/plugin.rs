@@ -161,7 +161,7 @@ fn activation_validates_host_and_registers_language() {
     assert_eq!(mock.register_calls, 0);
 
     let mut no_register = mock.api();
-    no_register.register_language = None;
+    no_register.register_language_service = None;
     // SAFETY: `no_register` has the full V1 layout and a null callback.
     assert_eq!(unsafe { activate(&no_register) }, ManjaStatus::UNSUPPORTED);
     assert_eq!(mock.register_calls, 0);
@@ -170,13 +170,43 @@ fn activation_validates_host_and_registers_language() {
     // SAFETY: `valid` points at the live `mock` handler for this call.
     assert_eq!(unsafe { activate(&valid) }, ManjaStatus::OK);
     assert_eq!(mock.register_calls, 1);
-    assert!(mock.registered.is_some_and(|p| ptr::eq(p, language)));
-    let first = mock.registered;
+    let first = mock.registered.expect("language service vtable");
+    assert_eq!(
+        first.struct_size as usize,
+        size_of::<abi::ManjaLanguageServiceV1>()
+    );
+    assert_eq!(first.abi_major, PluginAbi::MAJOR);
+    assert_eq!(first.abi_minor, PluginAbi::MINOR);
+    assert!(!first.instance.is_null());
+    let first_descriptor = first.descriptor.expect("descriptor callback");
+    let mut returned: *const ManjaLanguageDescriptorV1 = ptr::null();
+    // SAFETY: callback writes the static language descriptor to `returned`.
+    assert_eq!(
+        unsafe { first_descriptor(first.instance, &mut returned) },
+        ManjaStatus::OK
+    );
+    assert!(ptr::eq(returned, language));
+    // SAFETY: null output pointer must be rejected without writing.
+    assert_eq!(
+        unsafe { first_descriptor(first.instance, ptr::null_mut()) },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    // SAFETY: null instance must be rejected by generated glue.
+    assert_eq!(
+        unsafe { first_descriptor(ptr::null_mut(), &mut returned) },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+
     // SAFETY: `valid` still points at the live `mock` handler for this call.
     assert_eq!(unsafe { activate(&valid) }, ManjaStatus::OK);
     assert_eq!(mock.register_calls, 2);
-    assert_eq!(mock.registered, first);
-    assert!(mock.registered.is_some_and(|p| ptr::eq(p, language)));
+    let second = mock.registered.expect("language service vtable");
+    assert_eq!(second.struct_size, first.struct_size);
+    assert_eq!(second.abi_major, first.abi_major);
+    assert_eq!(second.abi_minor, first.abi_minor);
+    assert_eq!(second.instance, first.instance);
+    let second_descriptor = second.descriptor.expect("descriptor callback");
+    assert!(std::ptr::fn_addr_eq(second_descriptor, first_descriptor));
 
     mock.register_status = ManjaStatus::ALREADY_EXISTS;
     let failing = mock.api();
@@ -191,5 +221,13 @@ fn activation_validates_host_and_registers_language() {
         ManjaStatus::INTERNAL
     );
     assert_eq!(mock.register_calls, 4);
-    assert!(mock.registered.is_some_and(|p| ptr::eq(p, language)));
+    let last = mock.registered.expect("language service vtable");
+    let last_descriptor = last.descriptor.expect("descriptor callback");
+    let mut last_returned: *const ManjaLanguageDescriptorV1 = ptr::null();
+    // SAFETY: callback writes the static language descriptor to `last_returned`.
+    assert_eq!(
+        unsafe { last_descriptor(last.instance, &mut last_returned) },
+        ManjaStatus::OK
+    );
+    assert!(ptr::eq(last_returned, language));
 }

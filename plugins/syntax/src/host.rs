@@ -1,13 +1,10 @@
 use std::borrow::Cow;
-use std::collections::HashMap;
 use std::mem::size_of;
 use std::ops::Range;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
 
-use abi::{ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaStatus, ManjaString, PluginAbi};
+use abi::{ManjaHostApiV1, ManjaStatus, PluginAbi};
 
-use crate::runtime::{LanguageRuntime, RuntimeResolver};
 use crate::text::TextSnapshot;
 use crate::types::LineColumn;
 
@@ -59,10 +56,7 @@ impl HostBinding {
         if api.abi_major != PluginAbi::MAJOR {
             return Err(ManjaStatus::ABI_MISMATCH);
         }
-        if api.find_language.is_none()
-            || api.document_length.is_none()
-            || api.document_read.is_none()
-        {
+        if api.document_length.is_none() || api.document_read.is_none() {
             return Err(ManjaStatus::INVALID_ARGUMENT);
         }
         Ok(Self::new(api))
@@ -83,33 +77,6 @@ impl HostBinding {
         // the duration of this call; the host contract copies the vtable.
         let status = unsafe { callback(self.api.host, service) };
         Self::normalize_status(status)
-    }
-
-    /// Resolves a language descriptor through the host.
-    pub(crate) fn find_language(
-        &self,
-        language_id: &str,
-    ) -> Result<*const ManjaLanguageDescriptorV1, i32> {
-        let Some(callback) = self.api.find_language else {
-            return Err(ManjaStatus::INVALID_ARGUMENT);
-        };
-        let mut descriptor: *const ManjaLanguageDescriptorV1 = std::ptr::null();
-        // SAFETY: `host_pointer` is valid and `descriptor` is writable for the
-        // duration of the call.
-        let status = unsafe {
-            callback(
-                self.api.host,
-                ManjaString::from_text(language_id),
-                &mut descriptor,
-            )
-        };
-        if status != ManjaStatus::OK {
-            return Err(Self::normalize_status(status));
-        }
-        if descriptor.is_null() {
-            return Err(ManjaStatus::NOT_FOUND);
-        }
-        Ok(descriptor)
     }
 
     /// Reads the byte length of a document version through the host.

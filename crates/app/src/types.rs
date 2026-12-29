@@ -1,5 +1,6 @@
 //! Type-only definitions shared across the application modules.
 
+use abi::ManjaLanguageDescriptorV1;
 use editor::{Motion, Rope, TextRange, VisualMode};
 use gpui::{Entity, EntityInputHandler, FocusHandle, Pixels, ShapedLine};
 use strum::{Display, EnumString, IntoStaticStr};
@@ -33,6 +34,103 @@ impl<V: EntityInputHandler + 'static> EditorInput<V> {
     #[allow(dead_code)]
     pub fn destroy(self) {
         let _ = self;
+    }
+}
+
+/// One document edit in old/new byte coordinates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SyntaxEdit {
+    /// Version produced by this edit.
+    pub version: u64,
+    /// Start byte in the old document.
+    pub start_byte: u64,
+    /// End byte in the old document.
+    pub old_end_byte: u64,
+    /// End byte in the new document.
+    pub new_end_byte: u64,
+}
+
+impl SyntaxEdit {
+    /// Creates a safe edit delta.
+    #[must_use]
+    pub const fn new(version: u64, start_byte: u64, old_end_byte: u64, new_end_byte: u64) -> Self {
+        Self {
+            version,
+            start_byte,
+            old_end_byte,
+            new_end_byte,
+        }
+    }
+
+    /// Releases the edit; it is a plain value.
+    #[allow(dead_code)]
+    pub const fn destroy(self) {
+        let _ = self;
+    }
+}
+
+/// Owned semantic highlight span.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HighlightSpan {
+    /// Inclusive start byte.
+    pub start_byte: u64,
+    /// Exclusive end byte.
+    pub end_byte: u64,
+    /// Semantic highlight identifier into the owning batch's names.
+    pub highlight_id: u32,
+    /// Reserved highlight flags.
+    pub flags: u32,
+}
+
+impl HighlightSpan {
+    /// Creates a semantic highlight span.
+    #[must_use]
+    pub const fn new(start_byte: u64, end_byte: u64, highlight_id: u32, flags: u32) -> Self {
+        Self {
+            start_byte,
+            end_byte,
+            highlight_id,
+            flags,
+        }
+    }
+
+    /// Releases the span; it is a plain value.
+    #[allow(dead_code)]
+    pub const fn destroy(self) {
+        let _ = self;
+    }
+}
+
+/// Resolved language match and the active descriptor catalog for a path.
+pub(crate) struct LanguageResolution {
+    /// Stable identifier of the matched language.
+    pub(crate) id: String,
+    /// Descriptor pointer of the matched primary language.
+    pub(crate) primary: *const ManjaLanguageDescriptorV1,
+    /// Valid active language descriptor pointers in registration order.
+    pub(crate) languages: Vec<*const ManjaLanguageDescriptorV1>,
+}
+
+impl LanguageResolution {
+    /// Creates a language resolution with its matched descriptor and catalog.
+    pub(crate) fn new(
+        id: String,
+        primary: *const ManjaLanguageDescriptorV1,
+        languages: Vec<*const ManjaLanguageDescriptorV1>,
+    ) -> Self {
+        Self {
+            id,
+            primary,
+            languages,
+        }
+    }
+
+    /// Releases the resolved identifier and descriptor pointer list.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(mut self) {
+        self.id.clear();
+        self.languages.clear();
+        self.primary = std::ptr::null();
     }
 }
 

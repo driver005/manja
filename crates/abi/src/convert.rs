@@ -230,30 +230,6 @@ impl ManjaBracketPairV1 {
         unsafe { AbiConvert::string("close", self.close) }
     }
 }
-impl BracketPairInfo {
-    /// Validates copied field values of this descriptor.
-    pub fn validate(&self) -> Result<(), AbiError> {
-        if self.open.is_empty() {
-            return Err(AbiConvert::invalid(
-                "open",
-                "bracket open delimiter must not be empty",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        if self.close.is_empty() {
-            return Err(AbiConvert::invalid(
-                "close",
-                "bracket close delimiter must not be empty",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        Ok(())
-    }
-    /// Checks required callbacks of this descriptor.
-    pub fn require(&self) -> Result<(), AbiError> {
-        Ok(())
-    }
-}
 impl ManjaPluginDescriptorV1 {
     /// Copies and validates a borrowed [`ManjaPluginDescriptorV1`] descriptor into owned storage.
     ///
@@ -317,39 +293,6 @@ impl ManjaPluginDescriptorV1 {
     /// Copies source field `version` into owned `version` storage.
     unsafe fn copy_version(&self) -> Result<String, AbiError> {
         unsafe { AbiConvert::string("version", self.version) }
-    }
-}
-impl PluginDescriptor {
-    /// Validates copied field values of this descriptor.
-    pub fn validate(&self) -> Result<(), AbiError> {
-        if !AbiConvert::valid_plugin_id(&self.id) {
-            return Err(AbiConvert::invalid(
-                "plugin_id",
-                format!("invalid plugin id {:?}", self.id),
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        if !AbiConvert::valid_semver(&self.version) {
-            return Err(AbiConvert::invalid(
-                "version",
-                format!("invalid plugin version {:?}", self.version),
-                ManjaStatus::INVALID_ARGUMENT,
-            )
-            .with_plugin(self.id.clone()));
-        }
-        Ok(())
-    }
-    /// Checks required callbacks of this descriptor.
-    pub fn require(&self) -> Result<(), AbiError> {
-        if self.descriptor.activate.is_none() {
-            return Err(AbiConvert::invalid(
-                "activate",
-                "activate function pointer must not be null",
-                ManjaStatus::INVALID_ARGUMENT,
-            )
-            .with_plugin(self.id.clone()));
-        }
-        Ok(())
     }
 }
 impl ManjaLanguageDescriptorV1 {
@@ -491,81 +434,6 @@ impl ManjaLanguageDescriptorV1 {
         Ok(self.get_grammar)
     }
 }
-impl LanguageDescriptor {
-    /// Validates copied field values of this descriptor.
-    pub fn validate(&self) -> Result<(), AbiError> {
-        if !AbiConvert::valid_plugin_id(&self.id) {
-            return Err(AbiConvert::invalid(
-                "id",
-                format!("invalid plugin id {:?}", self.id),
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        if self.display_name.is_empty() {
-            return Err(AbiConvert::invalid(
-                "display_name",
-                "language display name must not be empty",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        if self
-            .extensions
-            .iter()
-            .any(|value| value.is_empty() || value.starts_with('.') || value.contains('/'))
-        {
-            return Err(AbiConvert::invalid(
-                "extensions",
-                "extensions contains an invalid extension",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        if self.filenames.iter().any(String::is_empty) {
-            return Err(AbiConvert::invalid(
-                "filenames",
-                "filenames entries must not be empty",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        if self
-            .brackets
-            .iter()
-            .any(|pair| pair.open.is_empty() || pair.close.is_empty())
-        {
-            return Err(AbiConvert::invalid(
-                "brackets",
-                "brackets pairs must have non-empty open and close delimiters",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        if !(13..=15).contains(&self.grammar_abi_version) {
-            return Err(AbiConvert::invalid(
-                "grammar_abi_version",
-                "grammar ABI version is not supported",
-                ManjaStatus::ABI_MISMATCH,
-            ));
-        }
-        Ok(())
-    }
-    /// Checks required callbacks of this descriptor.
-    pub fn require(&self) -> Result<(), AbiError> {
-        let Some(callback) = self.get_grammar else {
-            return Err(AbiConvert::invalid(
-                "get_grammar",
-                "get_grammar function pointer must not be null",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        };
-        let grammar = unsafe { callback() };
-        if grammar.is_null() {
-            return Err(AbiConvert::invalid(
-                "get_grammar",
-                "get_grammar must return a non-null pointer",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        Ok(())
-    }
-}
 impl ManjaSyntaxServiceV1 {
     /// Copies and validates a borrowed [`ManjaSyntaxServiceV1`] descriptor into owned storage.
     ///
@@ -647,44 +515,6 @@ impl ManjaSyntaxServiceV1 {
         Ok(self.destroy_session)
     }
 }
-impl SyntaxService {
-    /// Validates copied field values of this descriptor.
-    pub fn validate(&self) -> Result<(), AbiError> {
-        Ok(())
-    }
-    /// Checks required callbacks of this descriptor.
-    pub fn require(&self) -> Result<(), AbiError> {
-        if self.create_session.is_none() {
-            return Err(AbiConvert::invalid(
-                "create_session",
-                "create_session function pointer must not be null",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        if self.apply_edit.is_none() {
-            return Err(AbiConvert::invalid(
-                "apply_edit",
-                "apply_edit function pointer must not be null",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        if self.highlight.is_none() {
-            return Err(AbiConvert::invalid(
-                "highlight",
-                "highlight function pointer must not be null",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        if self.destroy_session.is_none() {
-            return Err(AbiConvert::invalid(
-                "destroy_session",
-                "destroy_session function pointer must not be null",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
-        }
-        Ok(())
-    }
-}
 impl ManjaDocumentServiceV1 {
     /// Copies and validates a borrowed [`ManjaDocumentServiceV1`] descriptor into owned storage.
     ///
@@ -754,27 +584,227 @@ impl ManjaDocumentServiceV1 {
         Ok(self.read)
     }
 }
-impl DocumentService {
-    /// Validates copied field values of this descriptor.
-    pub fn validate(&self) -> Result<(), AbiError> {
-        Ok(())
+impl ManjaLanguageServiceV1 {
+    /// Copies and validates a borrowed [`ManjaLanguageServiceV1`] descriptor into owned storage.
+    ///
+    /// # Safety
+    /// `pointer` must be null or point to a readable descriptor that remains valid for the duration of this call.
+    pub unsafe fn to_rust(pointer: *const Self) -> Result<LanguageService, AbiError> {
+        let source = unsafe { Self::copy_validated(pointer)? };
+        let instance = unsafe { source.copy_instance() }?;
+        let descriptor = unsafe { source.copy_descriptor() }?;
+        let value = LanguageService {
+            instance,
+            descriptor,
+        };
+        value.validate()?;
+        value.require()?;
+        Ok(value)
     }
-    /// Checks required callbacks of this descriptor.
-    pub fn require(&self) -> Result<(), AbiError> {
-        if self.length.is_none() {
-            return Err(AbiConvert::invalid(
-                "length",
-                "length function pointer must not be null",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
+    unsafe fn copy_validated(pointer: *const Self) -> Result<Self, AbiError> {
+        if pointer.is_null() {
+            return Err(AbiError::Invalid {
+                plugin: None,
+                field: "descriptor",
+                message: format!("{} pointer must not be null", "language service"),
+                status: ManjaStatus::INVALID_ARGUMENT,
+            });
         }
-        if self.read.is_none() {
-            return Err(AbiConvert::invalid(
-                "read",
-                "read function pointer must not be null",
-                ManjaStatus::INVALID_ARGUMENT,
-            ));
+        let header = unsafe { &*pointer };
+        let struct_size = header.struct_size;
+        let abi_major = header.abi_major;
+        let abi_minor = header.abi_minor;
+        let expected = std::mem::size_of::<Self>() as u32;
+        if struct_size != expected {
+            return Err(AbiError::Size {
+                target: "language service",
+                expected,
+                found: struct_size,
+            });
         }
-        Ok(())
+        if abi_major != PluginAbi::MAJOR {
+            return Err(AbiError::Major {
+                target: "language service",
+                expected: PluginAbi::MAJOR,
+                found: abi_major,
+            });
+        }
+        if abi_minor > PluginAbi::MINOR {
+            return Err(AbiError::Minor {
+                target: "language service",
+                expected: PluginAbi::MINOR,
+                found: abi_minor,
+            });
+        }
+        Ok(unsafe { std::ptr::read(pointer) })
+    }
+    /// Copies source field `instance` into owned `instance` storage.
+    unsafe fn copy_instance(&self) -> Result<*mut c_void, AbiError> {
+        Ok(self.instance)
+    }
+    /// Copies source field `descriptor` into owned `descriptor` storage.
+    unsafe fn copy_descriptor(&self) -> Result<Option<ManjaLanguageDescriptorFn>, AbiError> {
+        Ok(self.descriptor)
+    }
+}
+impl ServiceVtable for SyntaxService {
+    const MULTIPLE: bool = false;
+    type Call = SyntaxCall;
+    type Reply = SyntaxReply;
+    /// Dispatches a typed call through the validated `ManjaSyntaxServiceV1` callbacks.
+    unsafe fn compute(
+        &self,
+        host: *const ManjaHostApiV1,
+        call: Self::Call,
+    ) -> Result<Self::Reply, i32> {
+        let _ = host;
+        match call {
+            SyntaxCall::CreateSession {
+                catalog,
+                document,
+                version,
+            } => {
+                let Some(callback) = self.create_session else {
+                    return Err(ManjaStatus::INVALID_ARGUMENT);
+                };
+                let mut out_value: ManjaSession = 0;
+                let status = unsafe {
+                    callback(
+                        self.instance,
+                        host,
+                        &catalog,
+                        document,
+                        version,
+                        &mut out_value,
+                    )
+                };
+                if status != ManjaStatus::OK {
+                    return Err(status);
+                }
+                Ok(SyntaxReply::Session(out_value))
+            }
+            SyntaxCall::ApplyEdit {
+                session,
+                document,
+                delta,
+            } => {
+                let Some(callback) = self.apply_edit else {
+                    return Err(ManjaStatus::INVALID_ARGUMENT);
+                };
+                let status = unsafe { callback(self.instance, session, document, &delta) };
+                if status != ManjaStatus::OK {
+                    return Err(status);
+                }
+                Ok(SyntaxReply::Done)
+            }
+            SyntaxCall::Highlight {
+                session,
+                document,
+                version,
+                range,
+                sink,
+            } => {
+                let Some(callback) = self.highlight else {
+                    return Err(ManjaStatus::INVALID_ARGUMENT);
+                };
+                let status =
+                    unsafe { callback(self.instance, session, document, version, range, &sink) };
+                if status != ManjaStatus::OK {
+                    return Err(status);
+                }
+                Ok(SyntaxReply::Done)
+            }
+            SyntaxCall::DestroySession { session } => {
+                let Some(callback) = self.destroy_session else {
+                    return Ok(SyntaxReply::Done);
+                };
+                unsafe { callback(self.instance, session) };
+                Ok(SyntaxReply::Done)
+            }
+        }
+    }
+}
+impl ServiceVtable for DocumentService {
+    const MULTIPLE: bool = false;
+    type Call = DocumentCall;
+    type Reply = DocumentReply;
+    /// Dispatches a typed call through the validated `ManjaDocumentServiceV1` callbacks.
+    unsafe fn compute(
+        &self,
+        host: *const ManjaHostApiV1,
+        call: Self::Call,
+    ) -> Result<Self::Reply, i32> {
+        let _ = host;
+        match call {
+            DocumentCall::Length { document, version } => {
+                let Some(callback) = self.length else {
+                    return Err(ManjaStatus::INVALID_ARGUMENT);
+                };
+                let mut out_value: u64 = 0;
+                let status = unsafe { callback(self.instance, document, version, &mut out_value) };
+                if status != ManjaStatus::OK {
+                    return Err(status);
+                }
+                Ok(DocumentReply::Length(out_value))
+            }
+            DocumentCall::Read {
+                document,
+                version,
+                offset,
+                capacity,
+            } => {
+                let Some(callback) = self.read else {
+                    return Err(ManjaStatus::INVALID_ARGUMENT);
+                };
+                if capacity > MAX_STRING_BYTES {
+                    return Err(ManjaStatus::LIMIT);
+                }
+                let mut buffer = vec![0_u8; capacity];
+                let mut written = 0_usize;
+                let status = unsafe {
+                    callback(
+                        self.instance,
+                        document,
+                        version,
+                        offset,
+                        buffer.as_mut_ptr(),
+                        capacity,
+                        &mut written,
+                    )
+                };
+                if status != ManjaStatus::OK {
+                    return Err(status);
+                }
+                let written = written.min(capacity);
+                buffer.truncate(written);
+                Ok(DocumentReply::Read(buffer))
+            }
+        }
+    }
+}
+impl ServiceVtable for LanguageService {
+    const MULTIPLE: bool = true;
+    type Call = LanguageCall;
+    type Reply = LanguageReply;
+    /// Dispatches a typed call through the validated `ManjaLanguageServiceV1` callbacks.
+    unsafe fn compute(
+        &self,
+        host: *const ManjaHostApiV1,
+        call: Self::Call,
+    ) -> Result<Self::Reply, i32> {
+        let _ = host;
+        match call {
+            LanguageCall::Descriptor {} => {
+                let Some(callback) = self.descriptor else {
+                    return Err(ManjaStatus::INVALID_ARGUMENT);
+                };
+                let mut out_value: *const ManjaLanguageDescriptorV1 = std::ptr::null();
+                let status = unsafe { callback(self.instance, &mut out_value) };
+                if status != ManjaStatus::OK {
+                    return Err(status);
+                }
+                Ok(LanguageReply::Descriptor(out_value))
+            }
+        }
     }
 }

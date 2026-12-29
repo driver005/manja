@@ -13,11 +13,13 @@ pub(crate) const REQUIRED_STRUCTS: &[&str] = &[
     "ManjaByteRange",
     "ManjaBracketPairV1",
     "ManjaLanguageDescriptorV1",
+    "ManjaLanguageCatalogV1",
     "ManjaEditDeltaV1",
     "ManjaHighlightSpanV1",
     "ManjaHighlightSinkV1",
     "ManjaSyntaxServiceV1",
     "ManjaDocumentServiceV1",
+    "ManjaLanguageServiceV1",
     "ManjaHostApiV1",
     "ManjaPluginDescriptorV1",
 ];

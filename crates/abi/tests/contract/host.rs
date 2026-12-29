@@ -6,35 +6,29 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 pub(super) struct TestHost {
     pub(super) logs: Mutex<Vec<String>>,
-    pub(super) language: ManjaLanguageDescriptorV1,
     pub(super) document: Vec<u8>,
-    pub(super) registered_languages: AtomicUsize,
     pub(super) registered_services: AtomicUsize,
     pub(super) registered_document_services: AtomicUsize,
+    pub(super) registered_language_services: AtomicUsize,
     pub(super) panic_log: bool,
-    pub(super) panic_register_language: bool,
     pub(super) panic_register_syntax_service: bool,
     pub(super) panic_register_document_service: bool,
-    pub(super) panic_find_language: bool,
+    pub(super) panic_register_language_service: bool,
     pub(super) panic_document_length: bool,
     pub(super) panic_document_read: bool,
 }
 impl TestHost {
     pub(super) fn new() -> Self {
-        let mut language = ManjaLanguageDescriptorV1::empty();
-        language.id = ManjaString::from_text("test");
         Self {
             logs: Mutex::new(Vec::new()),
-            language,
             document: b"hello".to_vec(),
-            registered_languages: AtomicUsize::new(0),
             registered_services: AtomicUsize::new(0),
             registered_document_services: AtomicUsize::new(0),
+            registered_language_services: AtomicUsize::new(0),
             panic_log: false,
-            panic_register_language: false,
             panic_register_syntax_service: false,
             panic_register_document_service: false,
-            panic_find_language: false,
+            panic_register_language_service: false,
             panic_document_length: false,
             panic_document_read: false,
         }
@@ -53,16 +47,6 @@ impl HostHandler for TestHost {
             .lock()
             .expect("logs lock")
             .push(format!("{level}:{message}"));
-    }
-    fn register_language(&self, language: *const ManjaLanguageDescriptorV1) -> i32 {
-        if self.panic_register_language {
-            panic!("test register_language panic");
-        }
-        if language.is_null() {
-            return ManjaStatus::INVALID_ARGUMENT;
-        }
-        self.registered_languages.fetch_add(1, Ordering::SeqCst);
-        ManjaStatus::OK
     }
     fn register_syntax_service(&self, service: *const ManjaSyntaxServiceV1) -> i32 {
         if self.panic_register_syntax_service {
@@ -85,21 +69,15 @@ impl HostHandler for TestHost {
             .fetch_add(1, Ordering::SeqCst);
         ManjaStatus::OK
     }
-    fn find_language(
-        &self,
-        language_id: ManjaString,
-        out_language: *mut *const ManjaLanguageDescriptorV1,
-    ) -> i32 {
-        if self.panic_find_language {
-            panic!("test find_language panic");
+    fn register_language_service(&self, service: *const ManjaLanguageServiceV1) -> i32 {
+        if self.panic_register_language_service {
+            panic!("test register_language_service panic");
         }
-        if language_id.as_bytes() != b"test".as_slice() {
-            return ManjaStatus::NOT_FOUND;
-        }
-        if out_language.is_null() {
+        if service.is_null() {
             return ManjaStatus::INVALID_ARGUMENT;
         }
-        unsafe { out_language.write(&self.language) };
+        self.registered_language_services
+            .fetch_add(1, Ordering::SeqCst);
         ManjaStatus::OK
     }
     fn document_length(&self, _document: u64, _version: u64, out_length: *mut u64) -> i32 {

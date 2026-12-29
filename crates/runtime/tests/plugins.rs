@@ -1,10 +1,14 @@
 use std::fs;
 use std::sync::Arc;
 
-use abi::ManjaStatus;
-use runtime::{PluginKind, PluginRuntime, RuntimeError, SyntaxEdit};
+use abi::{LanguageService, ManjaLanguageDescriptorV1, ManjaStatus, SyntaxService};
+use runtime::{PluginKind, PluginRuntime, RuntimeError};
 
-use support::{TestDocumentService, TestWorkspace, event_messages, register_document_plugin};
+use support::{
+    TestDocumentService, TestWorkspace, event_messages, language_descriptor, language_info,
+    register_document_plugin, syntax_apply_edit, syntax_create_session, syntax_destroy_session,
+    syntax_highlight, synthetic_language_descriptor,
+};
 
 mod support;
 
@@ -90,7 +94,7 @@ fn descriptor_rejections_are_structured() {
 }
 
 #[test]
-fn duplicate_language_service_and_language_descriptor_validation() {
+fn probe_language_service_validation_and_duplicate_syntax_service() {
     let workspace = TestWorkspace::new("probe_plugin");
     workspace.compile_c("probe.c", "libprobe.so", &[]);
     let probe_manifest = workspace.write_manifest(
@@ -120,19 +124,36 @@ fn duplicate_language_service_and_language_descriptor_validation() {
         statuses,
         vec![
             ManjaStatus::OK,
-            ManjaStatus::ALREADY_EXISTS,
-            ManjaStatus::ABI_MISMATCH,
-            ManjaStatus::INVALID_ARGUMENT,
-            ManjaStatus::ABI_MISMATCH,
-            ManjaStatus::ABI_MISMATCH,
+            ManjaStatus::OK,
             ManjaStatus::INVALID_ARGUMENT,
             ManjaStatus::INVALID_ARGUMENT,
+            ManjaStatus::ABI_MISMATCH,
+            ManjaStatus::ABI_MISMATCH,
+            ManjaStatus::ABI_MISMATCH,
         ]
     );
-    assert_eq!(
-        runtime.find_language("probe").expect("probe language").id,
-        "probe"
+    let probe_services = runtime.services::<LanguageService>();
+    assert_eq!(probe_services.len(), 2);
+    assert!(
+        probe_services
+            .iter()
+            .all(|service| service.plugin_id() == "probe_plugin")
     );
+    let probe_language = language_info(&probe_services[0]);
+    assert_eq!(probe_language.id, "probe");
+    assert_eq!(probe_language.display_name, "Probe");
+    assert_eq!(probe_language.extensions, vec!["probe"]);
+    // SAFETY: active language services return stable static descriptors.
+    unsafe {
+        let pointer = language_descriptor(&probe_services[0]);
+        assert!(!pointer.is_null());
+        assert_eq!(
+            ManjaLanguageDescriptorV1::to_rust(pointer)
+                .expect("validated descriptor")
+                .id,
+            "probe"
+        );
+    }
 
     workspace.compile_c("syntax.c", "libdup_service.so", &["-DDUPLICATE_SERVICE"]);
     let duplicate_manifest = workspace.write_manifest(
@@ -154,14 +175,15 @@ fn duplicate_language_service_and_language_descriptor_validation() {
         entry.plugin_id.as_deref() == Some("dup_service")
             && entry.message == format!("duplicate service status {}", ManjaStatus::ALREADY_EXISTS)
     }));
-    let service = runtime.syntax_service().expect("syntax service");
+    let service = runtime.service::<SyntaxService>().expect("syntax service");
     assert_eq!(service.plugin_id(), "dup_service");
     assert!(service.is_available());
     runtime.shutdown().expect("shutdown");
     assert!(!service.is_available());
-    assert!(runtime.syntax_service().is_none());
+    assert!(runtime.service::<SyntaxService>().is_none());
+    let unknown = synthetic_language_descriptor("fake");
     assert!(matches!(
-        service.create_session("fake", 1, 1),
+        syntax_create_session(&service, &unknown, 1, 1),
         Err(RuntimeError::InvalidState { .. })
     ));
 }
@@ -201,34 +223,38 @@ fn dynamic_c_plugin_registers_services_and_runs_from_workers() {
     runtime.activate_eager().expect("activate eager C plugin");
     assert!(runtime.plugin("c_fixture").expect("plugin").active);
 
-    let language = runtime.find_language("c_fixture").expect("C language");
+    let language_service = runtime
+        .service::<LanguageService>()
+        .expect("C language service");
+    assert_eq!(language_service.plugin_id(), "c_fixture");
+    let descriptor = language_descriptor(&language_service);
+    let language = language_info(&language_service);
+    assert_eq!(language.id, "c_fixture");
     assert_eq!(language.display_name, "C Fixture");
     assert_eq!(language.extensions, vec!["cfix"]);
     assert_eq!(language.filenames, vec!["CPluginFixture"]);
     assert_eq!(language.brackets[0].open, "(");
     assert_eq!(language.brackets[0].close, ")");
     assert_eq!(language.grammar_abi_version, 15);
-    let service = runtime.syntax_service().expect("C syntax service");
+    let service = runtime
+        .service::<SyntaxService>()
+        .expect("C syntax service");
     assert_eq!(service.plugin_id(), "c_fixture");
     assert!(service.is_available());
 
-    let mut session = service
-        .create_session("c_fixture", 42, 1)
-        .expect("C create session");
-    assert_eq!(session.document(), 42);
-    let batch = session.highlight(1, 0..5).expect("C highlight");
-    assert_eq!(batch.spans.len(), 1);
-    assert_eq!(batch.names, vec!["keyword.c"]);
-    assert_eq!(batch.name_for(&batch.spans[0]), Some("keyword.c"));
-    session
-        .apply_edit(SyntaxEdit::new(2, 5, 5, 11))
-        .expect("C apply edit");
-    let edited = session.highlight(2, 0..11).expect("C edited highlight");
-    assert_eq!(edited.name_for(&edited.spans[0]), Some("keyword.c"));
-    drop(session);
+    let session = syntax_create_session(&service, descriptor, 42, 1).expect("C create session");
+    assert_ne!(session, 0);
+    let highlight = syntax_highlight(&service, session, 42, 1, 0, 5).expect("C highlight");
+    assert_eq!(highlight.spans.len(), 1);
+    assert_eq!(highlight.names, vec!["keyword.c"]);
+    syntax_apply_edit(&service, session, 42, 2, 5, 5, 11).expect("C apply edit");
+    let edited = syntax_highlight(&service, session, 42, 2, 0, 11).expect("C edited highlight");
+    assert_eq!(edited.spans.len(), 1);
+    assert_eq!(edited.names, vec!["keyword.c"]);
+    syntax_destroy_session(&service, session).expect("C destroy session");
 
-    let bad_language = service
-        .create_session("unknown", 42, 1)
+    let unknown = synthetic_language_descriptor("unknown");
+    let bad_language = syntax_create_session(&service, &unknown, 42, 1)
         .expect_err("C plugin rejects unknown language");
     assert!(matches!(
         bad_language,
@@ -236,23 +262,26 @@ fn dynamic_c_plugin_registers_services_and_runs_from_workers() {
     ));
 
     let worker_service = service.clone();
+    let descriptor_address = descriptor as usize;
     std::thread::scope(|scope| {
         for _ in 0..4 {
             let worker_service = worker_service.clone();
             scope.spawn(move || {
                 for _ in 0..8 {
-                    let mut session = worker_service
-                        .create_session("c_fixture", 42, 1)
+                    let primary = descriptor_address as *const ManjaLanguageDescriptorV1;
+                    let session = syntax_create_session(&worker_service, primary, 42, 1)
                         .expect("worker create session");
-                    let batch = session.highlight(1, 0..5).expect("worker highlight");
-                    assert_eq!(batch.spans.len(), 1);
-                    session
-                        .apply_edit(SyntaxEdit::new(2, 5, 5, 11))
+                    let highlight = syntax_highlight(&worker_service, session, 42, 1, 0, 5)
+                        .expect("worker highlight");
+                    assert_eq!(highlight.spans.len(), 1);
+                    assert_eq!(highlight.names, vec!["keyword.c"]);
+                    syntax_apply_edit(&worker_service, session, 42, 2, 5, 5, 11)
                         .expect("worker apply edit");
-                    let edited = session
-                        .highlight(2, 0..11)
+                    let edited = syntax_highlight(&worker_service, session, 42, 2, 0, 11)
                         .expect("worker edited highlight");
                     assert_eq!(edited.spans.len(), 1);
+                    syntax_destroy_session(&worker_service, session)
+                        .expect("worker destroy session");
                 }
             });
         }
@@ -265,8 +294,10 @@ fn dynamic_c_plugin_registers_services_and_runs_from_workers() {
     runtime
         .deactivate("c_fixture")
         .expect("deactivate C plugin");
-    assert!(runtime.find_language("c_fixture").is_none());
-    assert!(runtime.syntax_service().is_none());
+    assert!(runtime.services::<LanguageService>().is_empty());
+    assert!(runtime.service::<LanguageService>().is_none());
+    assert!(!language_service.is_available());
+    assert!(runtime.service::<SyntaxService>().is_none());
     assert!(!service.is_available());
     assert!(runtime.logs().iter().any(|entry| {
         entry.plugin_id.as_deref() == Some("c_fixture") && entry.message == "c fixture deactivate"
@@ -302,20 +333,16 @@ fn dynamic_rust_cdylib_plugin_registers_language_and_reads_documents() {
         .activate("rust_fixture")
         .expect("activate Rust plugin");
 
-    let language = runtime
-        .find_language_by_id("rust_fixture")
-        .expect("Rust plugin language");
+    let language_service = runtime
+        .service::<LanguageService>()
+        .expect("Rust language service");
+    assert_eq!(language_service.plugin_id(), "rust_fixture");
+    let language = language_info(&language_service);
+    assert_eq!(language.id, "rust_fixture");
     assert_eq!(language.display_name, "Rust Fixture");
     assert_eq!(language.extensions, vec!["rfix"]);
     assert_eq!(language.filenames, vec!["RustFixtureFile"]);
     assert_eq!(language.highlights_query, "(identifier) @variable.rust");
-    assert_eq!(
-        runtime
-            .find_language_by_path("notes.rfix")
-            .expect("path lookup")
-            .id,
-        "rust_fixture"
-    );
     let logs = runtime.logs();
     assert!(logs.iter().any(|entry| {
         entry.plugin_id.as_deref() == Some("rust_fixture")

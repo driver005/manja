@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use abi::ManjaStatus;
+use abi::{ManjaStatus, ServiceErrorFactory};
 use runtime::RuntimeError;
 
 #[test]
@@ -84,18 +84,6 @@ fn runtime_error_constructors_and_statuses_cover_all_variants() {
             "duplicate plugin ID demo".to_owned(),
         ),
         (
-            RuntimeError::DuplicateLanguage {
-                id: "lang".to_owned(),
-            },
-            ManjaStatus::ALREADY_EXISTS,
-            "duplicate language ID lang".to_owned(),
-        ),
-        (
-            RuntimeError::DuplicateSyntaxService,
-            ManjaStatus::ALREADY_EXISTS,
-            "syntax service already registered".to_owned(),
-        ),
-        (
             RuntimeError::UnknownPlugin {
                 id: "missing".to_owned(),
             },
@@ -170,4 +158,28 @@ fn runtime_error_constructors_and_statuses_cover_all_variants() {
         assert_eq!(error.to_string(), display);
         let _: &dyn std::error::Error = &error;
     }
+}
+
+#[test]
+fn runtime_error_implements_service_error_factory() {
+    assert_eq!(
+        RuntimeError::service_inactive(),
+        RuntimeError::InvalidState {
+            message: "service is no longer active".to_owned(),
+        }
+    );
+    assert_eq!(
+        RuntimeError::service_type_mismatch(),
+        RuntimeError::Internal {
+            message: "service vtable type mismatch".to_owned(),
+        }
+    );
+    assert_eq!(
+        RuntimeError::service_status("demo", ManjaStatus::LIMIT),
+        RuntimeError::PluginStatus {
+            plugin: "demo".to_owned(),
+            operation: "compute".to_owned(),
+            status: ManjaStatus::LIMIT,
+        }
+    );
 }

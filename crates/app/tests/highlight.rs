@@ -8,11 +8,8 @@ use crate::document::AppDocumentProvider;
 use crate::documentplugin::DocumentPlugin;
 use crate::error::DocumentSnapshotError;
 
-#[path = "fixture.rs"]
-mod fixture;
-
 use super::*;
-use fixture::PluginFixture;
+use crate::fixture::PluginFixture;
 
 static RUNTIME_LOCK: Mutex<()> = Mutex::new(());
 
@@ -436,7 +433,7 @@ fn default_highlight_provider_methods_are_noops() {
 
 #[test]
 fn class_map_indexes_names_in_order() {
-    let batch = runtime::HighlightBatch {
+    let batch = crate::syntax::HighlightBatch {
         spans: Vec::new(),
         names: vec![
             String::from("keyword"),
@@ -523,7 +520,13 @@ fn highlighter_reopens_on_multi_delta_missing_snapshot_and_history_loss() {
     );
 
     let service = highlighter.service.clone().expect("syntax service");
-    assert!(!highlighter.open_session(&service, "python", document, editor.version()));
+    let mut descriptor = abi::ManjaLanguageDescriptorV1::empty();
+    descriptor.id = abi::ManjaString::from_text("python");
+    descriptor.display_name = abi::ManjaString::from_text("Python");
+    let pointer = std::ptr::from_ref(&descriptor);
+    let resolution =
+        crate::types::LanguageResolution::new("python".to_owned(), pointer, vec![pointer]);
+    assert!(!highlighter.open_session(&service, &resolution, document, editor.version()));
     assert!(highlighter.session.is_none());
     assert!(highlighter.error().is_some());
 }

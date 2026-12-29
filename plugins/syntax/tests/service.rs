@@ -3,8 +3,8 @@ use std::ptr;
 use std::sync::atomic::Ordering;
 
 use abi::{
-    ManjaByteRange, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHostApiV1, ManjaStatus,
-    ManjaString, ManjaSyntaxServiceV1, PluginAbi, SyntaxServiceGlue,
+    ManjaByteRange, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHostApiV1, ManjaLanguageCatalogV1,
+    ManjaStatus, ManjaSyntaxServiceV1, PluginAbi, SyntaxServiceGlue,
 };
 use syntax::SyntaxPlugin;
 
@@ -30,12 +30,16 @@ fn generated_service_glue_dispatches_and_contains_test_handler_panics() {
         abi_minor: PluginAbi::MINOR,
         host: ptr::null_mut(),
         log: None,
-        register_language: None,
         register_syntax_service: None,
-        find_language: None,
         document_length: None,
         document_read: None,
         register_document_service: None,
+        register_language_service: None,
+    };
+    let catalog = ManjaLanguageCatalogV1 {
+        primary: ptr::null(),
+        languages: ptr::null(),
+        language_count: 0,
     };
     let mut handler = GlueTestHandler::new();
     // SAFETY: handler lives for the duration of the test and is not moved.
@@ -51,16 +55,7 @@ fn generated_service_glue_dispatches_and_contains_test_handler_panics() {
     let create = service.create_session.expect("create_session callback");
     let mut session = 0;
     // SAFETY: all pointers reference live test values for this call.
-    let status = unsafe {
-        create(
-            service.instance,
-            &host,
-            ManjaString::from_text("test"),
-            1,
-            1,
-            &mut session,
-        )
-    };
+    let status = unsafe { create(service.instance, &host, &catalog, 1, 1, &mut session) };
     assert_eq!(status, ManjaStatus::OK);
     assert_eq!(session, 7);
 
@@ -110,16 +105,7 @@ fn generated_service_glue_dispatches_and_contains_test_handler_panics() {
     handler.panic_destroy.store(true, Ordering::SeqCst);
     // SAFETY: all pointers reference live test values for this call.
     assert_eq!(
-        unsafe {
-            create(
-                service.instance,
-                &host,
-                ManjaString::from_text("test"),
-                1,
-                1,
-                &mut session,
-            )
-        },
+        unsafe { create(service.instance, &host, &catalog, 1, 1, &mut session,) },
         ManjaStatus::INTERNAL
     );
     // SAFETY: service instance is live and delta is borrowed for this call.
@@ -154,16 +140,7 @@ fn generated_service_glue_dispatches_and_contains_test_handler_panics() {
     // Null context is rejected by the generated trampolines before dispatch.
     // SAFETY: null context pointers are invalid arguments.
     assert_eq!(
-        unsafe {
-            create(
-                ptr::null_mut(),
-                &host,
-                ManjaString::from_text("test"),
-                1,
-                1,
-                &mut session,
-            )
-        },
+        unsafe { create(ptr::null_mut(), &host, &catalog, 1, 1, &mut session,) },
         ManjaStatus::INVALID_ARGUMENT
     );
     // SAFETY: null context pointer is an invalid argument.
@@ -249,12 +226,13 @@ fn activation_registers_service_and_deactivate_clears_sessions() {
         ManjaStatus::INVALID_STATE
     );
     let mut fresh = 77u64;
+    let catalog = host.catalog("rust");
     // SAFETY: pointers are valid for this call.
     let status = unsafe {
         (service.create_session.expect("create_session callback"))(
             service.instance,
             &api,
-            ManjaString::from_text("rust"),
+            &catalog.catalog,
             1,
             1,
             &mut fresh,
@@ -639,10 +617,6 @@ fn injection_resolves_and_caches_language() {
             && span.start_byte >= content_start as u64
             && span.end_byte <= content_end as u64
     }));
-    assert_eq!(
-        host.shared.lock_state().find_calls.get("rust").copied(),
-        Some(1)
-    );
     host.destroy_session(&service, session);
 }
 
@@ -833,6 +807,7 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
     let service = host.service();
     let create = service.create_session.expect("create_session callback");
     let mut out_session = 123u64;
+    let catalog = host.catalog("rust");
 
     // Null out session.
     // SAFETY: null output pointer is an invalid argument.
@@ -841,7 +816,7 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
             create(
                 service.instance,
                 &host.api_full(),
-                ManjaString::from_text("rust"),
+                &catalog.catalog,
                 1,
                 1,
                 ptr::null_mut(),
@@ -856,7 +831,7 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
             create(
                 service.instance,
                 ptr::null(),
-                ManjaString::from_text("rust"),
+                &catalog.catalog,
                 1,
                 1,
                 &mut out_session,
@@ -874,7 +849,7 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
             create(
                 service.instance,
                 &tiny_api,
-                ManjaString::from_text("rust"),
+                &catalog.catalog,
                 1,
                 1,
                 &mut out_session,
@@ -892,7 +867,7 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
             create(
                 service.instance,
                 &wrong_abi,
-                ManjaString::from_text("rust"),
+                &catalog.catalog,
                 1,
                 1,
                 &mut out_session,
@@ -908,7 +883,7 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
             create(
                 service.instance,
                 &missing_callback,
-                ManjaString::from_text("rust"),
+                &catalog.catalog,
                 1,
                 1,
                 &mut out_session,
@@ -916,14 +891,14 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
         },
         ManjaStatus::INVALID_ARGUMENT
     );
-    // Invalid language id UTF-8 and empty id.
-    // SAFETY: pointer is valid; string bytes are intentionally invalid.
+    // Null catalog.
+    // SAFETY: null catalog pointer is an invalid argument.
     assert_eq!(
         unsafe {
             create(
                 service.instance,
                 &host.api_full(),
-                ManjaString::from_bytes(&[0xff]),
+                ptr::null(),
                 1,
                 1,
                 &mut out_session,
@@ -931,13 +906,36 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
         },
         ManjaStatus::INVALID_ARGUMENT
     );
-    // SAFETY: pointer is valid; empty string is an invalid language id.
+    assert_eq!(out_session, 0);
+    // Null primary descriptor is treated as an unknown language.
+    let mut null_primary = host.catalog("rust");
+    null_primary.catalog.primary = ptr::null();
+    // SAFETY: pointer is valid; primary is intentionally null.
     assert_eq!(
         unsafe {
             create(
                 service.instance,
                 &host.api_full(),
-                ManjaString::empty(),
+                &null_primary.catalog,
+                1,
+                1,
+                &mut out_session,
+            )
+        },
+        ManjaStatus::NOT_FOUND
+    );
+    assert_eq!(out_session, 0);
+    // A null languages list with a nonzero count is invalid.
+    let mut null_languages = host.catalog("rust");
+    null_languages.catalog.languages = ptr::null();
+    null_languages.catalog.language_count = 1;
+    // SAFETY: pointer is valid; list is intentionally null.
+    assert_eq!(
+        unsafe {
+            create(
+                service.instance,
+                &host.api_full(),
+                &null_languages.catalog,
                 1,
                 1,
                 &mut out_session,
@@ -945,6 +943,7 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
         },
         ManjaStatus::INVALID_ARGUMENT
     );
+    assert_eq!(out_session, 0);
     // Null instance pointer is rejected by the generated trampoline.
     // SAFETY: null instance pointer is an invalid argument.
     assert_eq!(
@@ -952,7 +951,7 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
             create(
                 ptr::null_mut(),
                 &host.api_full(),
-                ManjaString::from_text("rust"),
+                &catalog.catalog,
                 1,
                 1,
                 &mut out_session,
@@ -1330,33 +1329,45 @@ fn highlight_emit_statuses_and_version_rules() {
 }
 
 #[test]
-fn service_vtable_missing_language_descriptor_pointer_is_not_found() {
-    let host = MockHost::new(vec![LanguageFixture::rust()]);
-    host.shared.lock_state().find_language_null = true;
+fn service_vtable_primary_descriptor_outside_catalog_list_still_works() {
+    let source = "```rust\nfn injected() {}\n```\n";
+    let host = MockHost::new(vec![LanguageFixture::markdown(), LanguageFixture::rust()]);
+    host.set_document(1, 1, source);
     let _guard = ActiveGuard::acquire(&host);
     let service = host.service();
-    let (status, session) = host.create_session(&service, "rust", 1, 1);
-    assert_eq!(status, ManjaStatus::NOT_FOUND);
-    assert_eq!(session, 0);
-}
-
-#[test]
-fn service_vtable_find_language_error_statuses_are_normalized() {
-    let host = MockHost::new(vec![LanguageFixture::rust()]);
-    host.set_document(1, 1, "fn main() {}\n");
-    let _guard = ActiveGuard::acquire(&host);
-    let service = host.service();
-    host.shared.lock_state().find_language_status = Some(55);
-    let (status, session) = host.create_session(&service, "rust", 1, 1);
-    assert_eq!(status, ManjaStatus::INTERNAL);
-    assert_eq!(session, 0);
-    host.shared.lock_state().find_language_status = Some(ManjaStatus::UNSUPPORTED);
-    let (status, session) = host.create_session(&service, "rust", 1, 1);
-    assert_eq!(status, ManjaStatus::UNSUPPORTED);
-    assert_eq!(session, 0);
-    host.shared.lock_state().find_language_status = None;
-    let (status, session) = host.create_session(&service, "rust", 1, 1);
+    let catalog = host.catalog("markdown");
+    let primary = catalog.catalog.primary;
+    let rust_pointer = {
+        let state = host.shared.lock_state();
+        state
+            .languages
+            .values()
+            .find(|fixture| fixture.id == "rust")
+            .map(|fixture| &fixture.descriptor as *const abi::ManjaLanguageDescriptorV1)
+            .expect("rust fixture")
+    };
+    let entries = [ptr::null(), rust_pointer];
+    let custom = ManjaLanguageCatalogV1 {
+        primary,
+        languages: entries.as_ptr(),
+        language_count: entries.len(),
+    };
+    let (status, session) = host.create_session_with_catalog(&service, &custom, 1, 1);
     assert_eq!(status, ManjaStatus::OK);
     assert_ne!(session, 0);
+    let mut captured = SinkState::default();
+    let sink = captured.vtable();
+    assert_eq!(
+        host.highlight(
+            &service,
+            session,
+            1,
+            1,
+            ManjaByteRange::new(0, source.len() as u64),
+            &sink,
+        ),
+        ManjaStatus::OK
+    );
+    assert!(captured.has_span_named("keyword"));
     host.destroy_session(&service, session);
 }

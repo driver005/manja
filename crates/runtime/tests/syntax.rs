@@ -1,12 +1,14 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-use abi::ManjaStatus;
-use runtime::{HighlightBatch, HighlightSpan, PluginRuntime, RuntimeError, SyntaxEdit};
+use abi::{LanguageService, ManjaStatus, SyntaxService};
+use runtime::{PluginRuntime, RuntimeError};
 
-use support::{TestDocumentService, register_document_plugin};
-
-use support::TestWorkspace;
+use support::{
+    TestDocumentService, TestWorkspace, language_descriptor, language_info,
+    register_document_plugin, syntax_apply_edit, syntax_create_session, syntax_destroy_session,
+    syntax_highlight, synthetic_language_descriptor,
+};
 
 mod support;
 
@@ -33,38 +35,7 @@ fn activate_document_service(runtime: &mut PluginRuntime, service: &Arc<TestDocu
 }
 
 #[test]
-fn syntax_edit_new_and_highlight_batch_helpers() {
-    let edit = SyntaxEdit::new(3, 1, 4, 7);
-    assert_eq!(edit.version, 3);
-    assert_eq!(edit.start_byte, 1);
-    assert_eq!(edit.old_end_byte, 4);
-    assert_eq!(edit.new_end_byte, 7);
-    assert_eq!(edit, edit);
-
-    let batch = HighlightBatch {
-        spans: vec![HighlightSpan {
-            start_byte: 1,
-            end_byte: 4,
-            highlight_id: 0,
-            flags: 0,
-        }],
-        names: vec!["function".to_owned()],
-    };
-    assert_eq!(batch.name_for(&batch.spans[0]), Some("function"));
-    let missing = HighlightSpan {
-        start_byte: 0,
-        end_byte: 1,
-        highlight_id: 4,
-        flags: 0,
-    };
-    assert_eq!(batch.name_for(&missing), None);
-    let empty = HighlightBatch::default();
-    assert!(empty.spans.is_empty());
-    assert!(empty.names.is_empty());
-}
-
-#[test]
-fn fake_syntax_plugin_safe_wrapper_and_document_errors() {
+fn fake_syntax_plugin_compute_flow_and_document_errors() {
     let (_workspace, manifest) = syntax_workspace("fake_syntax");
     let mut runtime = PluginRuntime::new();
     let documents = Arc::new(TestDocumentService::new());
@@ -75,45 +46,43 @@ fn fake_syntax_plugin_safe_wrapper_and_document_errors() {
     runtime
         .activate("fake_syntax")
         .expect("activate fake syntax");
-    assert_eq!(
-        runtime.find_language("fake").expect("fake language").id,
-        "fake"
-    );
+    let language_service = runtime
+        .service::<LanguageService>()
+        .expect("fake language service");
+    assert_eq!(language_service.plugin_id(), "fake_syntax");
+    let language = language_info(&language_service);
+    assert_eq!(language.id, "fake");
+    assert_eq!(language.display_name, "Fake Syntax");
+    let descriptor = language_descriptor(&language_service);
 
-    let service = runtime.syntax_service().expect("syntax service");
+    let service = runtime.service::<SyntaxService>().expect("syntax service");
     assert_eq!(service.plugin_id(), "fake_syntax");
     assert!(service.is_available());
     let cloned = service.clone();
     assert_eq!(cloned.plugin_id(), service.plugin_id());
 
-    let mut session = service
-        .create_session("fake", 7, 1)
-        .expect("create session");
-    assert_eq!(session.document(), 7);
-    let debug = format!("{session:?}");
-    assert!(debug.contains("fake_syntax"));
-    assert!(debug.contains("document: 7"));
-    let batch = session.highlight(1, 0..5).expect("initial highlight");
-    assert_eq!(batch.spans.len(), 1);
-    assert_eq!(batch.spans[0].start_byte, 0);
-    assert_eq!(batch.spans[0].end_byte, 1);
-    assert_eq!(batch.name_for(&batch.spans[0]), Some("keyword"));
-    let empty = session.highlight(1, 0..0).expect("empty highlight");
+    let session = syntax_create_session(&service, descriptor, 7, 1).expect("create session");
+    let highlight = syntax_highlight(&service, session, 7, 1, 0, 5).expect("highlight");
+    assert_eq!(highlight.spans.len(), 1);
+    assert_eq!(highlight.spans[0].0, 0);
+    assert_eq!(highlight.spans[0].1, 1);
+    assert_eq!(highlight.names, vec!["keyword"]);
+    let empty = syntax_highlight(&service, session, 7, 1, 0, 0).expect("empty highlight");
     assert!(empty.spans.is_empty());
     assert!(empty.names.is_empty());
 
-    session
-        .apply_edit(SyntaxEdit::new(2, 5, 5, 11))
-        .expect("apply edit");
-    let batch = session.highlight(2, 0..17).expect("post-edit highlight");
-    assert_eq!(batch.spans.len(), 1);
-    assert_eq!(batch.name_for(&batch.spans[0]), Some("keyword"));
+    syntax_apply_edit(&service, session, 7, 2, 5, 5, 11).expect("apply edit");
+    let highlight = syntax_highlight(&service, session, 7, 2, 0, 17).expect("post-edit highlight");
+    assert_eq!(highlight.spans.len(), 1);
+    assert_eq!(highlight.names, vec!["keyword"]);
+    let stale = syntax_highlight(&service, session, 7, 1, 0, 5)
+        .expect_err("stale document version must fail");
     assert!(matches!(
-        session.highlight(1, 0..5),
-        Err(RuntimeError::PluginStatus { status, .. }) if status == ManjaStatus::INVALID_ARGUMENT
+        stale,
+        RuntimeError::PluginStatus { ref operation, status, .. }
+            if operation == "compute" && status == ManjaStatus::INVALID_ARGUMENT
     ));
-    let error = session
-        .apply_edit(SyntaxEdit::new(2, 0, 100, 100))
+    let error = syntax_apply_edit(&service, session, 7, 2, 0, 100, 100)
         .expect_err("edit range beyond document");
     assert!(matches!(
         error,
@@ -121,94 +90,97 @@ fn fake_syntax_plugin_safe_wrapper_and_document_errors() {
             ref operation,
             status,
             ..
-        } if operation == "apply_edit" && status == ManjaStatus::INVALID_ARGUMENT
+        } if operation == "compute" && status == ManjaStatus::INVALID_ARGUMENT
     ));
-    drop(session);
+    syntax_destroy_session(&service, session).expect("destroy session");
 
-    let error = service
-        .create_session("fake", 7, 99)
-        .expect_err("unknown version must fail");
+    let error =
+        syntax_create_session(&service, descriptor, 7, 99).expect_err("unknown version must fail");
     assert!(matches!(
         error,
         RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::NOT_FOUND
     ));
-    let error = service
-        .create_session("unknown", 7, 1)
-        .expect_err("unknown language must fail");
+    let unknown = synthetic_language_descriptor("unknown");
+    let error =
+        syntax_create_session(&service, &unknown, 7, 1).expect_err("unknown language must fail");
     assert!(matches!(
         error,
         RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::NOT_FOUND
     ));
-    let error = service
-        .create_session("", 7, 1)
-        .expect_err("empty language must fail");
-    assert!(matches!(error, RuntimeError::InvalidArgument { .. }));
-
-    let mut session = service
-        .create_session("fake", 7, 1)
-        .expect("create session again");
-    let reversed_start = 5_u64;
-    let reversed_end = 2_u64;
+    let empty = synthetic_language_descriptor("");
+    let error = syntax_create_session(&service, &empty, 7, 1)
+        .expect_err("empty language must fail in plugin");
     assert!(matches!(
-        session.highlight(1, reversed_start..reversed_end),
-        Err(RuntimeError::InvalidArgument { .. })
+        error,
+        RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::NOT_FOUND
     ));
-    let error = session
-        .highlight(1, 0..99)
-        .expect_err("range beyond document");
+
+    let session = syntax_create_session(&service, descriptor, 7, 1).expect("create session again");
+    let reversed = syntax_highlight(&service, session, 7, 1, 5, 2)
+        .expect_err("reversed range must fail in plugin");
+    assert!(matches!(
+        reversed,
+        RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::INVALID_ARGUMENT
+    ));
+    let error =
+        syntax_highlight(&service, session, 7, 1, 0, 99).expect_err("range beyond document");
     assert!(matches!(
         error,
         RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::INVALID_ARGUMENT
     ));
+    let error =
+        syntax_apply_edit(&service, session, 7, 2, 5, 2, 9).expect_err("old end before start");
     assert!(matches!(
-        session.apply_edit(SyntaxEdit::new(2, 5, 2, 9)),
-        Err(RuntimeError::InvalidArgument { .. })
+        error,
+        RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::INVALID_ARGUMENT
     ));
+    let error =
+        syntax_apply_edit(&service, session, 7, 2, 5, 5, 4).expect_err("new end before start");
     assert!(matches!(
-        session.apply_edit(SyntaxEdit::new(2, 5, 5, 4)),
-        Err(RuntimeError::InvalidArgument { .. })
+        error,
+        RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::INVALID_ARGUMENT
     ));
-    assert!(matches!(
-        session.apply_edit(SyntaxEdit::new(2, 5, 5, 5)),
-        Ok(())
-    ));
+    syntax_apply_edit(&service, session, 7, 2, 5, 5, 5).expect("no-op edit");
 
     runtime.shutdown().expect("shutdown");
     assert!(!service.is_available());
     assert!(!cloned.is_available());
     assert!(matches!(
-        service.create_session("fake", 7, 1),
+        syntax_create_session(&service, descriptor, 7, 1),
         Err(RuntimeError::InvalidState { .. })
     ));
     assert!(matches!(
-        session.apply_edit(SyntaxEdit::new(2, 0, 0, 0)),
+        syntax_apply_edit(&service, session, 7, 2, 0, 0, 0),
         Err(RuntimeError::InvalidState { .. })
     ));
     assert!(matches!(
-        session.highlight(1, 0..1),
+        syntax_highlight(&service, session, 7, 1, 0, 1),
         Err(RuntimeError::InvalidState { .. })
     ));
-    drop(session);
+    assert!(matches!(
+        syntax_destroy_session(&service, session),
+        Err(RuntimeError::InvalidState { .. })
+    ));
 }
 
 #[test]
-fn require_syntax_service_returns_error_until_registered() {
+fn require_service_returns_error_until_registered() {
     let mut runtime = PluginRuntime::new();
-    assert!(runtime.syntax_service().is_none());
+    assert!(runtime.service::<SyntaxService>().is_none());
     let error = runtime
-        .require_syntax_service()
+        .require_service::<SyntaxService>()
         .err()
         .expect("missing syntax service must fail");
     match error {
         RuntimeError::InvalidState { message } => {
-            assert!(message.contains("syntax service"));
+            assert!(message.contains("service"));
         }
         other => panic!("unexpected error: {other:?}"),
     }
     let (_workspace, manifest) = syntax_workspace("require_syntax");
     runtime.load_manifest(&manifest).expect("load");
     runtime.activate("fake_syntax").expect("activate");
-    let service = runtime.require_syntax_service().expect("service");
+    let service = runtime.require_service::<SyntaxService>().expect("service");
     assert_eq!(service.plugin_id(), "fake_syntax");
     assert!(service.is_available());
 }
@@ -224,13 +196,16 @@ fn syntax_plugin_reads_documents_through_document_service_plugin() {
     runtime
         .activate("fake_syntax")
         .expect("activate fake syntax");
-    let service = runtime.syntax_service().expect("service");
-    let mut session = service
-        .create_session("fake", 11, 3)
+    let language_service = runtime
+        .service::<LanguageService>()
+        .expect("language service");
+    let descriptor = language_descriptor(&language_service);
+    let service = runtime.service::<SyntaxService>().expect("service");
+    let session = syntax_create_session(&service, descriptor, 11, 3)
         .expect("create session through document service");
-    let batch = session.highlight(3, 0..6).expect("highlight custom");
-    assert_eq!(batch.spans.len(), 1);
-    drop(session);
+    let highlight = syntax_highlight(&service, session, 11, 3, 0, 6).expect("highlight custom");
+    assert_eq!(highlight.spans.len(), 1);
+    syntax_destroy_session(&service, session).expect("destroy session");
     assert!(documents.length_calls.load(Ordering::SeqCst) >= 1);
     assert!(documents.read_calls.load(Ordering::SeqCst) >= 1);
     runtime.shutdown().expect("shutdown");
@@ -245,15 +220,17 @@ fn document_service_errors_and_cleanup_flow_through_syntax_callbacks() {
     activate_document_service(&mut runtime, &documents);
     runtime.load_manifest(&manifest).expect("load");
     runtime.activate("fake_syntax").expect("activate");
-    let service = runtime.syntax_service().expect("service");
+    let language_service = runtime
+        .service::<LanguageService>()
+        .expect("language service");
+    let descriptor = language_descriptor(&language_service);
+    let service = runtime.service::<SyntaxService>().expect("service");
 
-    let mut session = service
-        .create_session("fake", 5, 1)
-        .expect("session for read error tests");
+    let session =
+        syntax_create_session(&service, descriptor, 5, 1).expect("session for read error tests");
     documents.remove_document(5);
-    let error = session
-        .highlight(1, 0..2)
-        .expect_err("missing document on read");
+    let error =
+        syntax_highlight(&service, session, 5, 1, 0, 2).expect_err("missing document on read");
     assert!(matches!(
         error,
         RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::NOT_FOUND
@@ -261,17 +238,15 @@ fn document_service_errors_and_cleanup_flow_through_syntax_callbacks() {
     documents.insert(5, 1, b"hello".to_vec());
 
     documents.set_length_error(Some(ManjaStatus::UNSUPPORTED));
-    let error = service
-        .create_session("fake", 5, 1)
-        .expect_err("unsupported document length");
+    let error =
+        syntax_create_session(&service, descriptor, 5, 1).expect_err("unsupported document length");
     assert!(matches!(
         error,
         RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::UNSUPPORTED
     ));
 
     documents.set_length_error(Some(ManjaStatus::INVALID_ARGUMENT));
-    let error = service
-        .create_session("fake", 5, 1)
+    let error = syntax_create_session(&service, descriptor, 5, 1)
         .expect_err("invalid document length range");
     assert!(matches!(
         error,
@@ -279,8 +254,7 @@ fn document_service_errors_and_cleanup_flow_through_syntax_callbacks() {
     ));
 
     documents.set_length_error(Some(12345));
-    let error = service
-        .create_session("fake", 5, 1)
+    let error = syntax_create_session(&service, descriptor, 5, 1)
         .expect_err("foreign status maps to internal");
     assert!(matches!(
         error,
@@ -289,10 +263,9 @@ fn document_service_errors_and_cleanup_flow_through_syntax_callbacks() {
 
     documents.set_length_error(None);
     documents.set_read_error(Some(ManjaStatus::INTERNAL));
-    let mut session = service
-        .create_session("fake", 5, 1)
-        .expect("session for read failure");
-    let error = session.highlight(1, 0..2).expect_err("failure on read");
+    let session =
+        syntax_create_session(&service, descriptor, 5, 1).expect("session for read failure");
+    let error = syntax_highlight(&service, session, 5, 1, 0, 2).expect_err("failure on read");
     assert!(matches!(
         error,
         RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::INTERNAL
@@ -302,15 +275,13 @@ fn document_service_errors_and_cleanup_flow_through_syntax_callbacks() {
     runtime
         .deactivate("doc.host")
         .expect("deactivate document service plugin");
-    let error = service
-        .create_session("fake", 5, 1)
+    let error = syntax_create_session(&service, descriptor, 5, 1)
         .expect_err("no document service returns invalid state");
     assert!(matches!(
         error,
         RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::INVALID_STATE
     ));
-    let error = session
-        .highlight(1, 0..2)
+    let error = syntax_highlight(&service, session, 5, 1, 0, 2)
         .expect_err("no document service on read returns invalid state");
     assert!(matches!(
         error,

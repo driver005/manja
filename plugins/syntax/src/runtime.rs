@@ -104,9 +104,9 @@ impl GrammarHandle {
 
 /// Resolves injected language identifiers to compiled runtimes.
 ///
-/// The FFI service resolves through the host's `find_language` callback; the
-/// pure-Rust API uses [`EmptyResolver`] so it never depends on a static
-/// registry.
+/// The FFI service resolves through the language catalog descriptors passed to
+/// session creation; the pure-Rust API uses [`EmptyResolver`] so it never
+/// depends on a static registry.
 pub(crate) trait RuntimeResolver: Send + Sync {
     /// Returns the compiled runtime for `language_id`, when available.
     fn resolve(&self, language_id: &str) -> Option<Arc<LanguageRuntime>>;

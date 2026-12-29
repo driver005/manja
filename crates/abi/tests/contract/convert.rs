@@ -32,16 +32,16 @@ impl ConvertFixtures {
     pub(super) unsafe extern "C" fn create_session(
         _instance: *mut c_void,
         _host: *const ManjaHostApiV1,
-        _language_id: ManjaString,
+        _catalog: *const ManjaLanguageCatalogV1,
         _document: u64,
         _version: u64,
-        _out_session: *mut ManjaSyntaxSession,
+        _out_session: *mut ManjaSession,
     ) -> i32 {
         ManjaStatus::OK
     }
     pub(super) unsafe extern "C" fn apply_edit(
         _instance: *mut c_void,
-        _session: ManjaSyntaxSession,
+        _session: ManjaSession,
         _document: u64,
         _delta: *const ManjaEditDeltaV1,
     ) -> i32 {
@@ -49,7 +49,7 @@ impl ConvertFixtures {
     }
     pub(super) unsafe extern "C" fn highlight(
         _instance: *mut c_void,
-        _session: ManjaSyntaxSession,
+        _session: ManjaSession,
         _document: u64,
         _version: u64,
         _range: ManjaByteRange,
@@ -59,7 +59,7 @@ impl ConvertFixtures {
     }
     pub(super) unsafe extern "C" fn destroy_session(
         _instance: *mut c_void,
-        _session: ManjaSyntaxSession,
+        _session: ManjaSession,
     ) {
     }
     pub(super) unsafe extern "C" fn document_length(
@@ -146,6 +146,25 @@ impl ConvertFixtures {
             instance,
             length: Some(Self::document_length),
             read: Some(Self::document_read),
+        }
+    }
+    pub(super) unsafe extern "C" fn language_service_descriptor(
+        _instance: *mut c_void,
+        out_language: *mut *const ManjaLanguageDescriptorV1,
+    ) -> i32 {
+        if out_language.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        unsafe { out_language.write(std::ptr::null()) };
+        ManjaStatus::OK
+    }
+    pub(super) fn language_service(instance: *mut c_void) -> ManjaLanguageServiceV1 {
+        ManjaLanguageServiceV1 {
+            struct_size: std::mem::size_of::<ManjaLanguageServiceV1>() as u32,
+            abi_major: PluginAbi::MAJOR,
+            abi_minor: PluginAbi::MINOR,
+            instance,
+            descriptor: Some(Self::language_service_descriptor),
         }
     }
     pub(super) fn valid_language() -> LanguageDescriptor {
@@ -1165,6 +1184,90 @@ fn document_service_to_rust_header_and_require_errors() {
             plugin: None,
             field: "read",
             message: "read function pointer must not be null".to_owned(),
+            status: ManjaStatus::INVALID_ARGUMENT,
+        }
+    );
+}
+#[test]
+fn language_service_to_rust_copies_callback_and_validates_requirement() {
+    let marker = 11_u8;
+    let instance = std::ptr::from_ref(&marker).cast_mut().cast::<c_void>();
+    let descriptor = ConvertFixtures::language_service(instance);
+    let owned = unsafe { ManjaLanguageServiceV1::to_rust(std::ptr::from_ref(&descriptor)) }
+        .expect("language service");
+    assert_eq!(owned.instance, instance);
+    assert!(owned.descriptor.is_some());
+    owned.validate().expect("language validate");
+    owned.require().expect("language require");
+    let mut missing = owned;
+    missing.descriptor = None;
+    assert_eq!(
+        missing
+            .require()
+            .expect_abi_error("missing descriptor fails"),
+        AbiError::Invalid {
+            plugin: None,
+            field: "descriptor",
+            message: "descriptor function pointer must not be null".to_owned(),
+            status: ManjaStatus::INVALID_ARGUMENT,
+        }
+    );
+}
+#[test]
+fn language_service_to_rust_header_and_require_errors() {
+    let expected_size = std::mem::size_of::<ManjaLanguageServiceV1>() as u32;
+    assert_eq!(
+        unsafe { ManjaLanguageServiceV1::to_rust(std::ptr::null()) }
+            .expect_abi_error("null language service fails"),
+        AbiError::Invalid {
+            plugin: None,
+            field: "descriptor",
+            message: "language service pointer must not be null".to_owned(),
+            status: ManjaStatus::INVALID_ARGUMENT,
+        }
+    );
+    let mut descriptor = ConvertFixtures::language_service(std::ptr::null_mut());
+    descriptor.struct_size -= 4;
+    assert_eq!(
+        unsafe { ManjaLanguageServiceV1::to_rust(std::ptr::from_ref(&descriptor)) }
+            .expect_abi_error("size mismatch fails"),
+        AbiError::Size {
+            target: "language service",
+            expected: expected_size,
+            found: expected_size - 4,
+        }
+    );
+    let mut descriptor = ConvertFixtures::language_service(std::ptr::null_mut());
+    descriptor.abi_major = PluginAbi::MAJOR + 1;
+    assert_eq!(
+        unsafe { ManjaLanguageServiceV1::to_rust(std::ptr::from_ref(&descriptor)) }
+            .expect_abi_error("major mismatch fails"),
+        AbiError::Major {
+            target: "language service",
+            expected: PluginAbi::MAJOR,
+            found: PluginAbi::MAJOR + 1,
+        }
+    );
+    let mut descriptor = ConvertFixtures::language_service(std::ptr::null_mut());
+    descriptor.abi_minor = PluginAbi::MINOR + 1;
+    assert_eq!(
+        unsafe { ManjaLanguageServiceV1::to_rust(std::ptr::from_ref(&descriptor)) }
+            .expect_abi_error("minor mismatch fails"),
+        AbiError::Minor {
+            target: "language service",
+            expected: PluginAbi::MINOR,
+            found: PluginAbi::MINOR + 1,
+        }
+    );
+    let mut descriptor = ConvertFixtures::language_service(std::ptr::null_mut());
+    descriptor.descriptor = None;
+    assert_eq!(
+        unsafe { ManjaLanguageServiceV1::to_rust(std::ptr::from_ref(&descriptor)) }
+            .expect_abi_error("missing descriptor fails"),
+        AbiError::Invalid {
+            plugin: None,
+            field: "descriptor",
+            message: "descriptor function pointer must not be null".to_owned(),
             status: ManjaStatus::INVALID_ARGUMENT,
         }
     );

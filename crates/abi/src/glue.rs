@@ -10,20 +10,15 @@ pub use syntaxglue::*;
 #[path = "documentserviceglue.rs"]
 mod documentserviceglue;
 pub use documentserviceglue::*;
+#[path = "languageserviceglue.rs"]
+mod languageserviceglue;
+pub use languageserviceglue::*;
 /// Handler methods backing generated ManjaHostApiV1 trampolines.
 pub trait HostHandler {
     /// Writes one diagnostic/log line.
     fn log(&self, level: i32, message: ManjaString);
-    /// Registers a language descriptor supplied by the plugin.
-    fn register_language(&self, language: *const ManjaLanguageDescriptorV1) -> i32;
     /// Registers the plugin syntax service vtable.
     fn register_syntax_service(&self, service: *const ManjaSyntaxServiceV1) -> i32;
-    /// Looks up a host-owned language descriptor by ID.
-    fn find_language(
-        &self,
-        language_id: ManjaString,
-        out_language: *mut *const ManjaLanguageDescriptorV1,
-    ) -> i32;
     /// Returns the byte length of a document version.
     fn document_length(&self, document: u64, version: u64, out_length: *mut u64) -> i32;
     /// Copies document bytes into the caller's buffer.
@@ -38,36 +33,38 @@ pub trait HostHandler {
     ) -> i32;
     /// Registers the plugin document service vtable.
     fn register_document_service(&self, service: *const ManjaDocumentServiceV1) -> i32;
+    /// Registers the plugin language service vtable.
+    fn register_language_service(&self, service: *const ManjaLanguageServiceV1) -> i32;
 }
 /// Handler methods backing generated ManjaSyntaxServiceV1 trampolines.
 pub trait SyntaxServiceHandler {
-    /// Starts a syntax session for a language and document version.
+    /// Starts a syntax session from a resolved language catalog and document version.
     fn create_session(
         &self,
         host: *const ManjaHostApiV1,
-        language_id: ManjaString,
+        catalog: *const ManjaLanguageCatalogV1,
         document: u64,
         version: u64,
-        out_session: *mut ManjaSyntaxSession,
+        out_session: *mut ManjaSession,
     ) -> i32;
     /// Applies an incremental edit and reparses the document version.
     fn apply_edit(
         &self,
-        session: ManjaSyntaxSession,
+        session: ManjaSession,
         document: u64,
         delta: *const ManjaEditDeltaV1,
     ) -> i32;
     /// Queries highlights for a visible byte range.
     fn highlight(
         &self,
-        session: ManjaSyntaxSession,
+        session: ManjaSession,
         document: u64,
         version: u64,
         range: ManjaByteRange,
         sink: *const ManjaHighlightSinkV1,
     ) -> i32;
-    /// Releases a plugin-owned syntax session.
-    fn destroy_session(&self, session: ManjaSyntaxSession);
+    /// Releases a plugin-owned syntax session. Missing destroy callbacks are treated as already destroyed.
+    fn destroy_session(&self, session: ManjaSession);
 }
 /// Handler methods backing generated ManjaDocumentServiceV1 trampolines.
 pub trait DocumentServiceHandler {
@@ -83,6 +80,11 @@ pub trait DocumentServiceHandler {
         capacity: usize,
         out_written: *mut usize,
     ) -> i32;
+}
+/// Handler methods backing generated ManjaLanguageServiceV1 trampolines.
+pub trait LanguageServiceHandler {
+    /// Returns a borrowed static language descriptor.
+    fn descriptor(&self, out_language: *mut *const ManjaLanguageDescriptorV1) -> i32;
 }
 /// Generated glue builder for [`ManjaHostApiV1`] callbacks.
 pub struct HostGlue<H> {
@@ -104,12 +106,11 @@ impl<H: HostHandler> HostGlue<H> {
             abi_minor: PluginAbi::MINOR,
             host: context,
             log: Some(Self::trampoline_log),
-            register_language: Some(Self::trampoline_register_language),
             register_syntax_service: Some(Self::trampoline_register_syntax_service),
-            find_language: Some(Self::trampoline_find_language),
             document_length: Some(Self::trampoline_document_length),
             document_read: Some(Self::trampoline_document_read),
             register_document_service: Some(Self::trampoline_register_document_service),
+            register_language_service: Some(Self::trampoline_register_language_service),
         }
     }
     /// Builds a filled [`ManjaHostApiV1`] from a pointer to an `H` handler.
@@ -128,19 +129,6 @@ impl<H: HostHandler> HostGlue<H> {
         let handler = unsafe { &*host.cast::<H>() };
         let _ = catch_unwind(AssertUnwindSafe(|| handler.log(level, message)));
     }
-    unsafe extern "C" fn trampoline_register_language(
-        host: *mut c_void,
-        language: *const ManjaLanguageDescriptorV1,
-    ) -> i32 {
-        if host.is_null() {
-            return ManjaStatus::INVALID_ARGUMENT;
-        }
-        let handler = unsafe { &*host.cast::<H>() };
-        match catch_unwind(AssertUnwindSafe(|| handler.register_language(language))) {
-            Ok(status) => status,
-            Err(_) => ManjaStatus::INTERNAL,
-        }
-    }
     unsafe extern "C" fn trampoline_register_syntax_service(
         host: *mut c_void,
         service: *const ManjaSyntaxServiceV1,
@@ -151,22 +139,6 @@ impl<H: HostHandler> HostGlue<H> {
         let handler = unsafe { &*host.cast::<H>() };
         match catch_unwind(AssertUnwindSafe(|| {
             handler.register_syntax_service(service)
-        })) {
-            Ok(status) => status,
-            Err(_) => ManjaStatus::INTERNAL,
-        }
-    }
-    unsafe extern "C" fn trampoline_find_language(
-        host: *mut c_void,
-        language_id: ManjaString,
-        out_language: *mut *const ManjaLanguageDescriptorV1,
-    ) -> i32 {
-        if host.is_null() {
-            return ManjaStatus::INVALID_ARGUMENT;
-        }
-        let handler = unsafe { &*host.cast::<H>() };
-        match catch_unwind(AssertUnwindSafe(|| {
-            handler.find_language(language_id, out_language)
         })) {
             Ok(status) => status,
             Err(_) => ManjaStatus::INTERNAL,
@@ -219,6 +191,21 @@ impl<H: HostHandler> HostGlue<H> {
         let handler = unsafe { &*host.cast::<H>() };
         match catch_unwind(AssertUnwindSafe(|| {
             handler.register_document_service(service)
+        })) {
+            Ok(status) => status,
+            Err(_) => ManjaStatus::INTERNAL,
+        }
+    }
+    unsafe extern "C" fn trampoline_register_language_service(
+        host: *mut c_void,
+        service: *const ManjaLanguageServiceV1,
+    ) -> i32 {
+        if host.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        let handler = unsafe { &*host.cast::<H>() };
+        match catch_unwind(AssertUnwindSafe(|| {
+            handler.register_language_service(service)
         })) {
             Ok(status) => status,
             Err(_) => ManjaStatus::INTERNAL,

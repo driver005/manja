@@ -2,12 +2,16 @@
 
 use std::sync::Arc;
 
-use abi::{BracketPairInfo, LanguageDescriptor, ManjaHostApiV1};
+use abi::ManjaHostApiV1;
 use serde::Deserialize;
 
+use crate::error::RuntimeError;
 use crate::host::{HostContext, HostPlugin};
 use crate::loader::PluginLoader;
 use crate::manifest::PluginManifest;
+
+/// Cloneable handle to a registered service vtable.
+pub type PluginService<S> = ::abi::PluginService<S, RuntimeError>;
 
 /// One captured host log line.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -31,85 +35,6 @@ impl LogEntry {
     pub fn destroy(mut self) {
         self.plugin_id = None;
         self.message.clear();
-    }
-}
-
-/// Safe, owned language metadata snapshot.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LanguageInfo {
-    pub id: String,
-    pub display_name: String,
-    pub extensions: Vec<String>,
-    pub filenames: Vec<String>,
-    pub line_comment: String,
-    pub block_comment_start: String,
-    pub block_comment_end: String,
-    pub brackets: Vec<BracketPairInfo>,
-    pub highlights_query: String,
-    pub injections_query: String,
-    pub locals_query: String,
-    pub tags_query: String,
-    pub grammar_abi_version: u32,
-}
-
-impl LanguageInfo {
-    /// Creates language metadata with empty optional fields.
-    pub fn new(
-        id: impl Into<String>,
-        display_name: impl Into<String>,
-        grammar_abi_version: u32,
-    ) -> Self {
-        Self {
-            id: id.into(),
-            display_name: display_name.into(),
-            extensions: Vec::new(),
-            filenames: Vec::new(),
-            line_comment: String::new(),
-            block_comment_start: String::new(),
-            block_comment_end: String::new(),
-            brackets: Vec::new(),
-            highlights_query: String::new(),
-            injections_query: String::new(),
-            locals_query: String::new(),
-            tags_query: String::new(),
-            grammar_abi_version,
-        }
-    }
-
-    /// Consumes the metadata and releases its owned strings and brackets.
-    pub fn destroy(mut self) {
-        self.id.clear();
-        self.display_name.clear();
-        self.extensions.clear();
-        self.filenames.clear();
-        self.line_comment.clear();
-        self.block_comment_start.clear();
-        self.block_comment_end.clear();
-        self.brackets.clear();
-        self.highlights_query.clear();
-        self.injections_query.clear();
-        self.locals_query.clear();
-        self.tags_query.clear();
-    }
-}
-
-impl From<LanguageDescriptor> for LanguageInfo {
-    fn from(value: LanguageDescriptor) -> Self {
-        Self {
-            id: value.id,
-            display_name: value.display_name,
-            extensions: value.extensions,
-            filenames: value.filenames,
-            line_comment: value.line_comment,
-            block_comment_start: value.block_comment_start,
-            block_comment_end: value.block_comment_end,
-            brackets: value.brackets,
-            highlights_query: value.highlights_query,
-            injections_query: value.injections_query,
-            locals_query: value.locals_query,
-            tags_query: value.tags_query,
-            grammar_abi_version: value.grammar_abi_version,
-        }
     }
 }
 
@@ -229,63 +154,6 @@ impl PluginRecord {
         source.destroy();
         (*host).destroy();
         let _ = active;
-    }
-}
-
-/// One document edit in old/new byte coordinates.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SyntaxEdit {
-    /// Version produced by this edit.
-    pub version: u64,
-    /// Start byte in the old document.
-    pub start_byte: u64,
-    /// End byte in the old document.
-    pub old_end_byte: u64,
-    /// End byte in the new document.
-    pub new_end_byte: u64,
-}
-
-impl SyntaxEdit {
-    /// Creates a safe edit delta.
-    #[must_use]
-    pub const fn new(version: u64, start_byte: u64, old_end_byte: u64, new_end_byte: u64) -> Self {
-        Self {
-            version,
-            start_byte,
-            old_end_byte,
-            new_end_byte,
-        }
-    }
-
-    /// Releases the edit; it is a plain value.
-    pub fn destroy(self) {
-        let _ = self;
-    }
-}
-
-/// Owned semantic highlight span.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HighlightSpan {
-    pub start_byte: u64,
-    pub end_byte: u64,
-    pub highlight_id: u32,
-    pub flags: u32,
-}
-
-impl HighlightSpan {
-    /// Creates a semantic highlight span.
-    pub const fn new(start_byte: u64, end_byte: u64, highlight_id: u32, flags: u32) -> Self {
-        Self {
-            start_byte,
-            end_byte,
-            highlight_id,
-            flags,
-        }
-    }
-
-    /// Releases the span; it is a plain value.
-    pub fn destroy(self) {
-        let _ = self;
     }
 }
 

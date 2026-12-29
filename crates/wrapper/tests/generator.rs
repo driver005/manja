@@ -71,10 +71,25 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(types.contains("pub struct LanguageDescriptor"));
     assert!(types.contains("pub struct SyntaxService"));
     assert!(types.contains("pub struct DocumentService"));
+    assert!(types.contains("pub struct LanguageService"));
     assert!(types.contains("pub struct ManjaDocumentServiceV1"));
+    assert!(types.contains("pub struct ManjaLanguageServiceV1"));
     assert!(types.contains("pub enum AbiError"));
-    assert!(types.contains("pub type ManjaSyntaxSession"));
+    assert!(types.contains("pub type ManjaSession"));
     assert!(types.contains("pub type ManjaPluginDescriptorFn"));
+    assert!(types.contains("pub trait ServiceVtable"));
+    assert!(types.contains("const MULTIPLE: bool;"));
+    assert!(types.contains("pub enum SyntaxCall"));
+    assert!(types.contains("pub enum SyntaxReply"));
+    assert!(types.contains("pub enum DocumentCall"));
+    assert!(types.contains("pub enum DocumentReply"));
+    assert!(types.contains("pub enum LanguageCall"));
+    assert!(types.contains("pub enum LanguageReply"));
+    assert!(types.contains("Descriptor(*const ManjaLanguageDescriptorV1)"));
+    assert!(types.contains("use macros::{Require, Validate};"));
+    assert!(types.contains("#[validate("));
+    assert!(types.contains("#[require("));
+    assert_eq!(types.matches("Validate, Require)]").count(), 6);
     assert!(
         !types.contains("impl "),
         "types.rs must not contain functions"
@@ -106,9 +121,11 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(lib.contains("mod consts;"));
     assert!(lib.contains("mod types;"));
     assert!(lib.contains("mod convert;"));
+    assert!(lib.contains("mod service;"));
     assert!(lib.contains("pub use consts::*;"));
     assert!(lib.contains("pub use types::*;"));
     assert!(lib.contains("pub use convert::*;"));
+    assert!(lib.contains("pub use service::*;"));
     assert!(lib.contains("impl ManjaString"));
     assert!(lib.contains("impl ManjaPluginDescriptorV1"));
     assert!(lib.contains("export_plugin_descriptor"));
@@ -135,10 +152,23 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(convert.contains("pub struct AbiConvert;"));
     assert!(convert.contains("impl AbiError"));
     assert!(convert.contains("impl ManjaPluginDescriptorV1"));
-    assert!(convert.contains("impl PluginDescriptor"));
     assert!(convert.contains("pub unsafe fn to_rust"));
-    assert!(convert.contains("pub fn validate(&self)"));
-    assert!(convert.contains("pub fn require(&self)"));
+    assert!(convert.contains("value.validate()?;"));
+    assert!(convert.contains("value.require()?;"));
+    assert!(!convert.contains("pub fn validate(&self)"));
+    assert!(!convert.contains("pub fn require(&self)"));
+    assert!(convert.contains("impl ServiceVtable for SyntaxService"));
+    assert!(convert.contains("impl ServiceVtable for DocumentService"));
+    assert!(convert.contains("impl ServiceVtable for LanguageService"));
+    assert!(convert.contains("const MULTIPLE: bool = true;"));
+    assert!(convert.contains("const MULTIPLE: bool = false;"));
+    assert!(
+        convert.contains("let mut out_value: *const ManjaLanguageDescriptorV1 = std::ptr::null();")
+    );
+    assert!(convert.contains("SyntaxCall::CreateSession"));
+    assert!(convert.contains("DocumentCall::Read"));
+    assert!(convert.contains("LanguageCall::Descriptor {}"));
+    assert!(convert.contains("Ok(LanguageReply::Descriptor(out_value))"));
 
     let glue = first
         .get("crates/abi/src/glue.rs")
@@ -147,8 +177,10 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(glue.contains("pub struct HostGlue<H>"));
     assert!(glue.contains("pub trait SyntaxServiceHandler"));
     assert!(glue.contains("pub trait DocumentServiceHandler"));
+    assert!(glue.contains("pub trait LanguageServiceHandler"));
     assert!(glue.contains("mod syntaxglue;"));
     assert!(glue.contains("mod documentserviceglue;"));
+    assert!(glue.contains("mod languageserviceglue;"));
     let syntax_glue = first
         .get("crates/abi/src/syntaxglue.rs")
         .expect("generated syntax glue module present");
@@ -157,7 +189,28 @@ fn generation_is_deterministic_and_marked_generated() {
         .get("crates/abi/src/documentserviceglue.rs")
         .expect("generated document service glue module present");
     assert!(document_glue.contains("pub struct DocumentServiceGlue<H>"));
+    let language_glue = first
+        .get("crates/abi/src/languageserviceglue.rs")
+        .expect("generated language service glue module present");
+    assert!(language_glue.contains("pub struct LanguageServiceGlue<H>"));
+    assert!(language_glue.contains("trampoline_descriptor"));
     assert!(!first.contains_key("crates/abi/src/glue/syntax.rs"));
+
+    let service = first
+        .get("crates/abi/src/service.rs")
+        .expect("generated generic service module present");
+    assert!(service.contains("pub trait ServiceEntrySource: Send + Sync"));
+    assert!(service.contains("pub trait ServiceErrorFactory: Sized"));
+    assert!(
+        service.contains(
+            "pub struct PluginService<S: ServiceVtable + 'static, E: ServiceErrorFactory>"
+        )
+    );
+    assert!(service.contains("pub fn compute(&self, call: S::Call) -> Result<S::Reply, E>"));
+    assert!(service.contains("// SAFETY:"));
+    assert!(service.contains("validated at registration"));
+    assert!(service.contains("fn service_status(plugin_id: &str, status: i32) -> Self;"));
+    assert!(!service.contains("pub enum "));
 
     let tests = first
         .get("crates/abi/tests/contract.rs")
@@ -175,12 +228,21 @@ fn generation_is_deterministic_and_marked_generated() {
         "host",
         "syntax",
         "document",
+        "language",
         "traits",
         "convert",
+        "service",
     ] {
         let path = format!("crates/abi/tests/contract/{module}.rs");
         assert!(first.contains_key(&path), "missing generated helper {path}");
     }
+    let service_tests = first
+        .get("crates/abi/tests/contract/service.rs")
+        .expect("generated service tests present");
+    assert!(service_tests.contains("service_vtable_multiple_flags_match_schema"));
+    assert!(service_tests.contains("language_service_compute_dispatches_descriptor_reply"));
+    assert!(service_tests.contains("LanguageCall::Descriptor {}"));
+    assert!(service_tests.contains("LanguageReply::Descriptor(expected)"));
 
     for path in first.keys() {
         if path.ends_with("/types.rs") {
@@ -214,6 +276,10 @@ fn generator_accessors_and_output_paths_are_exposed() {
     assert_eq!(
         custom.schema().outputs.rust_consts(),
         "crates/abi/src/consts.rs"
+    );
+    assert_eq!(
+        custom.schema().outputs.rust_service(),
+        "crates/abi/src/service.rs"
     );
 
     let missing_root = TestDir::new("missing-root");
@@ -280,6 +346,7 @@ fn generate_and_check_round_trip_detects_missing_and_modified_outputs() {
     generator.generate().expect("generate into temp root");
     assert!(dir.path().join("include/manja/plugin.h").is_file());
     assert!(dir.path().join("crates/abi/src/lib.rs").is_file());
+    assert!(dir.path().join("crates/abi/src/service.rs").is_file());
     assert!(dir.path().join("crates/abi/tests/contract.rs").is_file());
     assert!(
         dir.path()
@@ -287,6 +354,24 @@ fn generate_and_check_round_trip_detects_missing_and_modified_outputs() {
             .is_file()
     );
     generator.check().expect("fresh outputs pass check");
+
+    let service_path = dir.path().join("crates/abi/src/service.rs");
+    let service = fs::read_to_string(&service_path).expect("read service module");
+    fs::write(&service_path, format!("{service}\n// edited\n")).expect("mutate service module");
+    let service_changed = generator
+        .check()
+        .expect_err("modified generic service module fails check");
+    assert!(
+        service_changed
+            .to_string()
+            .contains("crates/abi/src/service.rs is out of date")
+    );
+    generator
+        .generate()
+        .expect("regenerate after service mutation");
+    generator
+        .check()
+        .expect("regenerated service module passes check");
 
     let header_path = dir.path().join("include/manja/plugin.h");
     let mut stale = fs::read_to_string(&header_path).expect("read header");
@@ -367,6 +452,14 @@ fn generate_removes_stale_generated_files_in_source_and_test_trees() {
         "nested stale test file must be removed"
     );
     assert!(
+        dir.path().join("crates/abi/src/service.rs").is_file(),
+        "generated service module must survive stale cleanup"
+    );
+    assert!(
+        !dir.path().join("crates/abi/src/obsolete.rs").exists(),
+        "stale generated service sibling must be removed"
+    );
+    assert!(
         !dir.path().join("crates/abi/src/tests").exists(),
         "empty stale source directory must be removed"
     );
@@ -379,4 +472,80 @@ fn generate_removes_stale_generated_files_in_source_and_test_trees() {
         "hand-written test file must be retained"
     );
     generator.check().expect("check passes after stale cleanup");
+}
+
+#[test]
+fn service_call_and_reply_enums_render_from_schema_metadata() {
+    let root = TestDir::workspace_root();
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "call_enum = \"SyntaxCall\"\nreply_enum = \"SyntaxReply\"",
+        "call_enum = \"CustomCall\"\nreply_enum = \"CustomReply\"",
+    );
+    fixture.mutate("variant = \"CreateSession\"", "variant = \"OpenSession\"");
+    fixture.mutate(
+        "reply = { variant = \"Session\", kind = \"out\", param = \"out_session\" }",
+        "reply = { variant = \"Handle\", kind = \"out\", param = \"out_session\" }",
+    );
+    let generator = Generator::new(&root, fixture.parsed());
+    let rendered = generator.render().expect("render mutated schema");
+    let types = rendered
+        .get("crates/abi/src/types.rs")
+        .expect("generated types present");
+    assert!(types.contains("pub enum CustomCall"));
+    assert!(types.contains("OpenSession"));
+    assert!(types.contains("pub enum CustomReply"));
+    assert!(types.contains("Handle(ManjaSession)"));
+    assert!(!types.contains("pub enum SyntaxCall"));
+    let convert = rendered
+        .get("crates/abi/src/convert.rs")
+        .expect("generated convert present");
+    assert!(convert.contains("type Call = CustomCall;"));
+    assert!(convert.contains("type Reply = CustomReply;"));
+    assert!(convert.contains("CustomCall::OpenSession"));
+    assert!(convert.contains("CustomReply::Handle(out_value)"));
+}
+
+#[test]
+fn service_interfaces_emit_multiple_flag_and_pointer_out_defaults() {
+    let root = TestDir::workspace_root();
+    let generator = Generator::open(&root).expect("open workspace generator");
+    let rendered = generator.render().expect("render workspace");
+    let convert = rendered
+        .get("crates/abi/src/convert.rs")
+        .expect("generated convert present");
+    assert!(convert.contains("impl ServiceVtable for LanguageService"));
+    assert!(convert.contains("const MULTIPLE: bool = true;"));
+    assert!(
+        convert.contains("let mut out_value: *const ManjaLanguageDescriptorV1 = std::ptr::null();")
+    );
+
+    let mut mutable_out = Fixture::workspace();
+    mutable_out.mutate(
+        "{ name = \"out_language\", type = \"*mut *const ManjaLanguageDescriptorV1\" }",
+        "{ name = \"out_language\", type = \"*mut *mut c_void\" }",
+    );
+    let mutable_rendered = Generator::new(&root, mutable_out.parsed())
+        .render()
+        .expect("render mutable pointer out target");
+    let mutable_convert = mutable_rendered
+        .get("crates/abi/src/convert.rs")
+        .expect("generated convert present");
+    assert!(mutable_convert.contains("let mut out_value: *mut c_void = std::ptr::null_mut();"));
+    assert!(mutable_convert.contains("const MULTIPLE: bool = true;"));
+
+    let mut singleton = Fixture::workspace();
+    singleton.mutate("multiple = true", "multiple = false");
+    let singleton_rendered = Generator::new(&root, singleton.parsed())
+        .render()
+        .expect("render singleton language service");
+    let singleton_convert = singleton_rendered
+        .get("crates/abi/src/convert.rs")
+        .expect("generated convert present");
+    let language_impl = singleton_convert
+        .split("impl ServiceVtable for LanguageService")
+        .nth(1)
+        .expect("language service vtable implementation");
+    assert!(language_impl.contains("const MULTIPLE: bool = false;"));
+    assert!(!language_impl.contains("const MULTIPLE: bool = true;"));
 }

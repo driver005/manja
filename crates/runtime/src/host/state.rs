@@ -1,24 +1,23 @@
-use std::sync::atomic::Ordering;
+use std::any::TypeId;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
-use crate::language::{LanguageInfo, LanguageRegistry};
+use abi::{ManjaHostApiV1, ManjaStatus, ServiceVtable};
 
-use super::{DocumentServiceEntry, LogEntry, ServiceEntry};
+use crate::types::PluginService;
+
+use super::{HostContext, LogEntry, ServiceEntry};
 
 /// Shared host storage accessed by callbacks from any thread.
 pub(crate) struct SharedHostState {
-    pub(super) languages: RwLock<LanguageRegistry>,
-    pub(super) syntax_service: RwLock<Option<Arc<ServiceEntry>>>,
-    pub(super) document_service: RwLock<Option<Arc<DocumentServiceEntry>>>,
+    pub(super) services: RwLock<HashMap<TypeId, Vec<Arc<ServiceEntry>>>>,
     pub(super) logs: Mutex<Vec<LogEntry>>,
 }
 
 impl SharedHostState {
     pub(crate) fn new() -> Self {
         Self {
-            languages: RwLock::new(LanguageRegistry::new()),
-            syntax_service: RwLock::new(None),
-            document_service: RwLock::new(None),
+            services: RwLock::new(HashMap::new()),
             logs: Mutex::new(Vec::new()),
         }
     }
@@ -28,40 +27,6 @@ impl SharedHostState {
     pub(crate) fn destroy(self) {
         self.clear_registrations();
         self.clear_logs();
-    }
-
-    pub(crate) fn languages(&self) -> Vec<LanguageInfo> {
-        let guard = self
-            .languages
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.infos()
-    }
-
-    pub(crate) fn language_by_id(&self, id: &str) -> Option<LanguageInfo> {
-        let guard = self
-            .languages
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.get(id).map(|entry| entry.info.clone())
-    }
-
-    pub(crate) fn language_by_path(&self, path: &std::path::Path) -> Option<LanguageInfo> {
-        let guard = self
-            .languages
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.find_by_path(path).map(|entry| entry.info.clone())
-    }
-
-    pub(crate) fn language_by_extension(&self, extension: &str) -> Option<LanguageInfo> {
-        let guard = self
-            .languages
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard
-            .find_by_extension(extension)
-            .map(|entry| entry.info.clone())
     }
 
     pub(crate) fn logs(&self) -> Vec<LogEntry> {
@@ -80,85 +45,91 @@ impl SharedHostState {
         guard.clear();
     }
 
-    pub(crate) fn syntax_service(&self) -> Option<Arc<ServiceEntry>> {
-        let guard = self
-            .syntax_service
-            .read()
+    /// Registers one service vtable keyed by its Rust type.
+    pub(crate) fn register_service<S: ServiceVtable + 'static>(
+        &self,
+        plugin_id: String,
+        host_context: Arc<HostContext>,
+        host_api: ManjaHostApiV1,
+        vtable: S,
+    ) -> Result<(), i32> {
+        let type_id = TypeId::of::<S>();
+        let mut services = self
+            .services
+            .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.clone()
+        let entries = services.entry(type_id).or_default();
+        if !S::MULTIPLE && entries.iter().any(|entry| entry.is_active()) {
+            return Err(ManjaStatus::ALREADY_EXISTS);
+        }
+        entries.push(Arc::new(ServiceEntry::new(
+            plugin_id,
+            host_context,
+            host_api,
+            vtable,
+        )));
+        Ok(())
     }
 
-    pub(crate) fn document_service(&self) -> Option<Arc<DocumentServiceEntry>> {
-        let guard = self
-            .document_service
+    /// Returns the first active registered service handle for a service type.
+    pub(crate) fn service<S: ServiceVtable + 'static>(&self) -> Option<PluginService<S>> {
+        self.services::<S>().into_iter().next().map(|entry| {
+            let source: Arc<dyn ::abi::ServiceEntrySource> = entry;
+            PluginService::new(source)
+        })
+    }
+
+    /// Returns all active service entries for a service type in registration order.
+    pub(crate) fn services<S: ServiceVtable + 'static>(&self) -> Vec<Arc<ServiceEntry>> {
+        let services = self
+            .services
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.clone()
+        services
+            .get(&TypeId::of::<S>())
+            .map(|entries| {
+                entries
+                    .iter()
+                    .filter(|entry| entry.is_active())
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub(crate) fn cleanup_plugin(&self, plugin_id: &str) {
-        {
-            let mut languages = self
-                .languages
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            languages.retire_owner(plugin_id);
-        }
-        let removed_document_service = {
-            let mut guard = self
-                .document_service
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let matches = guard
-                .as_ref()
-                .is_some_and(|entry| entry.plugin_id == plugin_id);
-            if matches { guard.take() } else { None }
-        };
-        if let Some(entry) = removed_document_service {
-            entry.deactivate();
-        }
-        let removed_service = {
-            let mut guard = self
-                .syntax_service
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let matches = guard
-                .as_ref()
-                .is_some_and(|entry| entry.plugin_id == plugin_id);
-            if matches { guard.take() } else { None }
-        };
-        if let Some(service) = removed_service {
-            service.active.store(false, Ordering::Release);
-        }
+        drop(self.take_entries(|entry| entry.plugin_id() == plugin_id));
     }
 
     pub(crate) fn clear_registrations(&self) {
-        {
-            let mut languages = self
-                .languages
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            languages.retire_all();
+        drop(self.take_entries(|_| true));
+    }
+
+    fn take_entries(&self, predicate: impl Fn(&ServiceEntry) -> bool) -> Vec<Arc<ServiceEntry>> {
+        let mut services = self
+            .services
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut removed = Vec::new();
+        let mut empty_keys = Vec::new();
+        for (type_id, entries) in services.iter_mut() {
+            let mut kept = Vec::with_capacity(entries.len());
+            for entry in entries.drain(..) {
+                if predicate(&entry) {
+                    entry.deactivate();
+                    removed.push(entry);
+                } else {
+                    kept.push(entry);
+                }
+            }
+            *entries = kept;
+            if entries.is_empty() {
+                empty_keys.push(*type_id);
+            }
         }
-        let removed_document_service = {
-            let mut guard = self
-                .document_service
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.take()
-        };
-        if let Some(entry) = removed_document_service {
-            entry.deactivate();
+        for key in empty_keys {
+            services.remove(&key);
         }
-        let removed_service = {
-            let mut guard = self
-                .syntax_service
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.take()
-        };
-        if let Some(service) = removed_service {
-            service.active.store(false, Ordering::Release);
-        }
+        removed
     }
 }

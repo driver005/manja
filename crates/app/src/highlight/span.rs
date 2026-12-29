@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 
-use runtime::HighlightBatch;
+use crate::syntax::HighlightBatch;
 
 use super::TokenClass;
 

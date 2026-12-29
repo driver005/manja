@@ -3,7 +3,10 @@
 mod fixture;
 
 use fixture::Fixture;
-use wrapper::{AbiType, GeneratorError, Outputs, Scalar, Schema};
+use wrapper::{
+    AbiType, CallbackDef, Constant, GeneratorError, Outputs, ParamDef, RustFieldDef,
+    RustValidateDef, Scalar, Schema, ServiceArgDef, TypeAliasDef,
+};
 
 #[test]
 fn abi_type_parser_spells_rust_and_c_types() {
@@ -62,6 +65,56 @@ fn abi_type_parser_spells_rust_and_c_types() {
 }
 
 #[test]
+fn derived_validation_rejects_invalid_dto_fields() {
+    let alias = TypeAliasDef::new("bad-name", "u64", "");
+    let error = alias.validate().expect_err("invalid alias name fails");
+    assert!(matches!(error, GeneratorError::Schema(_)));
+    assert!(error.to_string().contains("invalid alias name"));
+
+    let empty_alias = TypeAliasDef::new("ManjaSession", "", "");
+    let error = empty_alias.validate().expect_err("empty alias type fails");
+    assert!(error.to_string().contains("empty alias type"));
+
+    let mut callback = CallbackDef::new(
+        "ManjaLogFn",
+        "",
+        "void",
+        vec![ParamDef::new("bad-name", "u32")],
+    );
+    let error = callback
+        .validate()
+        .expect_err("invalid nested parameter fails");
+    assert!(error.to_string().contains("invalid parameter name"));
+    callback.params = vec![ParamDef::new("value", "u32")];
+    callback.params[0].abi_type = String::new();
+    assert!(callback.validate().is_err());
+
+    let mut constant = Constant::new("PluginAbi", "MAJOR", "mystery", "");
+    let error = constant.validate().expect_err("invalid kind fails");
+    assert!(error.to_string().contains("unknown constant kind"));
+    constant.kind = "header_text".to_owned();
+    constant.c_name = Some("BAD-MACRO".to_owned());
+    let error = constant
+        .validate()
+        .expect_err("invalid optional c_name fails");
+    assert!(error.to_string().contains("invalid C macro name"));
+
+    let mut field = RustFieldDef::new("id", "plugin_id", "copy", "");
+    field.count = Some("bad-name".to_owned());
+    let error = field.validate().expect_err("invalid optional count fails");
+    assert!(error.to_string().contains("invalid count field"));
+
+    let mut rule = RustValidateDef::new("id", "non_empty");
+    rule.message = Some(String::new());
+    let error = rule.validate().expect_err("empty message fails");
+    assert!(error.to_string().contains("has empty message"));
+
+    let arg = ServiceArgDef::new("param", "field", "mystery");
+    let error = arg.validate().expect_err("unknown arg kind fails");
+    assert!(error.to_string().contains("has unknown kind"));
+}
+
+#[test]
 fn schema_accessors_find_declarations_and_constants() {
     let schema = Fixture::workspace().parsed();
     assert_eq!(schema.schema_version, 1);
@@ -107,7 +160,34 @@ fn schema_accessors_find_declarations_and_constants() {
     let host = schema.find_interface("host").expect("host interface");
     assert!(schema.find_interface("missing").is_none());
     assert!(schema.find_interface_callback(host, "log").is_some());
+    assert!(
+        schema
+            .find_interface_callback(host, "register_language_service")
+            .is_some()
+    );
+    assert!(
+        schema
+            .find_interface_callback(host, "register_language")
+            .is_none()
+    );
+    assert!(
+        schema
+            .find_interface_callback(host, "find_language")
+            .is_none()
+    );
     assert!(schema.find_interface_callback(host, "missing").is_none());
+    assert!(
+        schema
+            .find_callback("ManjaHostRegisterLanguageServiceFn")
+            .is_some()
+    );
+    assert!(
+        schema
+            .find_callback("ManjaHostRegisterLanguageFn")
+            .is_none()
+    );
+    assert!(schema.find_callback("ManjaHostFindLanguageFn").is_none());
+    assert!(schema.find_struct("ManjaLanguageCatalogV1").is_some());
     assert!(schema.find_constant("PluginAbi", "MAJOR").is_some());
     assert!(schema.find_constant("PluginAbi", "MISSING").is_none());
 
@@ -356,12 +436,12 @@ fn schema_validates_names_aliases_and_callbacks() {
 
     let mut fixture = Fixture::workspace();
     fixture.mutate(
-        "[[aliases]]\nname = \"ManjaSyntaxSession\"",
+        "[[aliases]]\nname = \"ManjaSession\"",
         "[[aliases]]\nname = \"Bad-Name\"",
     );
     fixture.expect_error("invalid alias name");
 
-    let alias_block = "[[aliases]]\nname = \"ManjaSyntaxSession\"\ntype = \"u64\"\ndoc = \"Opaque syntax session handle owned by the syntax service plugin.\"";
+    let alias_block = "[[aliases]]\nname = \"ManjaSession\"\ntype = \"u64\"\ndoc = \"Opaque generic session handle owned by a service plugin.\"";
     let mut fixture = Fixture::workspace();
     fixture.mutate(alias_block, &format!("{alias_block}\n\n{alias_block}"));
     fixture.expect_error("duplicate alias");
@@ -382,36 +462,36 @@ fn schema_validates_names_aliases_and_callbacks() {
 
     let mut fixture = Fixture::workspace();
     fixture.mutate(
-        "[[aliases]]\nname = \"ManjaSyntaxSession\"",
+        "[[aliases]]\nname = \"ManjaSession\"",
         "[[aliases]]\nname = \"ManjaString\"",
     );
     fixture.expect_error("declared in multiple namespaces");
 
     let mut fixture = Fixture::workspace();
     fixture.mutate(
-        "[[aliases]]\nname = \"ManjaSyntaxSession\"\ntype = \"u64\"",
-        "[[aliases]]\nname = \"ManjaSyntaxSession\"\ntype = \"MissingType\"",
+        "[[aliases]]\nname = \"ManjaSession\"\ntype = \"u64\"",
+        "[[aliases]]\nname = \"ManjaSession\"\ntype = \"MissingType\"",
     );
     fixture.expect_error("unknown ABI type");
 
     let mut fixture = Fixture::workspace();
     fixture.mutate(
-        "[[aliases]]\nname = \"ManjaSyntaxSession\"\ntype = \"u64\"",
-        "[[aliases]]\nname = \"ManjaSyntaxSession\"\ntype = \"void\"",
+        "[[aliases]]\nname = \"ManjaSession\"\ntype = \"u64\"",
+        "[[aliases]]\nname = \"ManjaSession\"\ntype = \"void\"",
     );
     fixture.expect_error("void is not valid here");
 
     let mut fixture = Fixture::workspace();
     fixture.mutate(
-        "[[aliases]]\nname = \"ManjaSyntaxSession\"\ntype = \"u64\"",
-        "[[aliases]]\nname = \"ManjaSyntaxSession\"\ntype = \"*const ManjaPluginActivateFn\"",
+        "[[aliases]]\nname = \"ManjaSession\"\ntype = \"u64\"",
+        "[[aliases]]\nname = \"ManjaSession\"\ntype = \"*const ManjaPluginActivateFn\"",
     );
     fixture.expect_error("must be used directly, not behind a pointer");
 
     let mut fixture = Fixture::workspace();
     fixture.mutate(
-        "name = \"ManjaSyntaxSession\"\ntype = \"u64\"",
-        "name = \"ManjaSyntaxSession\"\ntype = \"ManjaPluginActivateFn\"",
+        "name = \"ManjaSession\"\ntype = \"u64\"",
+        "name = \"ManjaSession\"\ntype = \"ManjaPluginActivateFn\"",
     );
     fixture.expect_error("is not valid here");
 
@@ -459,8 +539,8 @@ fn schema_validates_names_aliases_and_callbacks() {
 
     let mut fixture = Fixture::workspace();
     fixture.mutate(
-        "name = \"ManjaSyntaxCreateSessionFn\"\ndoc = \"Starts a syntax session for a language and document version.\"\nreturns = \"i32\"\nparams = [\n    { name = \"instance\", type = \"*mut c_void\", context = true },\n    { name = \"host\", type = \"*const ManjaHostApiV1\" },",
-        "name = \"ManjaSyntaxCreateSessionFn\"\ndoc = \"Starts a syntax session for a language and document version.\"\nreturns = \"i32\"\nparams = [\n    { name = \"instance\", type = \"*mut c_void\", context = true },\n    { name = \"host\", type = \"*const ManjaHostApiV1\", context = true },",
+        "name = \"ManjaSyntaxCreateSessionFn\"\ndoc = \"Starts a syntax session from a resolved language catalog and document version.\"\nreturns = \"i32\"\nparams = [\n    { name = \"instance\", type = \"*mut c_void\", context = true },\n    { name = \"host\", type = \"*const ManjaHostApiV1\" },",
+        "name = \"ManjaSyntaxCreateSessionFn\"\ndoc = \"Starts a syntax session from a resolved language catalog and document version.\"\nreturns = \"i32\"\nparams = [\n    { name = \"instance\", type = \"*mut c_void\", context = true },\n    { name = \"host\", type = \"*const ManjaHostApiV1\", context = true },",
     );
     fixture.expect_error("context parameter must be the first and only context parameter");
 }
@@ -561,8 +641,13 @@ fn schema_validates_required_types_and_interfaces() {
     let renamed = Fixture::workspace_source().replace("ManjaByteRange", "ManjaByteRangeRenamed");
     Fixture::from_source(renamed).expect_error("missing required ABI struct `ManjaByteRange`");
 
-    let renamed = Fixture::workspace_source().replace("ManjaSyntaxSession", "OtherAlias");
-    Fixture::from_source(renamed).expect_error("missing required alias `ManjaSyntaxSession`");
+    let renamed = Fixture::workspace_source()
+        .replace("ManjaLanguageCatalogV1", "ManjaLanguageCatalogRenamed");
+    Fixture::from_source(renamed)
+        .expect_error("missing required ABI struct `ManjaLanguageCatalogV1`");
+
+    let renamed = Fixture::workspace_source().replace("ManjaSession", "OtherAlias");
+    Fixture::from_source(renamed).expect_error("missing required alias `ManjaSession`");
 
     let mut fixture = Fixture::workspace();
     fixture.mutate(
@@ -619,7 +704,7 @@ fn schema_validates_required_types_and_interfaces() {
     fixture.expect_error("invalid method");
 
     let mut fixture = Fixture::workspace();
-    fixture.mutate("method = \"register_language\"", "method = \"log\"");
+    fixture.mutate("method = \"register_language_service\"", "method = \"log\"");
     fixture.expect_error("duplicate method");
 
     let mut fixture = Fixture::workspace();
@@ -627,7 +712,7 @@ fn schema_validates_required_types_and_interfaces() {
     fixture.expect_error("maps missing field");
 
     let mut fixture = Fixture::workspace();
-    fixture.mutate("field = \"register_language\"", "field = \"log\"");
+    fixture.mutate("field = \"register_language_service\"", "field = \"log\"");
     fixture.expect_error("maps field `log` twice");
 
     let mut fixture = Fixture::workspace();
@@ -868,4 +953,279 @@ fn schema_validates_rust_structs_fields_and_conversion_references() {
         "message = \"\"",
     );
     fixture.expect_error("has empty message");
+}
+
+#[test]
+fn schema_accessors_expose_service_call_and_reply_metadata() {
+    let schema = Fixture::workspace().parsed();
+    let syntax = schema
+        .find_interface("syntax_service")
+        .expect("syntax service interface");
+    assert_eq!(syntax.call_enum.as_deref(), Some("SyntaxCall"));
+    assert_eq!(syntax.reply_enum.as_deref(), Some("SyntaxReply"));
+    let create = schema
+        .find_interface_callback(syntax, "create_session")
+        .expect("create_session callback");
+    let call = create.call.as_ref().expect("create_session call metadata");
+    assert_eq!(call.variant, "CreateSession");
+    assert_eq!(call.host_param.as_deref(), Some("host"));
+    assert_eq!(call.missing, None);
+    assert_eq!(call.args.len(), 3);
+    assert_eq!(call.args[0].param, "catalog");
+    assert_eq!(call.args[0].field, "catalog");
+    assert_eq!(call.args[0].kind, "ref");
+    assert_eq!(call.reply.variant, "Session");
+    assert_eq!(call.reply.kind, "out");
+    assert_eq!(call.reply.param.as_deref(), Some("out_session"));
+    let destroy = schema
+        .find_interface_callback(syntax, "destroy_session")
+        .expect("destroy_session callback");
+    assert_eq!(
+        destroy
+            .call
+            .as_ref()
+            .and_then(|call| call.missing.as_deref()),
+        Some("ok")
+    );
+    assert!(!syntax.multiple);
+    let document = schema
+        .find_interface("document_service")
+        .expect("document service interface");
+    assert_eq!(document.call_enum.as_deref(), Some("DocumentCall"));
+    assert_eq!(document.reply_enum.as_deref(), Some("DocumentReply"));
+    assert!(!document.multiple);
+    let read = schema
+        .find_interface_callback(document, "read")
+        .expect("read callback");
+    let reply = &read.call.as_ref().expect("read call metadata").reply;
+    assert_eq!(reply.variant, "Read");
+    assert_eq!(reply.kind, "buffer");
+    assert_eq!(reply.buffer_param.as_deref(), Some("buffer"));
+    assert_eq!(reply.capacity_param.as_deref(), Some("capacity"));
+    assert_eq!(reply.written_param.as_deref(), Some("out_written"));
+
+    let language = schema
+        .find_interface("language_service")
+        .expect("language service interface");
+    assert_eq!(language.struct_name, "ManjaLanguageServiceV1");
+    assert_eq!(language.call_enum.as_deref(), Some("LanguageCall"));
+    assert_eq!(language.reply_enum.as_deref(), Some("LanguageReply"));
+    assert!(language.multiple);
+    let descriptor = schema
+        .find_interface_callback(language, "descriptor")
+        .expect("descriptor callback");
+    let call = descriptor.call.as_ref().expect("descriptor call metadata");
+    assert_eq!(call.variant, "Descriptor");
+    assert!(call.args.is_empty());
+    assert_eq!(call.reply.variant, "Descriptor");
+    assert_eq!(call.reply.kind, "out");
+    assert_eq!(call.reply.param.as_deref(), Some("out_language"));
+    let language_service = schema
+        .find_rust_struct("LanguageService")
+        .expect("language service conversion");
+    assert_eq!(language_service.source, "ManjaLanguageServiceV1");
+    assert_eq!(language_service.target, "language service");
+    assert_eq!(language_service.derives, ["Clone", "Copy"]);
+    assert_eq!(language_service.require.len(), 1);
+}
+
+#[test]
+fn schema_validates_service_call_and_reply_metadata() {
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("call_enum = \"SyntaxCall\"", "call_enum = \"Bad-Name\"");
+    fixture.expect_error("invalid service call/reply enum names");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "call_enum = \"SyntaxCall\"\nreply_enum = \"SyntaxReply\"",
+        "call_enum = \"SyntaxCall\"",
+    );
+    fixture.expect_error("must define both call_enum and reply_enum");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "call_enum = \"SyntaxCall\"",
+        "call_enum = \"PluginDescriptor\"",
+    );
+    fixture.expect_error("conflicts with an existing type name");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "call_enum = \"SyntaxCall\"\nreply_enum = \"SyntaxReply\"\n",
+        "",
+    );
+    fixture.expect_error("defines callback call metadata without call_enum/reply_enum");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        ", call = { variant = \"DestroySession\", missing = \"ok\", args = [ { param = \"session\", field = \"session\", kind = \"copy\" } ], reply = { variant = \"Done\", kind = \"done\" } }",
+        "",
+    );
+    fixture.expect_error("callback `destroy_session` is missing call metadata");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("variant = \"DestroySession\"", "variant = \"Bad-Name\"");
+    fixture.expect_error("invalid call variant");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("variant = \"ApplyEdit\"", "variant = \"CreateSession\"");
+    fixture.expect_error("duplicate call variant");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ param = \"version\", field = \"version\", kind = \"copy\" }",
+        "{ param = \"version\", field = \"document\", kind = \"copy\" }",
+    );
+    fixture.expect_error("has duplicate field `document`");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ param = \"version\", field = \"version\", kind = \"copy\" }",
+        "{ param = \"document\", field = \"version\", kind = \"copy\" }",
+    );
+    fixture.expect_error("maps parameter `document` twice");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("kind = \"ref\"", "kind = \"mystery\"");
+    fixture.expect_error("has unknown kind");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ param = \"catalog\", field = \"catalog\", kind = \"ref\" }",
+        "{ param = \"catalog\", field = \"catalog\", kind = \"copy\" }",
+    );
+    fixture.expect_error("kind copy requires a copyable type");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ param = \"document\", field = \"document\", kind = \"copy\" }, { param = \"version\"",
+        "{ param = \"document\", field = \"document\", kind = \"string\" }, { param = \"version\"",
+    );
+    fixture.expect_error("kind string requires ManjaString");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ param = \"document\", field = \"document\", kind = \"copy\" }, { param = \"version\"",
+        "{ param = \"document\", field = \"document\", kind = \"ref\" }, { param = \"version\"",
+    );
+    fixture.expect_error("kind ref requires a pointer to a struct");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("host_param = \"host\"", "host_param = \"missing\"");
+    fixture.expect_error("host_param `missing` is not a callback parameter");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("host_param = \"host\"", "host_param = \"catalog\"");
+    fixture.expect_error("conflicts with another parameter role");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ name = \"host\", type = \"*const ManjaHostApiV1\" }",
+        "{ name = \"host\", type = \"*const ManjaString\" }",
+    );
+    fixture.expect_error("must be *const ManjaHostApiV1");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "reply = { variant = \"Session\", kind = \"out\", param = \"out_session\" }",
+        "reply = { variant = \"Session\", kind = \"mystery\", param = \"out_session\" }",
+    );
+    fixture.expect_error("has unknown reply kind");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "reply = { variant = \"Session\", kind = \"out\", param = \"out_session\" }",
+        "reply = { variant = \"Session\", kind = \"out\" }",
+    );
+    fixture.expect_error("out reply requires param");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "out_session\", type = \"*mut ManjaSession\" }",
+        "out_session\", type = \"ManjaSession\" }",
+    );
+    fixture.expect_error("must be a mutable pointer");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "out_session\", type = \"*mut ManjaSession\" }",
+        "out_session\", type = \"*mut ManjaByteRange\" }",
+    );
+    fixture.expect_error("must point to a scalar or scalar alias");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ name = \"out_language\", type = \"*mut *const ManjaLanguageDescriptorV1\" }",
+        "{ name = \"out_language\", type = \"*mut *mut c_void\" }",
+    );
+    let pointer_out = fixture.parsed();
+    let language = pointer_out
+        .find_interface("language_service")
+        .expect("mutated language service");
+    assert!(language.multiple);
+    let descriptor = pointer_out
+        .find_callback("ManjaLanguageDescriptorFn")
+        .expect("descriptor callback");
+    assert_eq!(descriptor.params[1].abi_type, "*mut *mut c_void");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "name = \"host\"\nstruct_name = \"ManjaHostApiV1\"",
+        "name = \"host\"\nmultiple = true\nstruct_name = \"ManjaHostApiV1\"",
+    );
+    fixture.expect_error("sets multiple without call_enum/reply_enum");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("multiple = true", "multiple = \"yes\"");
+    fixture.expect_error("parse failed");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "trait_name = \"LanguageServiceHandler\"",
+        "trait_name = \"OtherLanguageHandler\"",
+    );
+    fixture.expect_error("missing required handler interface `LanguageServiceHandler`");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "reply = { variant = \"Read\", kind = \"buffer\", buffer_param = \"buffer\", capacity_param = \"capacity\", written_param = \"out_written\" }",
+        "reply = { variant = \"Read\", kind = \"buffer\", capacity_param = \"capacity\", written_param = \"out_written\" }",
+    );
+    fixture.expect_error("buffer reply requires buffer_param");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "capacity_param = \"capacity\"",
+        "capacity_param = \"missing\"",
+    );
+    fixture.expect_error("must also be a call arg");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "reply = { variant = \"Read\", kind = \"buffer\",",
+        "reply = { variant = \"Length\", kind = \"buffer\",",
+    );
+    fixture.expect_error("duplicate reply variant `Length`");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("missing = \"ok\"", "missing = \"mystery\"");
+    fixture.expect_error("unknown missing policy");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "call = { variant = \"DestroySession\", missing = \"ok\", args = [ { param = \"session\", field = \"session\", kind = \"copy\" } ], reply = { variant = \"Done\", kind = \"done\" } }",
+        "call = { variant = \"DestroySession\", missing = \"ok\", args = [ { param = \"session\", field = \"session\", kind = \"copy\" } ], reply = { variant = \"Length\", kind = \"out\", param = \"session\" } }",
+    );
+    fixture.expect_error("missing=ok requires a done reply");
+
+    let source = Fixture::workspace_source();
+    let start = source
+        .find("[[rust_structs]]\nname = \"SyntaxService\"")
+        .expect("syntax rust struct start");
+    let end = source
+        .find("[[rust_structs]]\nname = \"DocumentService\"")
+        .expect("document rust struct start");
+    let without_syntax = format!("{}{}", &source[..start], &source[end..]);
+    Fixture::from_source(without_syntax)
+        .expect_error("requires an owned rust struct sourced from ManjaSyntaxServiceV1");
 }
