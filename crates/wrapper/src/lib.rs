@@ -12,6 +12,7 @@ mod emit_rust;
 mod emit_tests;
 mod error;
 mod generator;
+mod rust_support;
 mod schema;
 
 pub use cli::Cli;

@@ -18,8 +18,19 @@ cargo run -p wrapper -- check --root /path/to/workspace
 `generate` writes deterministic files with `// @generated` headers and no
 timestamps. `check` fails if any checked-in output differs or is missing.
 Generator logic lives in struct methods; only `fn main` is a free function in
-production code. Dependencies (`serde`, `toml`) are generator-only and are not
-dependencies of `abi`, runtime, or plugins.
+production code. Dependencies (`serde`, `toml`, `proc-macro2`, `quote`, `syn`,
+`prettyplease`) are generator-only and are not dependencies of `abi`, runtime,
+or plugins.
+
+Rust output pipeline: `emit_rust`, `emit_glue`, and `emit_tests` build
+`proc_macro2::TokenStream` values with `quote!` and `format_ident!`. The shared
+`RustSupport::finish` helper parses the tokens into a `syn::File`, renders via
+`prettyplease::unparse`, and prepends the `// @generated` header. `Generator`
+then passes the Rust source through the workspace's pinned `rustfmt` (edition
+2024 plus `rustfmt.toml`) as the final normalization step so `cargo fmt --all
+--check` and `wrapper check` stay stable. The C header emitter instead writes
+directly through `SourceWriter`, an append-only `push_str`/newline wrapper, so
+no formatting macros emit lines.
 
 Schema sections: `constants` (`PluginAbi`/C macros), `status_codes`
 (`ManjaStatus`/C macros), `aliases`, `callbacks` (function-pointer typedefs),

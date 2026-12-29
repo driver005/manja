@@ -269,3 +269,57 @@ int main(void) { return 0; }
     );
     assert!(library.is_file());
 }
+
+#[test]
+fn generator_sources_avoid_direct_line_formatting_and_use_prettyplease() {
+    let root = TestDir::workspace_root();
+    let src_root = root.join("crates/wrapper/src");
+    let banned = concat!("write", "ln", "!");
+    let mut stack = vec![src_root.clone()];
+    let mut files = Vec::new();
+    while let Some(directory) = stack.pop() {
+        for entry in fs::read_dir(&directory).expect("read wrapper source directory") {
+            let entry = entry.expect("read wrapper source entry");
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
+                files.push(path);
+            }
+        }
+    }
+    assert!(!files.is_empty(), "wrapper source files must exist");
+    for path in &files {
+        let contents = fs::read_to_string(path).expect("read wrapper source file");
+        assert!(
+            !contents.contains(banned),
+            "{} must not emit lines with formatting macros",
+            path.display()
+        );
+    }
+
+    for name in ["emit_rust.rs", "emit_glue.rs", "emit_tests.rs"] {
+        let contents = fs::read_to_string(src_root.join(name)).expect("read Rust emitter");
+        assert!(
+            contents.contains("quote!"),
+            "{name} must build tokens with quote!"
+        );
+        assert!(
+            contents.contains("format_ident!"),
+            "{name} must derive identifiers with format_ident!"
+        );
+        assert!(
+            contents.contains("RustSupport"),
+            "{name} must render through the shared prettyplease pipeline"
+        );
+        assert!(
+            !contents.contains("push_str("),
+            "{name} must not build Rust source with direct string appends"
+        );
+    }
+    let support =
+        fs::read_to_string(src_root.join("rust_support.rs")).expect("read Rust support module");
+    assert!(support.contains("prettyplease::unparse"));
+    assert!(support.contains("syn::parse2"));
+    assert!(support.contains("quote_spanned!"));
+}
