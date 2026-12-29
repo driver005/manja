@@ -1,0 +1,17 @@
+# Repository rules
+
+- Rust edition 2024, toolchain pinned in `rust-toolchain.toml`.
+- One formatter: `rustfmt.toml`; run `cargo fmt --all --check`.
+- Workspace clippy passes with warnings denied.
+- **No free functions in production Rust code.** Behavior lives in inherent or
+  trait methods on structs. Unavoidable exceptions:
+  - `fn main()`.
+  - C ABI entry points required by `include/manja/plugin.h`.
+  - `#[test]` entry functions required by the Rust test harness.
+- Public plugin ABI is plain versioned C ABI in `include/manja/plugin.h`.
+  No Rust ABI, `abi_stable`, `stabby`, WASM, Lua, or process plugins.
+- No plugin unloading or hot reload. Plugin libraries stay loaded for the
+  process lifetime.
+- No GPUI, Floem, or tree-sitter Rust types cross the C ABI.
+- Crate names have no project prefix: `app`, `editor`, `syntax`, `languages`,
+  `wrapper`, `runtime`.
