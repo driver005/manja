@@ -289,7 +289,7 @@ impl Shell {
             return;
         };
         self.ime_preview = None;
-        let title = prompt.kind.title();
+        let title: &'static str = prompt.kind.into();
         match (prompt.kind, prompt.find) {
             (PromptKind::Find, Some(find)) => {
                 if find.applied_selection {
@@ -648,7 +648,8 @@ impl Shell {
         let display = prompt
             .buffer
             .display_with_caret(self.ime_preview.as_deref());
-        let mut label = format!("{}: {display}", prompt.kind.title());
+        let title: &'static str = prompt.kind.into();
+        let mut label = format!("{title}: {display}");
         if let Some(find) = &prompt.find {
             let current = find.results.current_ordinal().unwrap_or(0);
             let total = find.results.len();

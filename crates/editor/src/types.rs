@@ -133,24 +133,20 @@ pub enum VisualMode {
 }
 
 /// Line ending style used for inserted newlines.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, strum::Display, strum::IntoStaticStr,
+)]
 pub enum LineEnding {
     /// Unix `\n`.
     #[default]
+    #[strum(serialize = "\n")]
     Lf,
     /// Windows `\r\n`.
+    #[strum(serialize = "\r\n")]
     CrLf,
 }
 
 impl LineEnding {
-    /// Returns the line ending as a string slice.
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Lf => "\n",
-            Self::CrLf => "\r\n",
-        }
-    }
-
     /// Returns the byte length of the line ending.
     pub const fn byte_len(self) -> usize {
         match self {
@@ -171,12 +167,6 @@ impl LineEnding {
             Self::Lf => CoreLineEnding::Lf,
             Self::CrLf => CoreLineEnding::CrLf,
         }
-    }
-}
-
-impl fmt::Display for LineEnding {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
     }
 }
 

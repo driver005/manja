@@ -148,7 +148,8 @@ fn save_as_prompt_state_prefills_existing_path() {
         parse_path(buffer.text()),
         Some(PathBuf::from("/tmp/existing.rs"))
     );
-    assert_eq!(PromptKind::SaveAs.title(), "Save as");
+    let label: &'static str = PromptKind::SaveAs.into();
+    assert_eq!(label, "Save as");
 }
 
 #[test]
@@ -202,9 +203,12 @@ fn prompt_buffer_utf16_replacement_filters_controls_and_handles_surrogates() {
 
 #[test]
 fn prompt_kinds_and_display_filter_control_preview() {
-    assert_eq!(PromptKind::Find.title(), "Find");
-    assert_eq!(PromptKind::SaveAs.title(), "Save as");
-    assert_eq!(PromptKind::Open.title(), "Open");
+    let find: &'static str = PromptKind::Find.into();
+    let save_as: &'static str = PromptKind::SaveAs.into();
+    let open: &'static str = PromptKind::Open.into();
+    assert_eq!(find, "Find");
+    assert_eq!(save_as, "Save as");
+    assert_eq!(open, "Open");
 
     let mut buffer = PromptBuffer::from_text("abc");
     buffer.move_left();

@@ -16,6 +16,7 @@
 - Crate names have no project prefix: `app`, `editor`, `syntax`, `wrapper`, `runtime`;
   language plugins use `<language>`.
 - Keep one struct per file for behavior-bearing types.
+- Enum canonical string parsing/display mappings use `strum` derive macros (`Display`, `EnumString`, `IntoStaticStr`) with `serialize` attributes; do not hand-write `match self` enum-to-string or string-to-enum functions.
 - Every production struct provides a `new` constructor and a consuming
   `destroy(self)` method for explicit removal/cleanup. Pure value structs may
   use a no-op `destroy(self)`; `Drop` remains a fallback and cleanup must be

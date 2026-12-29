@@ -50,7 +50,7 @@ impl SmokeConfig {
             None => DEFAULT_SMOKE_FRAMES,
         };
         let trigger = match trigger {
-            Some(raw) => SmokeTrigger::from_name(raw).ok_or_else(|| {
+            Some(raw) => raw.trim().parse::<SmokeTrigger>().map_err(|_| {
                 SmokeConfigError(format!(
                     "MANJA_SMOKE_TRIGGER must be one of frames, escape, close, boom; got {raw:?}"
                 ))

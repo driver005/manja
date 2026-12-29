@@ -50,7 +50,8 @@ fn trigger_names_round_trip() {
         SmokeTrigger::Close,
         SmokeTrigger::Boom,
     ] {
-        assert_eq!(SmokeTrigger::from_name(trigger.name()), Some(trigger));
+        let name: &'static str = trigger.into();
+        assert_eq!(name.parse::<SmokeTrigger>().ok(), Some(trigger));
     }
 }
 
@@ -76,10 +77,10 @@ fn parse_accepts_boundaries_aliases_and_blank_values() {
     let error = SmokeConfig::parse(None, Some("bogus")).unwrap_err();
     assert!(error.to_string().contains("frames, escape, close, boom"));
     assert_eq!(
-        SmokeTrigger::from_name(" frame "),
+        " frame ".trim().parse::<SmokeTrigger>().ok(),
         Some(SmokeTrigger::Frames)
     );
-    assert_eq!(SmokeTrigger::from_name("unknown"), None);
+    assert_eq!("unknown".parse::<SmokeTrigger>().ok(), None);
 }
 
 #[cfg(unix)]

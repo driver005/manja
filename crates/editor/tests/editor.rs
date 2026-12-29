@@ -564,7 +564,7 @@ fn display_lines_and_viewports() {
 fn crlf_line_endings_are_preserved_and_normalized() {
     let mut editor = insert_editor("a\r\nb\r\n");
     assert_eq!(editor.line_ending(), LineEnding::CrLf);
-    assert_eq!(editor.line_ending().as_str(), "\r\n");
+    assert_eq!(editor.line_ending().to_string(), "\r\n");
     assert_eq!(editor.line_ending().byte_len(), 2);
     assert_eq!(editor.text(), "a\r\nb\r\n");
     assert_eq!(editor.line(0).unwrap().text, "a");

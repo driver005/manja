@@ -8,3 +8,4 @@ publish = false
 
 [dependencies]
 floem-editor-core = { version = "=0.3.0", default-features = false }
+strum = { version = "=0.28.0", features = ["derive"] }

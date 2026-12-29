@@ -241,6 +241,7 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "runtime",
+ "strum",
 ]
 
 [[package]]
@@ -1256,6 +1257,7 @@ name = "editor"
 version = "0.1.0"
 dependencies = [
  "floem-editor-core",
+ "strum",
 ]
 
 [[package]]
@@ -4397,6 +4399,7 @@ version = "0.1.0"
 dependencies = [
  "abi",
  "libloading",
+ "strum",
 ]
 
 [[package]]

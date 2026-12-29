@@ -341,8 +341,9 @@ impl<'a> ManifestParser<'a> {
             return Err(format!("invalid api_version {api_version:?}"));
         }
         let kind_text = take_text("kind")?;
-        let kind = PluginKind::parse(&kind_text)
-            .ok_or_else(|| format!("invalid plugin kind {kind_text:?}"))?;
+        let kind: PluginKind = kind_text
+            .parse()
+            .map_err(|_| format!("invalid plugin kind {kind_text:?}"))?;
         let entry_text = take_text("entry")?;
         if entry_text.is_empty() {
             return Err("entry must not be empty".to_owned());
@@ -358,8 +359,9 @@ impl<'a> ManifestParser<'a> {
             base.join(raw_entry)
         };
         let activation_text = optional_text("activation")?.unwrap_or_else(|| "explicit".to_owned());
-        let activation = ActivationPolicy::parse(&activation_text)
-            .ok_or_else(|| format!("invalid activation policy {activation_text:?}"))?;
+        let activation: ActivationPolicy = activation_text
+            .parse()
+            .map_err(|_| format!("invalid activation policy {activation_text:?}"))?;
         let dependencies = optional_array("dependencies")?;
         for dependency in &dependencies {
             if !PluginIds::valid(dependency) {

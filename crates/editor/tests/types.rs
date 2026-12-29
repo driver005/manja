@@ -33,10 +33,12 @@ fn mode_and_visual_mode_predicates_and_defaults() {
 
 #[test]
 fn line_ending_accessors_and_display() {
-    assert_eq!(LineEnding::Lf.as_str(), "\n");
+    let lf: &'static str = LineEnding::Lf.into();
+    assert_eq!(lf, "\n");
     assert_eq!(LineEnding::Lf.byte_len(), 1);
     assert_eq!(LineEnding::Lf.to_string(), "\n");
-    assert_eq!(LineEnding::CrLf.as_str(), "\r\n");
+    let crlf: &'static str = LineEnding::CrLf.into();
+    assert_eq!(crlf, "\r\n");
     assert_eq!(LineEnding::CrLf.byte_len(), 2);
     assert_eq!(LineEnding::CrLf.to_string(), "\r\n");
     assert_eq!(LineEnding::default(), LineEnding::Lf);

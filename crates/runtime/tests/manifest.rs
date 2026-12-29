@@ -33,24 +33,26 @@ fn kind_and_activation_parse_and_render_canonical_values() {
         ("mixed", PluginKind::Mixed),
         ("general", PluginKind::General),
     ] {
-        assert_eq!(PluginKind::parse(text), Some(kind));
-        assert_eq!(kind.as_str(), text);
+        assert_eq!(text.parse::<PluginKind>().ok(), Some(kind));
+        assert_eq!(kind.to_string(), text);
+        assert_eq!(Into::<&'static str>::into(kind), text);
     }
-    assert_eq!(PluginKind::parse(""), None);
-    assert_eq!(PluginKind::parse("Language"), None);
-    assert_eq!(PluginKind::parse("other"), None);
+    assert!("".parse::<PluginKind>().is_err());
+    assert!("Language".parse::<PluginKind>().is_err());
+    assert!("other".parse::<PluginKind>().is_err());
 
     for (text, policy) in [
         ("eager", ActivationPolicy::Eager),
         ("lazy", ActivationPolicy::Lazy),
         ("explicit", ActivationPolicy::Explicit),
     ] {
-        assert_eq!(ActivationPolicy::parse(text), Some(policy));
-        assert_eq!(policy.as_str(), text);
+        assert_eq!(text.parse::<ActivationPolicy>().ok(), Some(policy));
+        assert_eq!(policy.to_string(), text);
+        assert_eq!(Into::<&'static str>::into(policy), text);
     }
-    assert_eq!(ActivationPolicy::parse(""), None);
-    assert_eq!(ActivationPolicy::parse("Eager"), None);
-    assert_eq!(ActivationPolicy::parse("manual"), None);
+    assert!("".parse::<ActivationPolicy>().is_err());
+    assert!("Eager".parse::<ActivationPolicy>().is_err());
+    assert!("manual".parse::<ActivationPolicy>().is_err());
 }
 
 #[test]

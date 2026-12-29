@@ -61,8 +61,7 @@ fn main() -> ExitCode {
             if let Some(smoke) = smoke {
                 println!(
                     "manja: smoke run complete ({} frames, trigger {})",
-                    smoke.frames,
-                    smoke.trigger.name()
+                    smoke.frames, smoke.trigger
                 );
             }
             ExitCode::SUCCESS
