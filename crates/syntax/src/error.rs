@@ -1,22 +1,45 @@
 use std::fmt;
 
+use wrapper::ManjaStatus;
+
 /// Errors returned by the syntax stack.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SyntaxError {
-    /// The requested language identifier is not in the built-in registry.
+    /// The requested language identifier was not registered by the host.
     UnknownLanguage(String),
-    /// The language is known, but its grammar feature was disabled at build
-    /// time.
+    /// A host language descriptor had a malformed layout or string.
+    InvalidDescriptor(String),
+    /// A host language descriptor carried a different plugin ABI major
+    /// version.
+    DescriptorAbiMismatch {
+        /// ABI major version expected by this plugin.
+        expected: u32,
+        /// ABI major version supplied by the descriptor.
+        actual: u32,
+    },
+    /// The descriptor did not provide a usable grammar function.
     GrammarUnavailable {
         /// Language identifier.
-        language: &'static str,
-        /// Grammar key that is not compiled into this build.
-        grammar: &'static str,
+        language: String,
+        /// Why the grammar could not be loaded.
+        message: String,
     },
-    /// A bundled query failed to compile.
+    /// The loaded grammar reported an ABI version outside the range supported
+    /// by the linked tree-sitter runtime.
+    GrammarAbiMismatch {
+        /// Language identifier.
+        language: String,
+        /// Minimum tree-sitter grammar ABI supported by this build.
+        minimum: u32,
+        /// Maximum tree-sitter grammar ABI supported by this build.
+        maximum: u32,
+        /// Grammar ABI version reported by the grammar.
+        actual: u32,
+    },
+    /// A highlight, injection, local, or tags query failed to compile.
     Query {
         /// Language identifier.
-        language: &'static str,
+        language: String,
         /// Query kind (`highlights`, `injections`, `locals`, or `tags`).
         kind: &'static str,
         /// Parser query error message.
@@ -56,15 +79,52 @@ pub enum SyntaxError {
     Highlight(String),
 }
 
+impl SyntaxError {
+    /// Maps this error to the closest Manja plugin ABI status code.
+    #[must_use]
+    pub fn status_code(&self) -> i32 {
+        match self {
+            SyntaxError::UnknownLanguage(_) => ManjaStatus::NOT_FOUND,
+            SyntaxError::InvalidDescriptor(_) => ManjaStatus::INVALID_ARGUMENT,
+            SyntaxError::DescriptorAbiMismatch { .. } | SyntaxError::GrammarAbiMismatch { .. } => {
+                ManjaStatus::ABI_MISMATCH
+            }
+            SyntaxError::GrammarUnavailable { .. }
+            | SyntaxError::Query { .. }
+            | SyntaxError::StaleVersion { .. }
+            | SyntaxError::InvalidEdit(_)
+            | SyntaxError::InvalidRange { .. }
+            | SyntaxError::TextLengthMismatch { .. } => ManjaStatus::INVALID_ARGUMENT,
+            SyntaxError::ParseFailed | SyntaxError::Highlight(_) => ManjaStatus::INTERNAL,
+        }
+    }
+}
+
 impl fmt::Display for SyntaxError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SyntaxError::UnknownLanguage(language) => {
                 write!(f, "unknown language: {language}")
             }
-            SyntaxError::GrammarUnavailable { language, grammar } => write!(
+            SyntaxError::InvalidDescriptor(message) => {
+                write!(f, "invalid language descriptor: {message}")
+            }
+            SyntaxError::DescriptorAbiMismatch { expected, actual } => write!(
                 f,
-                "grammar `{grammar}` for language `{language}` is not enabled in this build"
+                "language descriptor ABI mismatch: expected major {expected}, got {actual}"
+            ),
+            SyntaxError::GrammarUnavailable { language, message } => write!(
+                f,
+                "grammar for language `{language}` is unavailable: {message}"
+            ),
+            SyntaxError::GrammarAbiMismatch {
+                language,
+                minimum,
+                maximum,
+                actual,
+            } => write!(
+                f,
+                "grammar for language `{language}` reports ABI {actual}, supported range is {minimum}..={maximum}"
             ),
             SyntaxError::Query {
                 language,

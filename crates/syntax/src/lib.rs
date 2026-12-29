@@ -1,86 +1,70 @@
-//! Independent incremental tree-sitter parsing and highlighting service.
+//! Incremental tree-sitter syntax plugin and pure-Rust engine.
 //!
-//! `syntax` has no GPUI, editor, or UI dependencies. It consumes a
-//! read-only [`TextSnapshot`] (implemented for `floem_rope::Rope`, `str`, and
-//! `String`), keeps only parse trees and caller versions, and returns immutable
-//! [`SyntaxSnapshot`] values containing byte-range highlight spans with
-//! semantic names (never colors), indentation folds, and optional outline
-//! entries.
+//! `syntax` builds as both an `rlib` and a C ABI `cdylib` plugin with ID
+//! `syntax.tree-sitter`. The plugin exports
+//! [`manja_plugin_descriptor_v1`] and implements the
+//! `ManjaSyntaxServiceV1` contract from `include/manja/plugin.h`.
 //!
-//! # Editor integration sketch
+//! Language data comes only from the host: `create_session` resolves the
+//! requested language through `host->find_language`, validates the descriptor
+//! grammar ABI, compiles the host-supplied highlight/injection queries, and
+//! parses document text read through `host->document_length` /
+//! `host->document_read`. The plugin never keeps a second authoritative copy of
+//! document text and never imports the `languages` crate or a static language
+//! registry.
 //!
-//! ```no_run
-//! use floem_rope::Rope;
-//! use syntax::{ByteEdit, SnapshotOptions, SyntaxService};
+//! # FFI lifecycle
 //!
-//! let mut rope = Rope::from("fn main() {}\n");
-//! let mut session = SyntaxService::new()
-//!     .open("rust", 1, &rope)
-//!     .expect("rust grammar available");
+//! 1. The host calls the exported descriptor's `activate(host)`.
+//! 2. Activation validates and stores the host API table and registers the
+//!    syntax service vtable through `host->register_syntax_service`.
+//! 3. The host calls `create_session`, `apply_edit`, `highlight`, and
+//!    `destroy_session` from any thread. Session state is guarded by a
+//!    thread-safe table and every entry point catches panics.
+//! 4. `deactivate()` clears all sessions and service state.
 //!
-//! let old = rope.clone();
-//! rope.edit(12..12, "\n    let x = 1;");
-//! session
-//!     .apply_byte_edit(2, ByteEdit::insert(12, 15), &old, &rope)
-//!     .expect("valid edit");
+//! # Edit fallback
 //!
-//! let visible = 0..rope.len();
-//! let snapshot = session
-//!     .snapshot(&rope, SnapshotOptions::visible(visible))
-//!     .expect("snapshot");
-//! for span in snapshot.highlights().spans() {
-//!     let _name = snapshot.highlight_name(span.highlight);
-//! }
-//! ```
+//! `apply_edit` applies an incremental tree-sitter edit when both the old and
+//! new document versions are readable through the host document callbacks. If
+//! either version is not readable, the session is marked dirty, records the
+//! target version and expected length, and reparses from host text on the next
+//! `highlight` call.
 //!
-//! # Threading
+//! # Pure-Rust API
 //!
-//! [`SyntaxSession`], [`SyntaxSnapshot`], [`HighlightSet`], and
-//! [`SyntaxService`] are `Send + Sync`. Snapshots are immutable and cheap to
-//! clone (`Arc`). The UI thread can hold a snapshot while a worker parses a
-//! newer version, then discard worker results whose
-//! [`SyntaxSnapshot::version`] does not match the document version (or reject
-//! them up front with [`SyntaxSession::snapshot_at`]).
-//!
-//! # Limitations
-//!
-//! * `tree-sitter-highlight`'s `Highlighter` requires one contiguous `&[u8]`
-//!   source and reparses the document. The rope-backed snapshot path therefore
-//!   walks the compiled highlight/injection queries over the session's
-//!   already-parsed tree using a chunked text provider, and supports
-//!   injections, injection language properties, content ranges, and combined
-//!   injections. Locals are configured on `HighlightConfiguration` and fully
-//!   applied only on the contiguous [`SyntaxSnapshot::highlight_contiguous`]
-//!   path.
-//! * `tree-sitter-highlight` cannot restrict highlighting to a visible byte
-//!   range; [`SyntaxSnapshot::highlights_in`] and
-//!   [`SnapshotOptions::visible`] use tree-sitter query byte ranges on the
-//!   stored tree instead.
-//! * Folds are indentation-based rather than grammar-specific. Outline entries
-//!   come from bundled `tags.scm` files where present.
-//! * The contiguous `Highlighter` path maps captures through the canonical
-//!   `tree-sitter-highlight` name list, so non-standard capture names (such as
-//!   Markdown's `text.title`) are only available from the snapshot query path.
-//! * `SyntaxSnapshot::highlights_in` trusts that the supplied text snapshot
-//!   belongs to the same document version as the snapshot; it validates only
-//!   the byte length.
+//! [`SyntaxSession`], [`SyntaxService`], [`SyntaxSnapshot`], and
+//! [`HighlightSet`] remain available for tests and embedded use. They accept a
+//! host-compatible [`wrapper::ManjaLanguageDescriptorV1`] and any
+//! [`TextSnapshot`] (`str`, `String`, `floem_rope::Rope`, or the host-backed
+//! document view used by the FFI service).
 
 mod edit;
 mod error;
 mod folds;
-mod grammar;
 mod highlight;
+mod host;
+mod plugin;
 mod runtime;
 mod session;
 mod snapshot;
 mod text;
 
+use wrapper::ManjaPluginDescriptorV1;
+
 pub use edit::{ByteEdit, TextEdit};
 pub use error::SyntaxError;
-pub use grammar::available_grammar_keys;
+pub use plugin::SyntaxPlugin;
 pub use session::{SyntaxService, SyntaxSession};
 pub use snapshot::{
     FoldRegion, HighlightId, HighlightSet, HighlightSpan, OutlineItem, SnapshotOptions,
     SyntaxSnapshot,
 };
 pub use text::{LineColumn, TextSnapshot};
+
+/// Exported C ABI plugin entry point returning the static `syntax.tree-sitter`
+/// descriptor.
+#[unsafe(no_mangle)]
+pub extern "C" fn manja_plugin_descriptor_v1() -> *const ManjaPluginDescriptorV1 {
+    SyntaxPlugin::descriptor()
+}

@@ -4,36 +4,44 @@ First-party source in this crate is licensed GPL-3.0-or-later, matching the
 workspace. No Zed source, Lapce application code, or GPL editor implementation
 is copied here.
 
+`syntax` builds as an `rlib` plus a `cdylib` C ABI plugin with ID
+`syntax.tree-sitter`. It does not depend on `languages`, the plugin runtime,
+or GPUI. Language IDs, grammar pointers, and query text arrive only through the
+host-owned `ManjaLanguageDescriptorV1` returned by `host->find_language`.
+
 ## Dependencies
 
 | Crate | Exact version | Source | License | Role |
 |---|---|---|---|---|
-| `languages` | workspace path | first-party Manja crate | GPL-3.0-or-later | Language definitions, file associations, bundled query text and provenance |
-| `floem_rope` | `=0.3.0` | crates.io, https://github.com/lapce/floem (derived from xi-editor's rope) | Apache-2.0 | Authoritative rope type accepted via the `TextSnapshot` trait |
-| `tree-sitter` | `=0.25.10` | official `tree-sitter/tree-sitter` | MIT | Parsing, `InputEdit`, `Query`/`QueryCursor`, streaming text callback |
-| `tree-sitter-highlight` | `=0.25.10` | official `tree-sitter/tree-sitter` | MIT | `HighlightConfiguration` (highlights/injections/locals validation and configuration) and contiguous `Highlighter` path |
+| `wrapper` | workspace path | first-party Manja crate | GPL-3.0-or-later | C ABI type definitions mirrored from `include/manja/plugin.h` |
+| `floem_rope` | `=0.3.0` | crates.io, https://github.com/lapce/floem (derived from xi-editor's rope) | Apache-2.0 | Rope type accepted via the pure-Rust `TextSnapshot` trait |
+| `tree-sitter` | `=0.25.10` | official `tree-sitter/tree-sitter` | MIT | Parsing, `InputEdit`, `Query`/`QueryCursor`, streaming text callback, `TSLanguage` loading |
+| `tree-sitter-highlight` | `=0.25.10` | official `tree-sitter/tree-sitter` | MIT | `HighlightConfiguration` validation/configuration for host-supplied highlight, injection, and locals queries |
 
-## Grammar crates
+## Test/dev grammar crates
 
-Each grammar crate is an optional dependency gated by a same-named Cargo
-feature (all enabled by default) and is loaded in `src/grammar.rs`. All are
-MIT-licensed and are the official `tree-sitter-*` crates matching the query
-provenance recorded in `crates/languages/UPSTREAM.md`.
+Grammar crates are development-only fixtures for tests and benchmarks; the
+production plugin receives grammar pointers from the host language plugin.
+They are not linked into the syntax plugin path.
 
-| Feature / grammar key | Exact crate version | License |
-|---|---|---|
-| `rust` | `tree-sitter-rust = 0.24.2` | MIT |
-| `json` | `tree-sitter-json = 0.24.8` | MIT |
-| `markdown` (`markdown`, `markdown_inline`) | `tree-sitter-md = 0.5.4` (default features off) | MIT |
-| `toml` | `tree-sitter-toml-ng = 0.7.0` | MIT |
-| `typescript` (`typescript`, `tsx`) | `tree-sitter-typescript = 0.23.2` | MIT |
-| `python` | `tree-sitter-python = 0.25.0` | MIT |
-| `yaml` | `tree-sitter-yaml = 0.7.2` | MIT |
-| `bash` | `tree-sitter-bash = 0.25.1` | MIT |
-| `javascript` | `tree-sitter-javascript = 0.25.0` | MIT |
-| `css` | `tree-sitter-css = 0.23.2` | MIT |
-| `html` | `tree-sitter-html = 0.23.2` | MIT |
+| Dev dependency | Exact version | License | Fixture use |
+|---|---|---|---|
+| `tree-sitter-rust` | `tree-sitter-rust = 0.24.2` | MIT | Rust highlight/injection/tag query and grammar fixtures |
+| `tree-sitter-json` | `tree-sitter-json = 0.24.8` | MIT | ABI-14 grammar compatibility fixture |
+| `tree-sitter-md` (default features off) | `tree-sitter-md = 0.5.4` | MIT | Markdown injection fixture |
 
-Query assets are not duplicated here; they come from `languages`
-(including their MIT license notices under
-`crates/languages/assets/licenses/`).
+Query assets in production are not duplicated here; they come from the host
+language descriptor (including their MIT license notices under
+`crates/languages/assets/licenses/`). The fixture grammars use the MIT-licensed
+official `tree-sitter-*` crates.
+
+## Grammar ABI note
+
+The host descriptor's `grammar_abi_version` is expected to be the plugin
+contract value (`PluginAbi::GRAMMAR_ABI_VERSION`, 15). The actual `TSLanguage`
+returned by `get_grammar` may report an older compatible tree-sitter grammar
+ABI; validation uses tree-sitter's supported range
+(`MIN_COMPATIBLE_LANGUAGE_VERSION..=LANGUAGE_VERSION`, currently 13 through
+15) rather than requiring exact equality with 15. For example, the pinned JSON,
+CSS, HTML, TOML, TypeScript/TSX, and YAML grammar crates report grammar ABI 14
+and are accepted.

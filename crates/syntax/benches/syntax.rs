@@ -2,31 +2,74 @@ use std::hint::black_box;
 use std::time::Instant;
 
 use floem_rope::Rope;
-use syntax::{ByteEdit, SnapshotOptions, SyntaxService, TextSnapshot};
+use syntax::{ByteEdit, SnapshotOptions, SyntaxService, SyntaxSession, TextSnapshot};
+use wrapper::{ManjaLanguageDescriptorV1, ManjaString, PluginAbi};
 
-fn rust_source(repeats: usize) -> String {
-    let mut source = String::new();
-    for index in 0..repeats {
-        source.push_str(&format!(
-            "/// Computes value {index}.\npub fn compute_{index}(input: i64) -> i64 {{\n    let doubled = input * 2;\n    if doubled > {index} {{\n        doubled + 1\n    }} else {{\n        doubled - 1\n    }}\n}}\n\n"
-        ));
-    }
-    source
+struct RustFixture {
+    descriptor: ManjaLanguageDescriptorV1,
+    _id: String,
+    _highlights: String,
+    _injections: String,
+    _tags: String,
 }
 
-fn measure(label: &str, iterations: usize, mut run: impl FnMut()) {
-    run();
-    let start = Instant::now();
-    for _ in 0..iterations {
-        run();
+impl RustFixture {
+    fn new() -> Self {
+        let id = "rust".to_owned();
+        let highlights = tree_sitter_rust::HIGHLIGHTS_QUERY.to_owned();
+        let injections = tree_sitter_rust::INJECTIONS_QUERY.to_owned();
+        let tags = tree_sitter_rust::TAGS_QUERY.to_owned();
+        let mut descriptor = ManjaLanguageDescriptorV1::empty();
+        descriptor.id = ManjaString::from_text(&id);
+        descriptor.highlights_query = ManjaString::from_text(&highlights);
+        descriptor.injections_query = ManjaString::from_text(&injections);
+        descriptor.tags_query = ManjaString::from_text(&tags);
+        descriptor.grammar_abi_version = PluginAbi::GRAMMAR_ABI_VERSION;
+        descriptor.get_grammar = Some(Self::grammar);
+        Self {
+            descriptor,
+            _id: id,
+            _highlights: highlights,
+            _injections: injections,
+            _tags: tags,
+        }
     }
-    let elapsed = start.elapsed();
-    let per_iteration = elapsed.as_secs_f64() * 1000.0 / iterations as f64;
-    println!("{label}: {per_iteration:.3} ms/iteration ({iterations} iterations)");
+
+    unsafe extern "C" fn grammar() -> *const std::ffi::c_void {
+        let grammar = tree_sitter_rust::LANGUAGE.into_raw();
+        // SAFETY: official grammar function returns a static language pointer.
+        unsafe { grammar() }.cast::<std::ffi::c_void>()
+    }
+
+    fn source(repeats: usize) -> String {
+        let mut source = String::new();
+        for index in 0..repeats {
+            source.push_str(&format!(
+                "/// Computes value {index}.\npub fn compute_{index}(input: i64) -> i64 {{\n    let doubled = input * 2;\n    if doubled > {index} {{\n        doubled + 1\n    }} else {{\n        doubled - 1\n    }}\n}}\n\n"
+            ));
+        }
+        source
+    }
+}
+
+struct Measure;
+
+impl Measure {
+    fn run(label: &str, iterations: usize, mut operation: impl FnMut()) {
+        operation();
+        let start = Instant::now();
+        for _ in 0..iterations {
+            operation();
+        }
+        let elapsed = start.elapsed();
+        let per_iteration = elapsed.as_secs_f64() * 1000.0 / iterations as f64;
+        println!("{label}: {per_iteration:.3} ms/iteration ({iterations} iterations)");
+    }
 }
 
 fn main() {
-    let source = rust_source(120);
+    let fixture = RustFixture::new();
+    let source = RustFixture::source(120);
     let rope = Rope::from(source.as_str());
     let len = rope.len();
     let mid = len / 2;
@@ -38,14 +81,15 @@ fn main() {
 
     println!("document: {len} bytes, {} lines", rope.lines(..).count());
     let service = SyntaxService::new();
+    let descriptor = &fixture.descriptor;
 
-    measure("parse/init (rope)", 20, || {
-        let session = service.open("rust", 1, &rope).expect("open");
+    Measure::run("parse/init (rope)", 20, || {
+        let session = service.open(descriptor, 1, &rope).expect("open");
         black_box(session.tree().root_node().child_count());
     });
 
-    measure("parse/reparse incremental edit (rope)", 200, || {
-        let mut session = service.open("rust", 1, &rope).expect("open");
+    Measure::run("parse/reparse incremental edit (rope)", 200, || {
+        let mut session = SyntaxSession::from_descriptor(descriptor, 1, &rope).expect("open");
         let mut current = rope.clone();
         for (next_version, round) in (2u64..).zip(0..4) {
             let old = current.clone();
@@ -74,8 +118,8 @@ fn main() {
         black_box(session.tree().root_node().child_count());
     });
 
-    let session = service.open("rust", 1, &rope).expect("open");
-    measure("highlight full snapshot (rope)", 50, || {
+    let session = SyntaxSession::from_descriptor(descriptor, 1, &rope).expect("open");
+    Measure::run("highlight full snapshot (rope)", 50, || {
         let snapshot = session
             .snapshot(&rope, SnapshotOptions::full())
             .expect("snapshot");
@@ -87,14 +131,14 @@ fn main() {
         .find(|offset| rope.is_char_boundary(*offset))
         .map(|start| start..(visible.end.min(len)))
         .unwrap_or(0..len);
-    measure("highlight visible 1KiB snapshot (rope)", 200, || {
+    Measure::run("highlight visible 1KiB snapshot (rope)", 200, || {
         let snapshot = session
             .snapshot(&rope, SnapshotOptions::visible(visible.clone()))
             .expect("snapshot");
         black_box(snapshot.highlights().spans().len());
     });
 
-    measure("highlight contiguous tree-sitter-highlight", 20, || {
+    Measure::run("highlight contiguous query walker", 20, || {
         let highlights = session.highlight_contiguous(&source).expect("highlights");
         black_box(highlights.spans().len());
     });

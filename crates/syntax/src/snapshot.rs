@@ -5,9 +5,9 @@ use std::sync::Arc;
 use tree_sitter::Tree;
 
 use crate::SyntaxError;
-use crate::highlight::{collect_highlights, highlight_contiguous};
-use crate::runtime::LanguageRuntime;
-use crate::text::{TextSnapshot, validate_range};
+use crate::highlight::HighlightBuilder;
+use crate::runtime::{LanguageRuntime, RuntimeResolver};
+use crate::text::{TextSnapshot, TextSnapshotExt};
 
 /// Semantic highlight identifier local to a [`HighlightSet`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -172,10 +172,11 @@ impl SnapshotOptions {
 
 struct SnapshotInner {
     version: u64,
-    language_id: &'static str,
+    language_id: String,
     text_len: usize,
     has_errors: bool,
-    runtime: &'static LanguageRuntime,
+    runtime: Arc<LanguageRuntime>,
+    resolver: Arc<dyn RuntimeResolver>,
     tree: Tree,
     highlights: HighlightSet,
     folds: Vec<FoldRegion>,
@@ -209,9 +210,10 @@ impl SyntaxSnapshot {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn new(
         version: u64,
-        language_id: &'static str,
+        language_id: String,
         text_len: usize,
-        runtime: &'static LanguageRuntime,
+        runtime: Arc<LanguageRuntime>,
+        resolver: Arc<dyn RuntimeResolver>,
         tree: Tree,
         highlights: HighlightSet,
         folds: Vec<FoldRegion>,
@@ -225,6 +227,7 @@ impl SyntaxSnapshot {
                 text_len,
                 has_errors,
                 runtime,
+                resolver,
                 tree,
                 highlights,
                 folds,
@@ -239,8 +242,8 @@ impl SyntaxSnapshot {
     }
 
     /// Canonical language identifier.
-    pub fn language_id(&self) -> &'static str {
-        self.inner.language_id
+    pub fn language_id(&self) -> &str {
+        &self.inner.language_id
     }
 
     /// Document length in bytes at snapshot time.
@@ -289,15 +292,20 @@ impl SyntaxSnapshot {
                 actual: text.len(),
             });
         }
-        validate_range(&range, text)?;
-        collect_highlights(self.inner.runtime, &self.inner.tree, text, range)
+        text.validate_range(&range)?;
+        HighlightBuilder::collect(
+            self.inner.runtime.as_ref(),
+            &self.inner.tree,
+            text,
+            range,
+            self.inner.resolver.as_ref(),
+        )
     }
 
-    /// Highlights a whole contiguous document with `tree-sitter-highlight`'s
-    /// `Highlighter`, including its injection and locals handling.
+    /// Highlights a contiguous whole document from the stored tree.
     ///
-    /// This path requires contiguous UTF-8 text. Prefer [`Self::highlights_in`]
-    /// for rope-backed snapshots.
+    /// This path walks the compiled highlight and injection queries directly;
+    /// it does not retain or copy the document text.
     pub fn highlight_contiguous(&self, text: &str) -> Result<HighlightSet, SyntaxError> {
         if text.len() != self.inner.text_len {
             return Err(SyntaxError::TextLengthMismatch {
@@ -305,7 +313,13 @@ impl SyntaxSnapshot {
                 actual: text.len(),
             });
         }
-        highlight_contiguous(self.inner.runtime, text)
+        HighlightBuilder::collect(
+            self.inner.runtime.as_ref(),
+            &self.inner.tree,
+            text,
+            0..text.len(),
+            self.inner.resolver.as_ref(),
+        )
     }
 
     /// Indentation-based fold regions computed at snapshot time.

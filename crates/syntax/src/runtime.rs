@@ -1,18 +1,13 @@
-use std::collections::HashMap;
-use std::sync::{Mutex, OnceLock};
+use std::mem::size_of;
+use std::sync::Arc;
 
-use languages::{LanguageDefinition, QuerySource, builtin_registry};
 use tree_sitter::{Language, Query, QueryError};
 use tree_sitter_highlight::HighlightConfiguration;
+use wrapper::{ManjaLanguageDescriptorV1, PluginAbi};
 
 use crate::SyntaxError;
-use crate::grammar::language_for_grammar;
 
-/// Canonical semantic highlight names recognized by `tree-sitter-highlight`.
-///
-/// The contiguous `Highlighter` path maps its `Highlight` indices into this
-/// list. The snapshot query walker uses the full capture name instead and
-/// keeps compound names such as `function.method` intact.
+/// Standard semantic capture names understood by `tree-sitter-highlight`.
 pub(crate) const STANDARD_HIGHLIGHT_NAMES: &[&str] = &[
     "attribute",
     "boolean",
@@ -69,165 +64,223 @@ pub(crate) const STANDARD_HIGHLIGHT_NAMES: &[&str] = &[
     "variable.parameter",
 ];
 
-/// Compiled, immutable runtime for one language.
+/// Owned, validated grammar handle loaded from a host language descriptor.
+pub(crate) struct GrammarHandle {
+    language: Language,
+}
+
+impl GrammarHandle {
+    /// Loads the grammar pointer advertised by `descriptor`.
+    ///
+    /// The host contract specifies that `get_grammar` returns a borrowed
+    /// `TSLanguage` pointer valid for the process lifetime. This method
+    /// validates that the pointer is present, non-null, and reports the
+    /// required tree-sitter grammar ABI before wrapping it in a
+    /// [`Language`].
+    pub(crate) fn load(descriptor: &ManjaLanguageDescriptorV1) -> Result<Self, SyntaxError> {
+        let language_id = descriptor
+            .id
+            .to_str()
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| {
+                SyntaxError::InvalidDescriptor("language id must be non-empty UTF-8".into())
+            })?
+            .to_owned();
+        let declared = PluginAbi::GRAMMAR_ABI_VERSION;
+        if descriptor.grammar_abi_version != declared {
+            return Err(SyntaxError::InvalidDescriptor(format!(
+                "language `{language_id}` descriptor grammar_abi_version {} does not match {declared}",
+                descriptor.grammar_abi_version
+            )));
+        }
+        let get_grammar =
+            descriptor
+                .get_grammar
+                .ok_or_else(|| SyntaxError::GrammarUnavailable {
+                    language: language_id.clone(),
+                    message: "descriptor has no get_grammar function".into(),
+                })?;
+        // SAFETY: the host descriptor contract guarantees `get_grammar`
+        // returns a borrowed `TSLanguage` pointer that stays valid for the
+        // process lifetime.
+        let raw = unsafe { get_grammar() };
+        if raw.is_null() {
+            return Err(SyntaxError::GrammarUnavailable {
+                language: language_id,
+                message: "get_grammar returned null".into(),
+            });
+        }
+        // SAFETY: `raw` is non-null and points to a borrowed static grammar
+        // supplied by a tree-sitter grammar library.
+        let language = unsafe { Language::from_raw(raw.cast::<tree_sitter::ffi::TSLanguage>()) };
+        let actual = language.abi_version();
+        let minimum = tree_sitter::MIN_COMPATIBLE_LANGUAGE_VERSION;
+        let maximum = tree_sitter::LANGUAGE_VERSION;
+        if !(minimum..=maximum).contains(&actual) {
+            return Err(SyntaxError::GrammarAbiMismatch {
+                language: language_id,
+                minimum: minimum as u32,
+                maximum: maximum as u32,
+                actual: actual as u32,
+            });
+        }
+        Ok(Self { language })
+    }
+
+    /// Returns the borrowed tree-sitter language.
+    pub(crate) fn language(&self) -> &Language {
+        &self.language
+    }
+
+    /// Consumes the handle and returns the tree-sitter language.
+    pub(crate) fn into_language(self) -> Language {
+        self.language
+    }
+}
+
+/// Compiled, immutable runtime for one language descriptor.
 pub(crate) struct LanguageRuntime {
-    pub(crate) definition: &'static LanguageDefinition,
+    pub(crate) id: String,
     pub(crate) language: Language,
+    #[allow(dead_code)]
     pub(crate) highlight_config: HighlightConfiguration,
     pub(crate) highlight_query: Option<Query>,
     pub(crate) injection_query: Option<Query>,
     pub(crate) tags_query: Option<Query>,
 }
 
-fn query_error(language: &'static str, kind: &'static str, error: QueryError) -> SyntaxError {
-    SyntaxError::Query {
-        language,
-        kind,
-        message: format!(
-            "{} at row {}, column {} (offset {})",
-            error.message, error.row, error.column, error.offset
-        ),
+impl LanguageRuntime {
+    /// Copies and validates a host-owned language descriptor through its raw
+    /// pointer, then compiles its queries.
+    pub(crate) fn from_descriptor_ptr(
+        pointer: *const ManjaLanguageDescriptorV1,
+    ) -> Result<Self, SyntaxError> {
+        if pointer.is_null() {
+            return Err(SyntaxError::InvalidDescriptor(
+                "language descriptor pointer is null".into(),
+            ));
+        }
+        // Read only the leading `struct_size` field first so a shorter older
+        // layout is rejected before the full V1 structure is copied.
+        // SAFETY: the host guarantees `pointer` is valid for reads.
+        let struct_size = unsafe { std::ptr::addr_of!((*pointer).struct_size).read() };
+        if struct_size < size_of::<ManjaLanguageDescriptorV1>() as u32 {
+            return Err(SyntaxError::InvalidDescriptor(format!(
+                "language descriptor struct_size {struct_size} is smaller than {}",
+                size_of::<ManjaLanguageDescriptorV1>()
+            )));
+        }
+        // SAFETY: `struct_size` covers the complete V1 layout.
+        let descriptor = unsafe { *pointer };
+        Self::from_descriptor(&descriptor)
     }
-}
 
-fn compile_query(
-    definition: &'static LanguageDefinition,
-    kind: &'static str,
-    source: Option<&QuerySource>,
-    language: &Language,
-) -> Result<Option<Query>, SyntaxError> {
-    match source {
-        Some(source) => Query::new(language, source.text)
+    /// Validates a host language descriptor and compiles all query sources.
+    pub(crate) fn from_descriptor(
+        descriptor: &ManjaLanguageDescriptorV1,
+    ) -> Result<Self, SyntaxError> {
+        if descriptor.struct_size < size_of::<ManjaLanguageDescriptorV1>() as u32 {
+            return Err(SyntaxError::InvalidDescriptor(format!(
+                "language descriptor struct_size {} is smaller than {}",
+                descriptor.struct_size,
+                size_of::<ManjaLanguageDescriptorV1>()
+            )));
+        }
+        if descriptor.abi_major != PluginAbi::MAJOR {
+            return Err(SyntaxError::DescriptorAbiMismatch {
+                expected: PluginAbi::MAJOR,
+                actual: descriptor.abi_major,
+            });
+        }
+        let id = descriptor
+            .id
+            .to_str()
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| {
+                SyntaxError::InvalidDescriptor("language id must be non-empty UTF-8".into())
+            })?
+            .to_owned();
+
+        let highlights = Self::query_text(descriptor.highlights_query, "highlights")?;
+        let injections = Self::query_text(descriptor.injections_query, "injections")?;
+        let locals = Self::query_text(descriptor.locals_query, "locals")?;
+        let tags = Self::query_text(descriptor.tags_query, "tags")?;
+
+        let grammar = GrammarHandle::load(descriptor)?;
+        let highlight_query = Self::compile_query(&id, "highlights", &highlights, &grammar)?;
+        let injection_query = Self::compile_query(&id, "injections", &injections, &grammar)?;
+        let tags_query = if tags.is_empty() {
+            None
+        } else {
+            Query::new(grammar.language(), &tags).ok()
+        };
+        let mut highlight_config = HighlightConfiguration::new(
+            grammar.language().clone(),
+            id.clone(),
+            &highlights,
+            &injections,
+            &locals,
+        )
+        .map_err(|error| Self::query_error(&id, "tree-sitter-highlight", error))?;
+        highlight_config.configure(STANDARD_HIGHLIGHT_NAMES);
+
+        Ok(Self {
+            id,
+            language: grammar.into_language(),
+            highlight_config,
+            highlight_query,
+            injection_query,
+            tags_query,
+        })
+    }
+
+    fn query_text(value: wrapper::ManjaString, kind: &'static str) -> Result<String, SyntaxError> {
+        value.to_str().map(str::to_owned).ok_or_else(|| {
+            SyntaxError::InvalidDescriptor(format!("{kind} query is not valid UTF-8"))
+        })
+    }
+
+    fn compile_query(
+        language_id: &str,
+        kind: &'static str,
+        source: &str,
+        grammar: &GrammarHandle,
+    ) -> Result<Option<Query>, SyntaxError> {
+        if source.is_empty() {
+            return Ok(None);
+        }
+        Query::new(grammar.language(), source)
             .map(Some)
-            .map_err(|error| query_error(definition.id, kind, error)),
-        None => Ok(None),
+            .map_err(|error| Self::query_error(language_id, kind, error))
     }
-}
 
-fn build_runtime(definition: &'static LanguageDefinition) -> Result<LanguageRuntime, SyntaxError> {
-    let language =
-        language_for_grammar(definition.grammar).ok_or(SyntaxError::GrammarUnavailable {
-            language: definition.id,
-            grammar: definition.grammar,
-        })?;
-
-    let queries = &definition.queries;
-    let highlight_query = compile_query(
-        definition,
-        "highlights",
-        queries.highlights.as_ref(),
-        &language,
-    )?;
-    let injection_query = compile_query(
-        definition,
-        "injections",
-        queries.injections.as_ref(),
-        &language,
-    )?;
-    let tags_query = match queries.tags.as_ref() {
-        Some(source) => Query::new(&language, source.text).ok(),
-        None => None,
-    };
-
-    let highlights = queries
-        .highlights
-        .as_ref()
-        .map(|source| source.text)
-        .unwrap_or("");
-    let injections = queries
-        .injections
-        .as_ref()
-        .map(|source| source.text)
-        .unwrap_or("");
-    let locals = queries
-        .locals
-        .as_ref()
-        .map(|source| source.text)
-        .unwrap_or("");
-
-    let mut highlight_config = HighlightConfiguration::new(
-        language.clone(),
-        definition.id,
-        highlights,
-        injections,
-        locals,
-    )
-    .map_err(|error| query_error(definition.id, "tree-sitter-highlight", error))?;
-    highlight_config.configure(STANDARD_HIGHLIGHT_NAMES);
-
-    Ok(LanguageRuntime {
-        definition,
-        language,
-        highlight_config,
-        highlight_query,
-        injection_query,
-        tags_query,
-    })
-}
-
-fn runtime_cache() -> &'static Mutex<HashMap<&'static str, &'static LanguageRuntime>> {
-    static CACHE: OnceLock<Mutex<HashMap<&'static str, &'static LanguageRuntime>>> =
-        OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-pub(crate) fn runtime_for(language: &str) -> Result<&'static LanguageRuntime, SyntaxError> {
-    let definition = builtin_registry()
-        .get(language)
-        .ok_or_else(|| SyntaxError::UnknownLanguage(language.to_string()))?;
-    runtime_for_definition(definition)
-}
-
-fn runtime_for_definition(
-    definition: &'static LanguageDefinition,
-) -> Result<&'static LanguageRuntime, SyntaxError> {
-    let cache = runtime_cache();
-    {
-        let guard = cache
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(runtime) = guard.get(definition.id) {
-            return Ok(*runtime);
+    fn query_error(language: &str, kind: &'static str, error: QueryError) -> SyntaxError {
+        SyntaxError::Query {
+            language: language.to_owned(),
+            kind,
+            message: format!(
+                "{} at row {}, column {} (offset {})",
+                error.message, error.row, error.column, error.offset
+            ),
         }
     }
-
-    let runtime = build_runtime(definition)?;
-    let leaked: &'static LanguageRuntime = Box::leak(Box::new(runtime));
-    let mut guard = cache
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let runtime = *guard.entry(definition.id).or_insert(leaked);
-    Ok(runtime)
 }
 
-/// Maps an injection language name or alias to a canonical language identifier.
-pub(crate) fn canonical_language_id(name: &str) -> Option<&'static str> {
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    if let Some(definition) = builtin_registry().get(trimmed) {
-        return Some(definition.id);
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    let alias = match lower.as_str() {
-        "sh" | "shell" | "shellscript" | "zsh" => "bash",
-        "js" | "jsx" | "node" => "javascript",
-        "ts" => "typescript",
-        "py" => "python",
-        "yml" => "yaml",
-        "md" => "markdown",
-        "jsonc" => "json",
-        _ => return None,
-    };
-    builtin_registry()
-        .get(alias)
-        .map(|definition| definition.id)
+/// Resolves injected language identifiers to compiled runtimes.
+///
+/// The FFI service resolves through the host's `find_language` callback; the
+/// pure-Rust API uses [`EmptyResolver`] so it never depends on a static
+/// registry.
+pub(crate) trait RuntimeResolver: Send + Sync {
+    /// Returns the compiled runtime for `language_id`, when available.
+    fn resolve(&self, language_id: &str) -> Option<Arc<LanguageRuntime>>;
 }
 
-/// Resolves an injection language name to its runtime, if the grammar is
-/// available in this build.
-pub(crate) fn resolve_runtime(name: &str) -> Option<&'static LanguageRuntime> {
-    let id = canonical_language_id(name)?;
-    runtime_for(id).ok()
+/// Resolver used by the pure-Rust API when no host language registry exists.
+pub(crate) struct EmptyResolver;
+
+impl RuntimeResolver for EmptyResolver {
+    fn resolve(&self, _language_id: &str) -> Option<Arc<LanguageRuntime>> {
+        None
+    }
 }
