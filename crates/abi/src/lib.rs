@@ -10,6 +10,8 @@ mod consts;
 mod types;
 pub use consts::*;
 pub use types::*;
+mod glue;
+pub use glue::*;
 impl ManjaString {
     /// Empty borrowed string.
     #[must_use]
@@ -130,5 +132,3 @@ macro_rules! export_plugin_descriptor {
         }
     };
 }
-mod glue;
-pub use glue::*;

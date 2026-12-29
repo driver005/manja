@@ -74,10 +74,12 @@ impl PluginRuntime {
         PluginManifest::from_file(manifest_path)
     }
 
-    /// Loads every immediate plugin subdirectory containing `plugin.toml`.
+    /// Loads every plugin directory containing `plugin.toml` below `directory`.
     ///
-    /// Subdirectories are visited in sorted path order and registered in the
-    /// inactive state. Entries that are not directories or that lack a
+    /// Directories are traversed recursively in sorted path order and each
+    /// manifest directory is registered in the inactive state. A directory
+    /// containing `plugin.toml` is treated as one plugin root and is not
+    /// searched further. Entries that are not directories or that lack a
     /// `plugin.toml` manifest are ignored. Returns the number of manifests
     /// loaded.
     pub fn load_plugins_dir(&mut self, directory: impl AsRef<Path>) -> Result<usize, RuntimeError> {
@@ -99,6 +101,21 @@ impl PluginRuntime {
                 message: format!("plugin path {} is not a directory", directory.display()),
             });
         }
+        let mut manifests = Vec::new();
+        Self::collect_manifests(directory, &mut manifests)?;
+        manifests.sort();
+        let mut loaded = 0;
+        for manifest_path in manifests {
+            self.load_manifest(&manifest_path)?;
+            loaded += 1;
+        }
+        Ok(loaded)
+    }
+
+    fn collect_manifests(
+        directory: &Path,
+        manifests: &mut Vec<std::path::PathBuf>,
+    ) -> Result<(), RuntimeError> {
         let entries =
             std::fs::read_dir(directory).map_err(|error| RuntimeError::InvalidArgument {
                 message: format!(
@@ -120,16 +137,15 @@ impl PluginRuntime {
             }
         }
         subdirectories.sort();
-        let mut loaded = 0;
         for subdirectory in subdirectories {
             let manifest_path = subdirectory.join("plugin.toml");
-            if !manifest_path.is_file() {
-                continue;
+            if manifest_path.is_file() {
+                manifests.push(manifest_path);
+            } else {
+                Self::collect_manifests(&subdirectory, manifests)?;
             }
-            self.load_manifest(&manifest_path)?;
-            loaded += 1;
         }
-        Ok(loaded)
+        Ok(())
     }
 
     /// Loads a `plugin.toml`, loads its cdylib, validates its descriptor, and

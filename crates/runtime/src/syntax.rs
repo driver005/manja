@@ -16,6 +16,20 @@ use crate::abi::AbiReader;
 use crate::error::RuntimeError;
 use crate::host::ServiceEntry;
 
+pub use crate::types::HighlightSpan;
+pub use batch::HighlightBatch;
+mod batch;
+pub use service::SyntaxService;
+mod service;
+pub use session::SyntaxSession;
+mod session;
+use collector::HighlightCollector;
+mod collector;
+
+#[cfg(test)]
+#[path = "../tests/collector.rs"]
+mod tests;
+
 /// One document edit in old/new byte coordinates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SyntaxEdit {
@@ -41,17 +55,3 @@ impl SyntaxEdit {
         }
     }
 }
-
-pub use crate::types::HighlightSpan;
-pub use batch::HighlightBatch;
-mod batch;
-pub use service::SyntaxService;
-mod service;
-pub use session::SyntaxSession;
-mod session;
-use collector::HighlightCollector;
-mod collector;
-
-#[cfg(test)]
-#[path = "../tests/collector.rs"]
-mod tests;

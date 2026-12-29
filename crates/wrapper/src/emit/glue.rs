@@ -59,9 +59,10 @@ impl<'a> GlueEmitter<'a> {
 
             use crate::*;
 
+            #(#modules)*
+
             #(#traits)*
             #(#root_glues)*
-            #(#modules)*
         };
         let mut result = vec![(root_path, RustSupport::finish(tokens)?)];
         result.extend(files);

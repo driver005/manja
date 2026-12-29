@@ -9,6 +9,10 @@ use editor::{Command, Editor};
 use crate::error::{ClipboardError, ClipboardFailure};
 pub use crate::types::CopyReport;
 
+#[cfg(test)]
+#[path = "../tests/clipboard.rs"]
+mod tests;
+
 /// Minimal clipboard operations needed by copy, cut, and paste.
 pub trait ClipboardBackend {
     /// Reads clipboard text.
@@ -116,7 +120,3 @@ pub fn normalize_pasted_text(text: &str, line_ending: editor::LineEnding) -> Str
         editor::LineEnding::CrLf => lf.replace('\n', "\r\n"),
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/clipboard.rs"]
-mod tests;

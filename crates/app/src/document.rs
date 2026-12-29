@@ -16,6 +16,10 @@ use runtime::{DocumentError, DocumentProvider};
 use crate::consts::DEFAULT_MAX_VERSIONS_PER_DOCUMENT;
 use crate::types::VersionedSnapshot;
 
+#[cfg(test)]
+#[path = "../tests/document.rs"]
+mod tests;
+
 /// Bounded, thread-safe snapshot store implementing the runtime document
 /// provider contract over persistent editor rope clones.
 pub struct AppDocumentProvider {
@@ -169,7 +173,3 @@ impl DocumentProvider for AppDocumentProvider {
         Ok(written)
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/document.rs"]
-mod tests;

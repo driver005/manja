@@ -8,6 +8,11 @@ use crate::runtime::{LanguageRuntime, RuntimeResolver};
 use crate::session::ParserDriver;
 use crate::snapshot::{HighlightId, HighlightSet, HighlightSpan};
 use crate::text::{NodeTextProvider, TextSnapshot, TextSnapshotExt};
+use crate::types::InjectionJob;
+
+#[cfg(test)]
+#[path = "../tests/coloring.rs"]
+mod tests;
 
 pub(crate) struct HighlightBuilder {
     name_to_id: HashMap<String, HighlightId>,
@@ -340,9 +345,3 @@ impl HighlightBuilder {
         result
     }
 }
-
-use crate::types::InjectionJob;
-
-#[cfg(test)]
-#[path = "../tests/coloring.rs"]
-mod tests;

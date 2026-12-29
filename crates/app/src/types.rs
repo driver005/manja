@@ -7,6 +7,10 @@ use crate::editorview::RenderRow;
 use crate::find::{FindResults, SelectionSnapshot};
 use crate::keymap::BindingMode;
 
+#[cfg(test)]
+#[path = "../tests/types.rs"]
+mod tests;
+
 /// Focus and entity registration used to install the IME/text input handler
 /// while the editor surface paints.
 pub struct EditorInput<V: EntityInputHandler + 'static> {
@@ -210,7 +214,3 @@ pub enum PromptKeyEvent {
     /// Key not handled by the prompt.
     Ignore,
 }
-
-#[cfg(test)]
-#[path = "../tests/types.rs"]
-mod tests;

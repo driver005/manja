@@ -13,6 +13,10 @@ mod snapshot;
 pub use results::FindResults;
 pub use snapshot::SelectionSnapshot;
 
+#[cfg(test)]
+#[path = "../tests/find.rs"]
+mod tests;
+
 /// Finds all non-overlapping literal matches of `query` in `text`.
 ///
 /// An empty query returns no matches. Matching is case-sensitive unless
@@ -65,7 +69,3 @@ pub fn select_match(editor: &mut Editor, range: TextRange) -> TextRange {
     editor.select_with_mode(range.start, head, VisualMode::Character);
     editor.selection().ranges.first().copied().unwrap_or(range)
 }
-
-#[cfg(test)]
-#[path = "../tests/find.rs"]
-mod tests;

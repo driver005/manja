@@ -7,6 +7,10 @@
 
 pub use crate::types::{ShellCommand, ShellEffect};
 
+#[cfg(test)]
+#[path = "../tests/commands.rs"]
+mod tests;
+
 /// Observable shell state independent of GPUI.
 #[derive(Debug)]
 pub struct ShellModel {
@@ -100,7 +104,3 @@ impl ShellModel {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/commands.rs"]
-mod tests;

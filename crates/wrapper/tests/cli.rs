@@ -32,7 +32,7 @@ fn cli_help_prints_usage_and_succeeds() {
             String::from_utf8_lossy(&output.stderr)
         );
         let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(stdout.contains("Usage: wrapper <generate|check>"));
+        assert!(stdout.contains("Usage: wrapper"));
         assert!(stdout.contains("--root <path>"));
     }
 }
@@ -44,47 +44,35 @@ fn cli_rejects_missing_unknown_and_extra_arguments() {
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("missing command"),
+        stderr.contains("Usage: wrapper"),
         "unexpected stderr: {stderr}"
     );
 
     let output = Commands::run_wrapper(&["bogus"], &root);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("unknown argument `bogus`"),
-        "unexpected stderr: {stderr}"
-    );
+    assert!(stderr.contains("bogus"), "unexpected stderr: {stderr}");
 
     let output = Commands::run_wrapper(&["generate", "check"], &root);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("multiple commands"),
-        "unexpected stderr: {stderr}"
-    );
+    assert!(stderr.contains("check"), "unexpected stderr: {stderr}");
 
     let output = Commands::run_wrapper(&["generate", "extra"], &root);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("unknown argument `extra`"),
-        "unexpected stderr: {stderr}"
-    );
+    assert!(stderr.contains("extra"), "unexpected stderr: {stderr}");
 
     let output = Commands::run_wrapper(&["--root"], &root);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("`--root` requires a directory argument"),
-        "unexpected stderr: {stderr}"
-    );
+    assert!(stderr.contains("--root"), "unexpected stderr: {stderr}");
 
     let output = Commands::run_wrapper(&["--root", "/tmp"], &root);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
-        stderr.contains("missing command"),
+        stderr.contains("Usage: wrapper") || stderr.contains("requires a subcommand"),
         "unexpected stderr: {stderr}"
     );
 }

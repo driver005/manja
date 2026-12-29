@@ -34,9 +34,13 @@ fn main() -> ExitCode {
 
     let options = match Options::parse(std::env::args_os().skip(1)) {
         Ok(options) => options,
+        Err(error) if error.exit_code() == 0 => {
+            println!("{error}");
+            return ExitCode::SUCCESS;
+        }
         Err(error) => {
             eprintln!("manja: {error}");
-            return ExitCode::from(2);
+            return ExitCode::from(error.exit_code());
         }
     };
     let Options { plugin_dir, file } = options;

@@ -2,6 +2,10 @@ use super::*;
 
 use crate::abi::PluginDescriptorValidator;
 
+#[cfg(test)]
+#[path = "../../tests/library.rs"]
+mod tests;
+
 /// Owns a loaded dynamic plugin library and its validated descriptor.
 ///
 /// The library stays mapped for as long as the runtime owns this value in the
@@ -45,7 +49,3 @@ impl PluginLibrary {
         })
     }
 }
-
-#[cfg(test)]
-#[path = "../../tests/library.rs"]
-mod tests;

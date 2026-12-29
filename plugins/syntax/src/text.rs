@@ -12,6 +12,10 @@ mod provider;
 pub use line::LineColumn;
 pub(crate) use provider::NodeTextProvider;
 
+#[cfg(test)]
+#[path = "../tests/validation.rs"]
+mod tests;
+
 /// Read-only text view consumed by the syntax stack.
 ///
 /// Implementations must be immutable for the duration of a call and must be
@@ -168,7 +172,3 @@ pub(crate) trait TextSnapshotExt: TextSnapshot {
 }
 
 impl<T: TextSnapshot + ?Sized> TextSnapshotExt for T {}
-
-#[cfg(test)]
-#[path = "../tests/validation.rs"]
-mod tests;

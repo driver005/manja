@@ -100,8 +100,10 @@ Manifest ID/version must match the descriptor exported by the library.
 ## Lifecycle
 
 1. Load plugins with `load_manifest` for one `plugin.toml`, or
-   `load_plugins_dir(dir)` to scan immediate subdirectories containing
-   `plugin.toml` in deterministic sorted order. Loading parses the manifest,
+   `load_plugins_dir(dir)` to recursively discover plugin directories
+   containing `plugin.toml` in deterministic sorted order (for example
+   `plugins/syntax/plugin.toml` and `plugins/langs/<language>/plugin.toml`).
+   Loading parses the manifest,
    checks API compatibility, loads the cdylib, validates the descriptor, checks
    duplicate plugin IDs, and registers the plugin inactive. It does not
    auto-activate.
@@ -207,8 +209,9 @@ dependency on `syntax`, language plugin crates, `abi`, or the generator-only
   registers the provider with `register_document_provider`, calls
   `load_plugins_dir(plugin_dir)` and `activate_all()`, and keeps the safe
   `SyntaxService`. The runtime lives for the shell lifetime and shuts down on
-  drop. The checked-in `plugins/` directory contains manifests for
-  `syntax.tree-sitter` and each `language.*` cdylib plugin.
+  drop. The checked-in `plugins/` tree contains `syntax/` plus the language
+  plugins grouped under `plugins/langs/<language>/`, each with its own
+  `plugin.toml` manifest.
 - `AppDocumentProvider` implements `DocumentProvider` over bounded immutable
   persistent `editor::Rope` snapshots keyed by `(document id, version)`. It
   serves length and arbitrary byte-range reads from syntax workers without

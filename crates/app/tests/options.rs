@@ -28,7 +28,7 @@ fn rejects_missing_plugin_directory() {
         Options::parse([OsString::from("--plugins")])
             .expect_err("missing value")
             .to_string()
-            .contains("--plugins requires")
+            .contains("--plugins")
     );
     assert!(Options::parse([OsString::from("--plugins"), OsString::from("--plugins")]).is_err());
     assert!(
@@ -48,7 +48,7 @@ fn rejects_unknown_options_and_extra_files() {
         Options::parse([OsString::from("--unknown")])
             .expect_err("unknown option")
             .to_string()
-            .contains("unknown option")
+            .contains("unexpected argument")
     );
     assert!(
         Options::parse([
@@ -65,10 +65,7 @@ fn rejects_unknown_options_and_extra_files() {
 fn rejects_empty_plugin_value_and_accepts_dash_paths() {
     let error = Options::parse([OsString::from("--plugins"), OsString::from("")])
         .expect_err("empty plugin value");
-    assert_eq!(
-        error.to_string(),
-        "--plugins requires a directory path (usage: manja --plugins <dir> [FILE])"
-    );
+    assert!(error.to_string().contains("--plugins"));
 
     let options = Options::parse([OsString::from("--plugins"), OsString::from("-")])
         .expect("dash plugin dir");
@@ -96,7 +93,7 @@ fn reports_specific_duplicate_and_extra_argument_messages() {
     assert!(
         duplicate
             .to_string()
-            .contains("--plugins may only be specified once")
+            .contains("cannot be used multiple times")
     );
 
     let extra = Options::parse([
@@ -106,9 +103,5 @@ fn reports_specific_duplicate_and_extra_argument_messages() {
         OsString::from("two.rs"),
     ])
     .expect_err("extra file");
-    assert!(
-        extra
-            .to_string()
-            .contains("unexpected extra argument two.rs")
-    );
+    assert!(extra.to_string().contains("two.rs"));
 }

@@ -1,7 +1,0 @@
-[plugin]
-id = "language.json"
-version = "0.1.0"
-api_version = "1.0"
-kind = "language"
-entry = "../../target/debug/libjson.so"
-activation = "explicit"

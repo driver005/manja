@@ -16,6 +16,16 @@ use crate::host::{HostBinding, HostRuntimeResolver, HostText};
 use crate::runtime::{LanguageRuntime, RuntimeResolver};
 use crate::session::SyntaxSession;
 use crate::text::TextSnapshot;
+use crate::types::{CoreState, PluginDescriptorStorage};
+use core::PluginCore;
+
+mod core;
+pub(crate) use session::FfiSession;
+mod session;
+
+#[cfg(test)]
+#[path = "../tests/plugin.rs"]
+mod tests;
 
 /// Metadata and lifecycle entry points for the `syntax.tree-sitter` plugin.
 pub struct SyntaxPlugin;
@@ -103,13 +113,3 @@ static DESCRIPTOR: PluginDescriptorStorage = PluginDescriptorStorage(ManjaPlugin
     activate: Some(SyntaxPlugin::activate),
     deactivate: Some(SyntaxPlugin::deactivate),
 });
-
-use crate::types::{CoreState, PluginDescriptorStorage};
-use core::PluginCore;
-mod core;
-pub(crate) use session::FfiSession;
-mod session;
-
-#[cfg(test)]
-#[path = "../tests/plugin.rs"]
-mod tests;

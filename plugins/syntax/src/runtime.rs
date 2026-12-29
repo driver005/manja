@@ -7,6 +7,15 @@ use tree_sitter_highlight::HighlightConfiguration;
 
 use crate::SyntaxError;
 
+pub(crate) use language::LanguageRuntime;
+mod language;
+pub(crate) use empty::EmptyResolver;
+mod empty;
+
+#[cfg(test)]
+#[path = "../tests/runtime.rs"]
+mod tests;
+
 /// Owned, validated grammar handle loaded from a host language descriptor.
 pub(crate) struct GrammarHandle {
     language: Language,
@@ -90,12 +99,3 @@ pub(crate) trait RuntimeResolver: Send + Sync {
     /// Returns the compiled runtime for `language_id`, when available.
     fn resolve(&self, language_id: &str) -> Option<Arc<LanguageRuntime>>;
 }
-
-pub(crate) use language::LanguageRuntime;
-mod language;
-pub(crate) use empty::EmptyResolver;
-mod empty;
-
-#[cfg(test)]
-#[path = "../tests/runtime.rs"]
-mod tests;

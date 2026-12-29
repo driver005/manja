@@ -4,6 +4,15 @@ use std::ffi::{c_char, c_void};
 use std::mem;
 use std::ptr;
 
+use types::{
+    ManjaBracketPairV1, ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaPluginDescriptorV1,
+};
+#[path = "plugin/types.rs"]
+mod types;
+use fixture::RustFixture;
+#[path = "plugin/fixture.rs"]
+mod fixture;
+
 #[repr(C)]
 struct ManjaString {
     data: *const c_char,
@@ -72,12 +81,3 @@ static PLUGIN_DESCRIPTOR: ManjaPluginDescriptorV1 = ManjaPluginDescriptorV1 {
 pub unsafe extern "C" fn manja_plugin_descriptor_v1() -> *const ManjaPluginDescriptorV1 {
     &PLUGIN_DESCRIPTOR
 }
-
-use types::{
-    ManjaBracketPairV1, ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaPluginDescriptorV1,
-};
-#[path = "plugin/types.rs"]
-mod types;
-use fixture::RustFixture;
-#[path = "plugin/fixture.rs"]
-mod fixture;

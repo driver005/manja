@@ -3,10 +3,7 @@ use super::*;
 #[test]
 fn options_error_display_includes_message_and_usage() {
     let error = OptionsError::new("unknown option --x");
-    assert_eq!(
-        error.to_string(),
-        "unknown option --x (usage: manja --plugins <dir> [FILE])"
-    );
+    assert_eq!(error.to_string(), "unknown option --x");
     assert!(std::error::Error::source(&error).is_none());
     assert_eq!(error, OptionsError::new("unknown option --x"));
 }

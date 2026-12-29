@@ -5,14 +5,12 @@ use std::collections::HashSet;
 use serde::Deserialize;
 
 /// Parsed CLI subcommand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::Subcommand)]
 pub(crate) enum Command {
     /// Render generated files into the workspace.
     Generate,
     /// Verify checked-in generated files match the schema.
     Check,
-    /// Print command-line usage.
-    Help,
 }
 
 /// Constant literal value.

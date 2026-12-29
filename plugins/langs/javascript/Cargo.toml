@@ -1,0 +1,20 @@
+[package]
+name = "javascript"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+
+[lib]
+name = "javascript"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+abi = { path = "../../../crates/abi" }
+tree-sitter-javascript = "=0.25.0"
+
+[dev-dependencies]
+tree-sitter = "=0.25.10"

@@ -4,6 +4,9 @@ use crate::*;
 use std::ffi::c_void;
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[path = "syntaxglue.rs"]
+mod syntaxglue;
+pub use syntaxglue::*;
 /// Handler methods backing generated ManjaHostApiV1 trampolines.
 pub trait HostHandler {
     /// Writes one diagnostic/log line.
@@ -186,6 +189,3 @@ impl<H: HostHandler> HostGlue<H> {
         }
     }
 }
-#[path = "syntaxglue.rs"]
-mod syntaxglue;
-pub use syntaxglue::*;

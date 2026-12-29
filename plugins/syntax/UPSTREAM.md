@@ -32,7 +32,7 @@ They are not linked into the syntax plugin path.
 
 Query assets in production are not duplicated here; they come from the host
 language descriptor (including their MIT license notices in the owning
-`plugins/<language>/assets/licenses/` plugin crate). The fixture grammars use the MIT-licensed
+`plugins/langs/<language>/assets/licenses/` plugin crate). The fixture grammars use the MIT-licensed
 official `tree-sitter-*` crates.
 
 ## Grammar ABI note

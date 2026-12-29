@@ -10,6 +10,15 @@ use abi::{ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaStatus, ManjaString, P
 use crate::runtime::{LanguageRuntime, RuntimeResolver};
 use crate::text::{LineColumn, TextSnapshot};
 
+pub(crate) use text::HostText;
+mod text;
+pub(crate) use resolver::HostRuntimeResolver;
+mod resolver;
+
+#[cfg(test)]
+#[path = "../tests/binding.rs"]
+mod tests;
+
 /// Validated, copied host API table.
 #[derive(Clone, Copy)]
 pub(crate) struct HostBinding {
@@ -151,12 +160,3 @@ impl HostBinding {
         }
     }
 }
-
-pub(crate) use text::HostText;
-mod text;
-pub(crate) use resolver::HostRuntimeResolver;
-mod resolver;
-
-#[cfg(test)]
-#[path = "../tests/binding.rs"]
-mod tests;

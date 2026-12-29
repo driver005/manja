@@ -29,6 +29,10 @@ use crate::highlight::{TokenClass, TokenSpan};
 pub use crate::types::{EditorInput, EditorRenderData};
 use crate::types::{PreparedEditor, PreparedRow};
 
+#[cfg(test)]
+#[path = "../tests/editorview.rs"]
+mod tests;
+
 /// One logical line passed to the editor view for painting.
 #[derive(Clone, Debug)]
 pub struct RenderRow {
@@ -331,7 +335,3 @@ fn paint_editor(
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/editorview.rs"]
-mod tests;

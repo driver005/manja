@@ -15,6 +15,10 @@ pub use crate::types::PromptKeyEvent;
 pub use buffer::PromptBuffer;
 pub use kind::PromptKind;
 
+#[cfg(test)]
+#[path = "../tests/prompt.rs"]
+mod tests;
+
 /// Translates a normalized key press into a prompt action.
 ///
 /// Prompt handling takes precedence over the editor keymap while a prompt is
@@ -84,7 +88,3 @@ pub fn parse_path(input: &str) -> Option<PathBuf> {
         Some(PathBuf::from(trimmed))
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/prompt.rs"]
-mod tests;

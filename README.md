@@ -30,8 +30,8 @@ app (GPUI)
         └── abi
 
 plugins/ (self-contained cdylib plugin crates + manifests)
-  ├── syntax/       plugin crate + plugin.toml
-  └── <language>/ plugin crate + plugin.toml
+  ├── syntax/         generic syntax plugin crate + plugin.toml
+  └── langs/<language>/  language plugin crate + plugin.toml
 ```
 
 `app` has no direct dependency on `syntax`, language plugin crates, `abi`, or
@@ -50,8 +50,8 @@ crates/
   editor/     Manja-owned editor API over Floem's editor core
   wrapper/    ABI generator tool (`cargo run -p wrapper -- generate|check`)
 plugins/
-  syntax/     Generic incremental parsing/highlighting plugin crate + manifest
-  <language>/      One self-contained language plugin crate + manifest per language
+  syntax/              Generic incremental parsing/highlighting plugin crate + manifest
+  langs/<language>/    One self-contained language plugin crate + manifest per language
 ```
 
 ## Development

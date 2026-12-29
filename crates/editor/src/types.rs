@@ -8,6 +8,23 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use floem_editor_core::line_ending::LineEnding as CoreLineEnding;
 use floem_editor_core::rope::Rope;
 
+pub use range::TextRange;
+mod range;
+pub use selection::SelectionInfo;
+mod selection;
+pub use viewport::Viewport;
+mod viewport;
+pub use line::DisplayLine;
+mod line;
+pub use snapshot::TextSnapshot;
+mod snapshot;
+pub use delta::EditDelta;
+mod delta;
+pub use options::SearchOptions;
+mod options;
+pub use matches::SearchMatch;
+mod matches;
+
 pub(crate) struct Pending {
     pub(crate) start: usize,
     pub(crate) removed: usize,
@@ -260,23 +277,6 @@ pub enum Command {
     /// Convert all line endings to the document's configured style.
     NormalizeLineEndings,
 }
-
-pub use range::TextRange;
-mod range;
-pub use selection::SelectionInfo;
-mod selection;
-pub use viewport::Viewport;
-mod viewport;
-pub use line::DisplayLine;
-mod line;
-pub use snapshot::TextSnapshot;
-mod snapshot;
-pub use delta::EditDelta;
-mod delta;
-pub use options::SearchOptions;
-mod options;
-pub use matches::SearchMatch;
-mod matches;
 
 /// A UTF-8 byte offset expressed as a line and byte column.
 ///

@@ -520,7 +520,7 @@ fn discover_manifest_reports_errors_without_registering_plugins() {
 }
 
 #[test]
-fn load_plugins_dir_loads_sorted_immediate_manifests_without_activating() {
+fn load_plugins_dir_loads_sorted_manifests_without_activating() {
     let workspace = TestWorkspace::new("plugins_dir");
     workspace.compile_record("libalpha.so", "alpha", 1);
     workspace.compile_record("libmiddle.so", "middle", 2);
@@ -600,6 +600,30 @@ fn load_plugins_dir_loads_sorted_immediate_manifests_without_activating() {
             "deactivate-2",
             "deactivate-1",
         ]
+    );
+}
+
+#[test]
+fn load_plugins_dir_discovers_nested_language_groups() {
+    let workspace = TestWorkspace::new("plugins_dir_nested");
+    workspace.compile_record("libdeep.so", "deep", 1);
+    workspace.write_manifest(
+        "plugins/langs/nested/plugin.toml",
+        "deep",
+        "1.0.0",
+        "general",
+        "../../../libdeep.so",
+        "explicit",
+        &[],
+    );
+    let mut runtime = PluginRuntime::new();
+    let loaded = runtime
+        .load_plugins_dir(workspace.dir.join("plugins"))
+        .expect("load nested plugin group");
+    assert_eq!(loaded, 1);
+    assert_eq!(
+        runtime.plugin("deep").map(|plugin| plugin.id).as_deref(),
+        Some("deep")
     );
 }
 

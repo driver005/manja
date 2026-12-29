@@ -2,27 +2,40 @@
 
 use std::fmt;
 
+#[cfg(test)]
+#[path = "../tests/error.rs"]
+mod tests;
+
 /// Error returned for malformed command-line options.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct OptionsError {
     message: String,
+    exit_code: u8,
 }
 
 impl OptionsError {
     pub(crate) fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
+            exit_code: 2,
         }
+    }
+
+    pub(crate) fn from_clap(error: clap::Error) -> Self {
+        Self {
+            message: error.render().to_string().trim_end().to_owned(),
+            exit_code: u8::try_from(error.exit_code()).unwrap_or(2),
+        }
+    }
+
+    pub(crate) fn exit_code(&self) -> u8 {
+        self.exit_code
     }
 }
 
 impl fmt::Display for OptionsError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "{} (usage: manja --plugins <dir> [FILE])",
-            self.message
-        )
+        formatter.write_str(&self.message)
     }
 }
 
@@ -71,7 +84,3 @@ impl ClipboardFailure {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/error.rs"]
-mod tests;

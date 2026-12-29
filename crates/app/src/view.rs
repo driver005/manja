@@ -9,6 +9,10 @@ use editor::{Editor, Mode, Viewport};
 
 use crate::consts::OVERSCAN_LINES;
 
+#[cfg(test)]
+#[path = "../tests/view.rs"]
+mod tests;
+
 /// First visible logical line and virtual scrolling state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ViewportState {
@@ -187,7 +191,3 @@ pub fn status_right(editor: &Editor) -> String {
         }
     )
 }
-
-#[cfg(test)]
-#[path = "../tests/view.rs"]
-mod tests;

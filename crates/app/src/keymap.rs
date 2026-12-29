@@ -19,6 +19,10 @@ pub use command::AppCommand;
 pub use input::KeyInput;
 pub use mode::BindingMode;
 
+#[cfg(test)]
+#[path = "../tests/keymap.rs"]
+mod tests;
+
 /// Table-driven key-to-command translator over an explicit binding table.
 pub struct Keymap;
 
@@ -80,7 +84,3 @@ impl Keymap {
         Some(AppCommand::Editor(command))
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/keymap.rs"]
-mod tests;

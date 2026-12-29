@@ -49,12 +49,11 @@ impl<'a> RustEmitter<'a> {
             mod types;
             pub use consts::*;
             pub use types::*;
+            mod glue;
+            pub use glue::*;
 
             #helpers
             #descriptor_macro
-
-            mod glue;
-            pub use glue::*;
         };
         let types_tokens = quote! {
             #[allow(unused_imports)]

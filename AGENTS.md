@@ -30,5 +30,7 @@
   test file per source module/capability covering all of its functions and
   edge cases. `src/` may contain only thin `#[cfg(test)] #[path = "..."]`
   hooks when private access is required.
+- Module declarations (`mod ...;`) and `pub use` / `pub(crate) use` re-exports
+  belong at the top of each Rust file, never appended at the end.
 - Keep file names to one word and avoid underscores.
 - Do not repeat the parent module name in child file names (use `host/context.rs`, not `host/host_context.rs`).

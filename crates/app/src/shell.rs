@@ -48,6 +48,15 @@ use crate::{
     view::{self, ViewportState},
 };
 
+use backend::GpuiClipboard;
+mod backend;
+pub use runner::Shell;
+mod runner;
+
+#[cfg(test)]
+#[path = "../tests/shell.rs"]
+mod tests;
+
 actions!(
     manja,
     [
@@ -195,12 +204,3 @@ fn byte_from_utf16(text: &str, utf16_offset: usize) -> usize {
     }
     text.len()
 }
-
-use backend::GpuiClipboard;
-mod backend;
-pub use runner::Shell;
-mod runner;
-
-#[cfg(test)]
-#[path = "../tests/shell.rs"]
-mod tests;

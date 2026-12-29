@@ -13,6 +13,10 @@ mod trigger;
 pub use config::SmokeConfig;
 pub use trigger::SmokeTrigger;
 
+#[cfg(test)]
+#[path = "../tests/smoke.rs"]
+mod tests;
+
 fn parse_frames(raw: &str) -> Result<usize, SmokeConfigError> {
     let trimmed = raw.trim();
     let frames: usize = trimmed.parse().map_err(|_| {
@@ -38,7 +42,3 @@ fn optional_env(name: &str) -> Result<Option<String>, SmokeConfigError> {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/smoke.rs"]
-mod tests;

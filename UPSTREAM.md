@@ -9,7 +9,8 @@ crates. No upstream editor source is copied into this repository.
 | `floem-editor-core` | crates.io `=0.3.0` | MIT | Text buffer, cursors, selections, modes, motions, commands behind the editor layer |
 | `floem_rope` | crates.io `0.3.0`, brought in by `floem-editor-core` | Apache-2.0 | Rope used by the editor core |
 | `tree-sitter`, `tree-sitter-highlight` | Exact versions locked in `Cargo.lock` | MIT | Parsing, queries, highlighting |
-| Language grammars and queries | Versions/commits recorded in each `plugins/<language>/UPSTREAM.md` | MIT/Apache-2.0/etc. as recorded | Per-language C ABI plugin crates |
+| Language grammars and queries | Versions/commits recorded in each `plugins/langs/<language>/UPSTREAM.md` | MIT/Apache-2.0/etc. as recorded | Per-language C ABI plugin crates |
+| `clap` | crates.io `=4.6.7` | MIT OR Apache-2.0 | Command-line parsing in `app` and `wrapper`; not linked into plugins |
 | `serde`, `toml` | crates.io exact versions locked in `Cargo.lock` (`serde =1.0.230`, `toml =1.2.3`) | MIT OR Apache-2.0 | Generator-only schema parsing in `wrapper`; not linked into runtime, `abi`, app, or plugins |
 
 ## Rules
@@ -23,6 +24,6 @@ crates. No upstream editor source is copied into this repository.
    previous C++ prototype and earlier Zed-source exploration are historical and
    not dependencies.
 5. Query assets and grammar files keep their upstream notices and provenance in
-their owning `plugins/<language>` plugin crate.
+their owning `plugins/langs/<language>` plugin crate.
 6. ABI source of truth is `abi/plugin.v1.toml`; run `wrapper generate` and
    commit the resulting `include/manja/plugin.h` and `crates/abi` outputs.

@@ -3,58 +3,34 @@
 use std::ffi::OsString;
 use std::path::PathBuf;
 
+use clap::Parser;
+
 use crate::error::OptionsError;
 
+#[cfg(test)]
+#[path = "../tests/options.rs"]
+mod tests;
+
 /// Parsed startup options.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Parser)]
+#[command(name = "manja", version, about = "Manja native modal text editor")]
 pub(crate) struct Options {
     /// Directory containing dynamic plugin subdirectories.
+    #[arg(long = "plugins", value_name = "DIR")]
     pub(crate) plugin_dir: PathBuf,
     /// Optional file to open at startup.
+    #[arg(value_name = "FILE")]
     pub(crate) file: Option<PathBuf>,
 }
 
 impl Options {
     /// Parses command-line arguments after the program name.
     pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Self, OptionsError> {
-        let mut args = args.into_iter();
-        let mut plugin_dir: Option<PathBuf> = None;
-        let mut file: Option<PathBuf> = None;
-
-        while let Some(argument) = args.next() {
-            if argument == "--plugins" {
-                if plugin_dir.is_some() {
-                    return Err(OptionsError::new("--plugins may only be specified once"));
-                }
-                let Some(value) = args.next() else {
-                    return Err(OptionsError::new("--plugins requires a directory path"));
-                };
-                if value.is_empty() || value.to_string_lossy().starts_with("--") {
-                    return Err(OptionsError::new("--plugins requires a directory path"));
-                }
-                plugin_dir = Some(PathBuf::from(value));
-            } else if argument.to_string_lossy().starts_with('-') && argument != "-" {
-                return Err(OptionsError::new(format!(
-                    "unknown option {}",
-                    argument.to_string_lossy()
-                )));
-            } else if file.is_some() {
-                return Err(OptionsError::new(format!(
-                    "unexpected extra argument {}",
-                    argument.to_string_lossy()
-                )));
-            } else {
-                file = Some(PathBuf::from(argument));
-            }
+        let argv = std::iter::once(OsString::from("manja")).chain(args);
+        let options = <Self as Parser>::try_parse_from(argv).map_err(OptionsError::from_clap)?;
+        if options.plugin_dir.as_os_str().is_empty() {
+            return Err(OptionsError::new("--plugins requires a directory path"));
         }
-
-        let Some(plugin_dir) = plugin_dir else {
-            return Err(OptionsError::new("missing required --plugins <dir> option"));
-        };
-        Ok(Self { plugin_dir, file })
+        Ok(options)
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/options.rs"]
-mod tests;

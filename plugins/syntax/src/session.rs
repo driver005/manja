@@ -13,6 +13,11 @@ use crate::runtime::{EmptyResolver, LanguageRuntime, RuntimeResolver};
 use crate::snapshot::{HighlightSet, SnapshotOptions, SyntaxSnapshot};
 use crate::text::{TextSnapshot, TextSnapshotExt};
 
+pub use state::SyntaxSession;
+mod state;
+pub use service::SyntaxService;
+mod service;
+
 /// Streaming tree-sitter parser helper.
 pub(crate) struct ParserDriver;
 
@@ -47,8 +52,3 @@ impl ParserDriver {
         )
     }
 }
-
-pub use state::SyntaxSession;
-mod state;
-pub use service::SyntaxService;
-mod service;
