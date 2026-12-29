@@ -64,7 +64,11 @@ fn generation_is_deterministic_and_marked_generated() {
     let first = generator.render().expect("first render");
     let second = generator.render().expect("second render");
     assert_eq!(first, second, "generation must be deterministic");
-    assert_eq!(first.len(), 4);
+    assert!(
+        first.len() > 4,
+        "generated output includes per-struct modules"
+    );
+    let struct_pattern = "struct ";
     for (path, contents) in &first {
         assert!(
             contents.starts_with("// @generated"),
@@ -74,6 +78,19 @@ fn generation_is_deterministic_and_marked_generated() {
             !contents.contains("Generated on"),
             "{path} contains a timestamp"
         );
+        if path.ends_with(".rs") {
+            let struct_count = contents
+                .lines()
+                .filter(|line| {
+                    let trimmed = line.trim_start();
+                    trimmed.starts_with(struct_pattern) || trimmed.starts_with("pub struct ")
+                })
+                .count();
+            assert!(
+                struct_count <= 1,
+                "{path} defines {struct_count} structs; keep one struct per file"
+            );
+        }
     }
     let header = first
         .get("include/manja/plugin.h")
@@ -92,7 +109,10 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(glue.contains("pub trait HostHandler"));
     assert!(glue.contains("pub struct HostGlue<H>"));
     assert!(glue.contains("pub trait SyntaxServiceHandler"));
-    assert!(glue.contains("pub struct SyntaxServiceGlue<H>"));
+    let syntax_glue = first
+        .get("crates/abi/src/glue/syntax_service_glue.rs")
+        .expect("generated syntax glue module present");
+    assert!(syntax_glue.contains("pub struct SyntaxServiceGlue<H>"));
 }
 
 #[test]

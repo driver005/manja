@@ -15,4 +15,8 @@
 - No GPUI, Floem, or tree-sitter Rust types cross the C ABI.
 - Crate names have no project prefix: `app`, `editor`, `syntax`, `languages`,
   `wrapper`, `runtime`.
-- Keep one struct per file.
+- Keep one struct per file for behavior-bearing types.
+- Files containing only type definitions with no custom functions belong
+  together in their module's `types.rs`.
+- All constants belong in the crate-level `src/consts.rs`. `const fn` methods
+  and `static` items stay with their owning module.

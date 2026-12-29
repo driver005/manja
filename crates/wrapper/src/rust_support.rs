@@ -114,4 +114,41 @@ impl RustSupport {
     pub(crate) fn static_str_type() -> TokenStream {
         quote! { &'static str }
     }
+    /// Converts a Rust type name to a snake_case module file stem.
+    pub(crate) fn snake_case(name: &str) -> String {
+        let mut output = String::new();
+        let chars: Vec<char> = name.chars().collect();
+        for (index, ch) in chars.iter().enumerate() {
+            if ch.is_uppercase() {
+                let has_previous = index > 0;
+                let previous_lower = has_previous && chars[index - 1].is_lowercase();
+                let next_lower = chars.get(index + 1).is_some_and(|next| next.is_lowercase());
+                if previous_lower || (next_lower && has_previous && chars[index - 1].is_uppercase())
+                {
+                    output.push('_');
+                }
+                output.extend(ch.to_lowercase());
+            } else {
+                output.push(*ch);
+            }
+        }
+        output
+    }
+
+    /// Builds a child module file path next to or under a Rust output file.
+    pub(crate) fn module_path(output_file: &str, nested: bool, module: &str) -> String {
+        let path = std::path::Path::new(output_file);
+        let directory = if nested {
+            path.with_extension("")
+        } else {
+            path.parent().map_or_else(
+                || std::path::PathBuf::from(""),
+                |parent| parent.to_path_buf(),
+            )
+        };
+        directory
+            .join(format!("{module}.rs"))
+            .to_string_lossy()
+            .replace('\\', "/")
+    }
 }

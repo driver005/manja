@@ -19,11 +19,36 @@ impl<'a> GlueEmitter<'a> {
         Self { schema }
     }
 
-    /// Renders the complete deterministic glue module.
-    pub fn render(&self) -> Result<String, GeneratorError> {
-        let mut interfaces = Vec::new();
-        for interface in &self.schema.interfaces {
-            interfaces.push(self.emit_interface(interface)?);
+    /// Renders the complete deterministic glue module and per-struct modules.
+    pub fn render(&self) -> Result<Vec<(String, String)>, GeneratorError> {
+        let root_path = self.schema.outputs.rust_glue.clone();
+        let mut traits = Vec::new();
+        let mut root_glues = Vec::new();
+        let mut files = Vec::new();
+        let mut modules = Vec::new();
+        for (index, interface) in self.schema.interfaces.iter().enumerate() {
+            traits.push(self.emit_trait(interface)?);
+            let glue = self.emit_glue(interface)?;
+            if index == 0 {
+                root_glues.push(glue);
+            } else {
+                let module = RustSupport::snake_case(&interface.glue_name);
+                let module_ident = format_ident!("{}", module);
+                let mut tokens = TokenStream::new();
+                tokens.extend(quote! {
+                    #[allow(unused_imports)]
+                    use super::*;
+                });
+                tokens.extend(glue);
+                files.push((
+                    RustSupport::module_path(&root_path, true, &module),
+                    RustSupport::finish(tokens)?,
+                ));
+                modules.push(quote! {
+                    mod #module_ident;
+                    pub use #module_ident::*;
+                });
+            }
         }
         let tokens = quote! {
             use std::ffi::c_void;
@@ -32,18 +57,13 @@ impl<'a> GlueEmitter<'a> {
 
             use crate::*;
 
-            #(#interfaces)*
+            #(#traits)*
+            #(#root_glues)*
+            #(#modules)*
         };
-        RustSupport::finish(tokens)
-    }
-
-    fn emit_interface(&self, interface: &InterfaceDef) -> Result<TokenStream, GeneratorError> {
-        let trait_item = self.emit_trait(interface)?;
-        let glue_item = self.emit_glue(interface)?;
-        Ok(quote! {
-            #trait_item
-            #glue_item
-        })
+        let mut result = vec![(root_path, RustSupport::finish(tokens)?)];
+        result.extend(files);
+        Ok(result)
     }
 
     fn emit_trait(&self, interface: &InterfaceDef) -> Result<TokenStream, GeneratorError> {
@@ -139,9 +159,10 @@ impl<'a> GlueEmitter<'a> {
             trampolines.push(self.emit_trampoline(mapping)?);
         }
 
+        let struct_keyword = syn::token::Struct::default();
         Ok(quote! {
             #glue_doc
-            pub struct #glue_name<H> {
+            pub #struct_keyword #glue_name<H> {
                 _handler: PhantomData<fn() -> H>,
             }
 

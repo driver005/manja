@@ -23,16 +23,64 @@ impl<'a> RustEmitter<'a> {
         }
     }
 
-    /// Renders the complete deterministic Rust library.
-    pub fn render(&self) -> Result<String, GeneratorError> {
+    /// Renders the complete deterministic Rust library and per-struct modules.
+    pub fn render(&self) -> Result<Vec<(String, String)>, GeneratorError> {
+        let root_path = self.schema.outputs.rust_lib.clone();
         let crate_docs = RustSupport::inner_doc(
             "Rust definitions and glue for the Manja C plugin ABI.\n\nGenerated from `abi/plugin.v1.toml`. Keep C ABI names in their C\nspelling so bindings and `include/manja/plugin.h` compare directly.",
         );
         let constants = self.emit_constants()?;
         let aliases = self.emit_aliases()?;
         let callbacks = self.emit_callbacks()?;
-        let structs = self.emit_structs()?;
         let descriptor_macro = self.emit_macro();
+
+        let mut files = Vec::new();
+        let mut modules = Vec::new();
+
+        let status_doc = RustSupport::doc("Status and error codes from `include/manja/plugin.h`.");
+        let statuses = self.emit_statuses();
+        let status_module = RustSupport::snake_case("ManjaStatus");
+        let status_module_ident = format_ident!("{}", status_module);
+        let struct_keyword = syn::token::Struct::default();
+        let status_tokens = quote! {
+            #[allow(unused_imports)]
+            use super::*;
+
+            #status_doc
+            pub #struct_keyword ManjaStatus;
+
+            impl ManjaStatus {
+                #(#statuses)*
+            }
+        };
+        files.push((
+            RustSupport::module_path(&root_path, false, &status_module),
+            RustSupport::finish(status_tokens)?,
+        ));
+        modules.push(quote! {
+            mod #status_module_ident;
+            pub use #status_module_ident::*;
+        });
+
+        for item in &self.schema.structs {
+            let module = RustSupport::snake_case(&item.name);
+            let module_ident = format_ident!("{}", module);
+            let mut emitted = TokenStream::new();
+            emitted.extend(quote! {
+                #[allow(unused_imports)]
+                use super::*;
+            });
+            emitted.extend(self.emit_struct(item)?);
+            files.push((
+                RustSupport::module_path(&root_path, false, &module),
+                RustSupport::finish(emitted)?,
+            ));
+            modules.push(quote! {
+                mod #module_ident;
+                pub use #module_ident::*;
+            });
+        }
+
         let tokens = quote! {
             #crate_docs
             #![allow(non_camel_case_types)]
@@ -42,7 +90,7 @@ impl<'a> RustEmitter<'a> {
             #constants
             #aliases
             #callbacks
-            #structs
+            #(#modules)*
             #descriptor_macro
 
             mod glue;
@@ -51,7 +99,9 @@ impl<'a> RustEmitter<'a> {
             #[cfg(test)]
             mod tests;
         };
-        RustSupport::finish(tokens)
+        let mut result = vec![(root_path, RustSupport::finish(tokens)?)];
+        result.extend(files);
+        Ok(result)
     }
 
     fn emit_constants(&self) -> Result<TokenStream, GeneratorError> {
@@ -102,32 +152,30 @@ impl<'a> RustEmitter<'a> {
             constants.push(item);
         }
 
-        let mut statuses = Vec::new();
-        for status in &self.schema.status_codes {
-            let doc = RustSupport::doc(&status.doc);
-            let name = format_ident!("{}", status.name);
-            let value = RustSupport::int_tokens(i64::from(status.value));
-            statuses.push(quote! { #doc pub const #name: i32 = #value; });
-        }
-
         let abi_doc =
             RustSupport::doc("ABI-wide constants mirrored from `include/manja/plugin.h`.");
-        let status_doc = RustSupport::doc("Status and error codes from `include/manja/plugin.h`.");
+        let struct_keyword = syn::token::Struct::default();
         Ok(quote! {
             #abi_doc
-            pub struct PluginAbi;
+            pub #struct_keyword PluginAbi;
 
             impl PluginAbi {
                 #(#constants)*
             }
-
-            #status_doc
-            pub struct ManjaStatus;
-
-            impl ManjaStatus {
-                #(#statuses)*
-            }
         })
+    }
+
+    fn emit_statuses(&self) -> Vec<TokenStream> {
+        self.schema
+            .status_codes
+            .iter()
+            .map(|status| {
+                let doc = RustSupport::doc(&status.doc);
+                let name = format_ident!("{}", status.name);
+                let value = RustSupport::int_tokens(i64::from(status.value));
+                quote! { #doc pub const #name: i32 = #value; }
+            })
+            .collect()
     }
 
     fn emit_aliases(&self) -> Result<TokenStream, GeneratorError> {
@@ -173,14 +221,6 @@ impl<'a> RustEmitter<'a> {
         })
     }
 
-    fn emit_structs(&self) -> Result<TokenStream, GeneratorError> {
-        let mut structs = Vec::new();
-        for item in &self.schema.structs {
-            structs.push(self.emit_struct(item)?);
-        }
-        Ok(quote! { #(#structs)* })
-    }
-
     fn emit_struct(&self, item: &StructDef) -> Result<TokenStream, GeneratorError> {
         let doc = RustSupport::doc(&item.doc);
         let name = format_ident!("{}", item.name);
@@ -200,11 +240,12 @@ impl<'a> RustEmitter<'a> {
             let field_type = self.field_rust_type(field)?;
             fields.push(quote! { #field_doc pub #field_name: #field_type, });
         }
+        let struct_keyword = syn::token::Struct::default();
         let struct_item = quote! {
             #doc
             #[repr(C)]
             #derives
-            pub struct #name {
+            pub #struct_keyword #name {
                 #(#fields)*
             }
         };

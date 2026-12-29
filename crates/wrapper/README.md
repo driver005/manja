@@ -4,10 +4,12 @@ Generator-only crate for the Manja plugin ABI. It reads the hand-written schema
 at `abi/plugin.v1.toml` and renders:
 
 - `include/manja/plugin.h` (C ABI for non-Rust plugins)
-- `crates/abi/src/lib.rs` (Rust `#[repr(C)]` types, constants, helpers, macro)
-- `crates/abi/src/glue.rs` (generated `HostHandler`/`HostGlue` and
-  `SyntaxServiceHandler`/`SyntaxServiceGlue` trampolines)
-- `crates/abi/src/tests.rs` (generated layout, constants, and glue tests)
+- `crates/abi/src/lib.rs` plus one generated module per ABI struct
+  (Rust `#[repr(C)]` types, constants, helpers, macro)
+- `crates/abi/src/glue.rs` and per-glue modules (generated `HostHandler`/
+  `HostGlue` and `SyntaxServiceHandler`/`SyntaxServiceGlue` trampolines)
+- `crates/abi/src/tests.rs` and per-helper modules (generated layout,
+  constants, and glue tests)
 
 ```sh
 cargo run -p wrapper -- generate

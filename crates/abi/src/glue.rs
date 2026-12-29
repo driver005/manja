@@ -31,6 +31,36 @@ pub trait HostHandler {
         out_written: *mut usize,
     ) -> i32;
 }
+/// Handler methods backing generated ManjaSyntaxServiceV1 trampolines.
+pub trait SyntaxServiceHandler {
+    /// Starts a syntax session for a language and document version.
+    fn create_session(
+        &self,
+        host: *const ManjaHostApiV1,
+        language_id: ManjaString,
+        document: u64,
+        version: u64,
+        out_session: *mut ManjaSyntaxSession,
+    ) -> i32;
+    /// Applies an incremental edit and reparses the document version.
+    fn apply_edit(
+        &self,
+        session: ManjaSyntaxSession,
+        document: u64,
+        delta: *const ManjaEditDeltaV1,
+    ) -> i32;
+    /// Queries highlights for a visible byte range.
+    fn highlight(
+        &self,
+        session: ManjaSyntaxSession,
+        document: u64,
+        version: u64,
+        range: ManjaByteRange,
+        sink: *const ManjaHighlightSinkV1,
+    ) -> i32;
+    /// Releases a plugin-owned syntax session.
+    fn destroy_session(&self, session: ManjaSyntaxSession);
+}
 /// Generated glue builder for [`ManjaHostApiV1`] callbacks.
 pub struct HostGlue<H> {
     _handler: PhantomData<fn() -> H>,
@@ -156,133 +186,5 @@ impl<H: HostHandler> HostGlue<H> {
         }
     }
 }
-/// Handler methods backing generated ManjaSyntaxServiceV1 trampolines.
-pub trait SyntaxServiceHandler {
-    /// Starts a syntax session for a language and document version.
-    fn create_session(
-        &self,
-        host: *const ManjaHostApiV1,
-        language_id: ManjaString,
-        document: u64,
-        version: u64,
-        out_session: *mut ManjaSyntaxSession,
-    ) -> i32;
-    /// Applies an incremental edit and reparses the document version.
-    fn apply_edit(
-        &self,
-        session: ManjaSyntaxSession,
-        document: u64,
-        delta: *const ManjaEditDeltaV1,
-    ) -> i32;
-    /// Queries highlights for a visible byte range.
-    fn highlight(
-        &self,
-        session: ManjaSyntaxSession,
-        document: u64,
-        version: u64,
-        range: ManjaByteRange,
-        sink: *const ManjaHighlightSinkV1,
-    ) -> i32;
-    /// Releases a plugin-owned syntax session.
-    fn destroy_session(&self, session: ManjaSyntaxSession);
-}
-/// Generated glue builder for [`ManjaSyntaxServiceV1`] callbacks.
-pub struct SyntaxServiceGlue<H> {
-    _handler: PhantomData<fn() -> H>,
-}
-impl<H: SyntaxServiceHandler> SyntaxServiceGlue<H> {
-    /// Builds a filled [`ManjaSyntaxServiceV1`] dispatching callbacks to `H`.
-    ///
-    /// # Safety
-    /// `context` must point to a live, aligned `H` for as long as any
-    /// callback in the returned table can be invoked. Callbacks take a
-    /// shared reference to `H`, so `H` must use interior mutability and
-    /// must be `Sync` if the table is invoked from multiple threads.
-    #[must_use]
-    pub unsafe fn build(context: *mut c_void) -> ManjaSyntaxServiceV1 {
-        ManjaSyntaxServiceV1 {
-            struct_size: std::mem::size_of::<ManjaSyntaxServiceV1>() as u32,
-            abi_major: PluginAbi::MAJOR,
-            abi_minor: PluginAbi::MINOR,
-            instance: context,
-            create_session: Some(Self::trampoline_create_session),
-            apply_edit: Some(Self::trampoline_apply_edit),
-            highlight: Some(Self::trampoline_highlight),
-            destroy_session: Some(Self::trampoline_destroy_session),
-        }
-    }
-    /// Builds a filled [`ManjaSyntaxServiceV1`] from a pointer to an `H` handler.
-    ///
-    /// # Safety
-    /// `handler` must satisfy the lifetime, alignment, and aliasing
-    /// requirements of [`Self::build`] for the returned table's lifetime.
-    #[must_use]
-    pub unsafe fn with_handler(handler: *mut H) -> ManjaSyntaxServiceV1 {
-        unsafe { Self::build(handler.cast::<c_void>()) }
-    }
-    unsafe extern "C" fn trampoline_create_session(
-        instance: *mut c_void,
-        host: *const ManjaHostApiV1,
-        language_id: ManjaString,
-        document: u64,
-        version: u64,
-        out_session: *mut ManjaSyntaxSession,
-    ) -> i32 {
-        if instance.is_null() {
-            return ManjaStatus::INVALID_ARGUMENT;
-        }
-        let handler = unsafe { &*instance.cast::<H>() };
-        match catch_unwind(AssertUnwindSafe(|| {
-            handler.create_session(host, language_id, document, version, out_session)
-        })) {
-            Ok(status) => status,
-            Err(_) => ManjaStatus::INTERNAL,
-        }
-    }
-    unsafe extern "C" fn trampoline_apply_edit(
-        instance: *mut c_void,
-        session: ManjaSyntaxSession,
-        document: u64,
-        delta: *const ManjaEditDeltaV1,
-    ) -> i32 {
-        if instance.is_null() {
-            return ManjaStatus::INVALID_ARGUMENT;
-        }
-        let handler = unsafe { &*instance.cast::<H>() };
-        match catch_unwind(AssertUnwindSafe(|| {
-            handler.apply_edit(session, document, delta)
-        })) {
-            Ok(status) => status,
-            Err(_) => ManjaStatus::INTERNAL,
-        }
-    }
-    unsafe extern "C" fn trampoline_highlight(
-        instance: *mut c_void,
-        session: ManjaSyntaxSession,
-        document: u64,
-        version: u64,
-        range: ManjaByteRange,
-        sink: *const ManjaHighlightSinkV1,
-    ) -> i32 {
-        if instance.is_null() {
-            return ManjaStatus::INVALID_ARGUMENT;
-        }
-        let handler = unsafe { &*instance.cast::<H>() };
-        match catch_unwind(AssertUnwindSafe(|| {
-            handler.highlight(session, document, version, range, sink)
-        })) {
-            Ok(status) => status,
-            Err(_) => ManjaStatus::INTERNAL,
-        }
-    }
-    unsafe extern "C" fn trampoline_destroy_session(
-        instance: *mut c_void,
-        session: ManjaSyntaxSession,
-    ) {
-        if instance.is_null() {
-            return;
-        }
-        let handler = unsafe { &*instance.cast::<H>() };
-        let _ = catch_unwind(AssertUnwindSafe(|| handler.destroy_session(session)));
-    }
-}
+mod syntax_service_glue;
+pub use syntax_service_glue::*;

@@ -56,18 +56,15 @@ impl Generator {
             self.schema.outputs.header.clone(),
             HeaderEmitter::new(&self.schema).render()?,
         );
-        files.insert(
-            self.schema.outputs.rust_lib.clone(),
-            self.format_rust(RustEmitter::new(&self.schema, &include_path).render()?)?,
-        );
-        files.insert(
-            self.schema.outputs.rust_glue.clone(),
-            self.format_rust(GlueEmitter::new(&self.schema).render()?)?,
-        );
-        files.insert(
-            self.schema.outputs.rust_tests.clone(),
-            self.format_rust(TestsEmitter::new(&self.schema).render()?)?,
-        );
+        for (path, content) in RustEmitter::new(&self.schema, &include_path).render()? {
+            files.insert(path, self.format_rust(content)?);
+        }
+        for (path, content) in GlueEmitter::new(&self.schema).render()? {
+            files.insert(path, self.format_rust(content)?);
+        }
+        for (path, content) in TestsEmitter::new(&self.schema).render()? {
+            files.insert(path, self.format_rust(content)?);
+        }
         Ok(files)
     }
 

@@ -19,19 +19,30 @@ impl<'a> TestsEmitter<'a> {
         Self { schema }
     }
 
-    /// Renders the complete deterministic tests module.
-    pub fn render(&self) -> Result<String, GeneratorError> {
+    /// Renders the deterministic tests module and per-struct helper modules.
+    pub fn render(&self) -> Result<Vec<(String, String)>, GeneratorError> {
+        let root_path = self.schema.outputs.rust_tests.clone();
         let imports = quote! {
-            use std::sync::atomic::{AtomicUsize, Ordering};
-            use std::sync::Mutex;
+            mod descriptor_callbacks;
+            mod descriptor_source;
+            mod export_descriptor;
+            mod test_host;
+            mod test_syntax;
+
             use std::mem::{offset_of, size_of};
+            use std::sync::atomic::Ordering;
 
             use crate::*;
+            use descriptor_callbacks::DescriptorCallbacks;
+            use descriptor_source::DescriptorSource;
+            use export_descriptor::EXPORT_DESCRIPTOR;
+            use test_host::TestHost;
+            use test_syntax::TestSyntax;
         };
         let constants_test = self.constants_test();
         let layout_test = self.layout_test();
         let empty_test = self.empty_test();
-        let static_tests = self.static_tests();
+        let static_tests = self.root_static_tests();
         let tokens = quote! {
             #imports
             #constants_test
@@ -39,7 +50,20 @@ impl<'a> TestsEmitter<'a> {
             #empty_test
             #static_tests
         };
-        RustSupport::finish(tokens)
+        let mut result = vec![(root_path.clone(), RustSupport::finish(tokens)?)];
+        for (module, tokens) in [
+            ("descriptor_callbacks", self.descriptor_callbacks_tokens()),
+            ("descriptor_source", self.descriptor_source_tokens()),
+            ("export_descriptor", self.export_descriptor_tokens()),
+            ("test_host", self.test_host_tokens()),
+            ("test_syntax", self.test_syntax_tokens()),
+        ] {
+            result.push((
+                RustSupport::module_path(&root_path, true, module),
+                RustSupport::finish(tokens)?,
+            ));
+        }
+        Ok(result)
     }
 
     fn constants_test(&self) -> TokenStream {
@@ -212,7 +236,7 @@ impl<'a> TestsEmitter<'a> {
         value.replace('\\', "\\\\").replace('"', "\\\"")
     }
 
-    fn static_tests(&self) -> TokenStream {
+    fn root_static_tests(&self) -> TokenStream {
         quote! {
         #[test]
         fn string_helpers_are_borrowed_and_validate_utf8() {
@@ -227,122 +251,6 @@ impl<'a> TestsEmitter<'a> {
             assert_eq!(ManjaByteRange::new(2, 7).end, 7);
             let invalid = ManjaString::from_bytes(&[0xff]);
             assert_eq!(invalid.to_str(), None);
-        }
-
-        struct TestHost {
-            logs: Mutex<Vec<String>>,
-            language: ManjaLanguageDescriptorV1,
-            document: Vec<u8>,
-            registered_languages: AtomicUsize,
-            registered_services: AtomicUsize,
-            panic_log: bool,
-            panic_document_length: bool,
-        }
-
-        impl TestHost {
-            fn new() -> Self {
-                let mut language = ManjaLanguageDescriptorV1::empty();
-                language.id = ManjaString::from_text("test");
-                Self {
-                    logs: Mutex::new(Vec::new()),
-                    language,
-                    document: b"hello".to_vec(),
-                    registered_languages: AtomicUsize::new(0),
-                    registered_services: AtomicUsize::new(0),
-                    panic_log: false,
-                    panic_document_length: false,
-                }
-            }
-
-            fn handler_pointer(&mut self) -> *mut Self {
-                self as *mut Self
-            }
-        }
-
-        impl HostHandler for TestHost {
-            fn log(&self, level: i32, message: ManjaString) {
-                if self.panic_log {
-                    panic!("test log panic");
-                }
-                let message = message.to_str().unwrap_or("<invalid>").to_owned();
-                self.logs
-                    .lock()
-                    .expect("logs lock")
-                    .push(format!("{level}:{message}"));
-            }
-
-            fn register_language(&self, language: *const ManjaLanguageDescriptorV1) -> i32 {
-                if language.is_null() {
-                    return ManjaStatus::INVALID_ARGUMENT;
-                }
-                self.registered_languages.fetch_add(1, Ordering::SeqCst);
-                ManjaStatus::OK
-            }
-
-            fn register_syntax_service(&self, service: *const ManjaSyntaxServiceV1) -> i32 {
-                if service.is_null() {
-                    return ManjaStatus::INVALID_ARGUMENT;
-                }
-                self.registered_services.fetch_add(1, Ordering::SeqCst);
-                ManjaStatus::OK
-            }
-
-            fn find_language(
-                &self,
-                language_id: ManjaString,
-                out_language: *mut *const ManjaLanguageDescriptorV1,
-            ) -> i32 {
-                if language_id.as_bytes() != b"test".as_slice() {
-                    return ManjaStatus::NOT_FOUND;
-                }
-                if out_language.is_null() {
-                    return ManjaStatus::INVALID_ARGUMENT;
-                }
-                // SAFETY: out_language is non-null and writable for this callback.
-                unsafe { out_language.write(&self.language) };
-                ManjaStatus::OK
-            }
-
-            fn document_length(&self, _document: u64, _version: u64, out_length: *mut u64) -> i32 {
-                if self.panic_document_length {
-                    panic!("test document length panic");
-                }
-                if out_length.is_null() {
-                    return ManjaStatus::INVALID_ARGUMENT;
-                }
-                // SAFETY: out_length is non-null and writable for this callback.
-                unsafe { out_length.write(self.document.len() as u64) };
-                ManjaStatus::OK
-            }
-
-            fn document_read(
-                &self,
-                _document: u64,
-                _version: u64,
-                offset: u64,
-                buffer: *mut u8,
-                capacity: usize,
-                out_written: *mut usize,
-            ) -> i32 {
-                if out_written.is_null() || (capacity > 0 && buffer.is_null()) {
-                    return ManjaStatus::INVALID_ARGUMENT;
-                }
-                let Ok(offset) = usize::try_from(offset) else {
-                    return ManjaStatus::INVALID_ARGUMENT;
-                };
-                if offset > self.document.len() {
-                    return ManjaStatus::INVALID_ARGUMENT;
-                }
-                let available = &self.document[offset..];
-                let count = available.len().min(capacity);
-                if count > 0 {
-                    // SAFETY: buffer is valid for capacity bytes per the ABI contract.
-                    unsafe { std::ptr::copy_nonoverlapping(available.as_ptr(), buffer, count) };
-                }
-                // SAFETY: out_written is non-null and writable for this callback.
-                unsafe { out_written.write(count) };
-                ManjaStatus::OK
-            }
         }
 
         #[test]
@@ -457,111 +365,6 @@ impl<'a> TestsEmitter<'a> {
             assert_eq!(status, ManjaStatus::INVALID_ARGUMENT);
             // SAFETY: null context is guarded and ignored for void callbacks.
             unsafe { log(std::ptr::null_mut(), 1, ManjaString::empty()) };
-        }
-
-        struct TestSyntax {
-            create_calls: AtomicUsize,
-            apply_calls: AtomicUsize,
-            highlight_calls: AtomicUsize,
-            destroy_calls: AtomicUsize,
-            panic_create: bool,
-            panic_destroy: bool,
-        }
-
-        impl TestSyntax {
-            fn new() -> Self {
-                Self {
-                    create_calls: AtomicUsize::new(0),
-                    apply_calls: AtomicUsize::new(0),
-                    highlight_calls: AtomicUsize::new(0),
-                    destroy_calls: AtomicUsize::new(0),
-                    panic_create: false,
-                    panic_destroy: false,
-                }
-            }
-
-            fn handler_pointer(&mut self) -> *mut Self {
-                self as *mut Self
-            }
-        }
-
-        impl SyntaxServiceHandler for TestSyntax {
-            fn create_session(
-                &self,
-                host: *const ManjaHostApiV1,
-                language_id: ManjaString,
-                document: u64,
-                version: u64,
-                out_session: *mut ManjaSyntaxSession,
-            ) -> i32 {
-                self.create_calls.fetch_add(1, Ordering::SeqCst);
-                if self.panic_create {
-                    panic!("test create_session panic");
-                }
-                if host.is_null() || out_session.is_null() {
-                    return ManjaStatus::INVALID_ARGUMENT;
-                }
-                if language_id.as_bytes() != b"rust".as_slice() {
-                    return ManjaStatus::NOT_FOUND;
-                }
-                if document != 7 || version != 2 {
-                    return ManjaStatus::INVALID_ARGUMENT;
-                }
-                // SAFETY: out_session is non-null and writable for this callback.
-                unsafe { out_session.write(99) };
-                ManjaStatus::OK
-            }
-
-            fn apply_edit(
-                &self,
-                session: ManjaSyntaxSession,
-                document: u64,
-                delta: *const ManjaEditDeltaV1,
-            ) -> i32 {
-                self.apply_calls.fetch_add(1, Ordering::SeqCst);
-                if delta.is_null() || session != 99 || document != 7 {
-                    return ManjaStatus::INVALID_ARGUMENT;
-                }
-                // SAFETY: delta is non-null and borrowed for the duration of the call.
-                let delta = unsafe { &*delta };
-                if delta.version != 3
-                    || delta.start_byte != 1
-                    || delta.old_end_byte != 1
-                    || delta.new_end_byte != 2
-                {
-                    return ManjaStatus::INVALID_ARGUMENT;
-                }
-                ManjaStatus::OK
-            }
-
-            fn highlight(
-                &self,
-                session: ManjaSyntaxSession,
-                document: u64,
-                version: u64,
-                range: ManjaByteRange,
-                sink: *const ManjaHighlightSinkV1,
-            ) -> i32 {
-                self.highlight_calls.fetch_add(1, Ordering::SeqCst);
-                if sink.is_null()
-                    || session != 99
-                    || document != 7
-                    || version != 2
-                    || range.start != 0
-                    || range.end != 4
-                {
-                    return ManjaStatus::INVALID_ARGUMENT;
-                }
-                ManjaStatus::OK
-            }
-
-            fn destroy_session(&self, session: ManjaSyntaxSession) {
-                self.destroy_calls.fetch_add(1, Ordering::SeqCst);
-                if self.panic_destroy {
-                    panic!("test destroy_session panic");
-                }
-                assert_eq!(session, 99);
-            }
         }
 
         #[test]
@@ -701,18 +504,6 @@ impl<'a> TestsEmitter<'a> {
             }
         }
 
-        struct DescriptorCallbacks;
-
-        impl DescriptorCallbacks {
-            unsafe extern "C" fn activate(_host: *const ManjaHostApiV1) -> i32 {
-                ManjaStatus::OK
-            }
-
-            unsafe extern "C" fn deactivate() -> i32 {
-                ManjaStatus::OK
-            }
-        }
-
         #[test]
         fn plugin_descriptor_new_builds_descriptor() {
             let descriptor = ManjaPluginDescriptorV1::new(
@@ -730,22 +521,6 @@ impl<'a> TestsEmitter<'a> {
             assert!(descriptor.deactivate.is_some());
         }
 
-        struct ExportDescriptor(ManjaPluginDescriptorV1);
-
-        // SAFETY: the descriptor is immutable and only contains static pointers.
-        unsafe impl Sync for ExportDescriptor {}
-
-        static EXPORT_DESCRIPTOR: ExportDescriptor =
-            ExportDescriptor(ManjaPluginDescriptorV1::empty());
-
-        struct DescriptorSource;
-
-        impl DescriptorSource {
-            fn descriptor() -> &'static ManjaPluginDescriptorV1 {
-                &EXPORT_DESCRIPTOR.0
-            }
-        }
-
         crate::export_plugin_descriptor!(DescriptorSource::descriptor);
 
         #[test]
@@ -754,7 +529,293 @@ impl<'a> TestsEmitter<'a> {
             let pointer = unsafe { manja_plugin_descriptor_v1() };
             assert_eq!(pointer, &EXPORT_DESCRIPTOR.0 as *const _);
         }
+        }
+    }
 
+    fn test_host_tokens(&self) -> TokenStream {
+        let struct_keyword = syn::token::Struct::default();
+        quote! {
+            #[allow(unused_imports)]
+            use super::*;
+            use std::sync::Mutex;
+            use std::sync::atomic::{AtomicUsize, Ordering};
+        pub(super) #struct_keyword TestHost {
+            pub(super) logs: Mutex<Vec<String>>,
+            pub(super) language: ManjaLanguageDescriptorV1,
+            pub(super) document: Vec<u8>,
+            pub(super) registered_languages: AtomicUsize,
+            pub(super) registered_services: AtomicUsize,
+            pub(super) panic_log: bool,
+            pub(super) panic_document_length: bool,
+        }
+
+        impl TestHost {
+            pub(super) fn new() -> Self {
+                let mut language = ManjaLanguageDescriptorV1::empty();
+                language.id = ManjaString::from_text("test");
+                Self {
+                    logs: Mutex::new(Vec::new()),
+                    language,
+                    document: b"hello".to_vec(),
+                    registered_languages: AtomicUsize::new(0),
+                    registered_services: AtomicUsize::new(0),
+                    panic_log: false,
+                    panic_document_length: false,
                 }
+            }
+
+            pub(super) fn handler_pointer(&mut self) -> *mut Self {
+                self as *mut Self
+            }
+        }
+
+        impl HostHandler for TestHost {
+            fn log(&self, level: i32, message: ManjaString) {
+                if self.panic_log {
+                    panic!("test log panic");
+                }
+                let message = message.to_str().unwrap_or("<invalid>").to_owned();
+                self.logs
+                    .lock()
+                    .expect("logs lock")
+                    .push(format!("{level}:{message}"));
+            }
+
+            fn register_language(&self, language: *const ManjaLanguageDescriptorV1) -> i32 {
+                if language.is_null() {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                self.registered_languages.fetch_add(1, Ordering::SeqCst);
+                ManjaStatus::OK
+            }
+
+            fn register_syntax_service(&self, service: *const ManjaSyntaxServiceV1) -> i32 {
+                if service.is_null() {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                self.registered_services.fetch_add(1, Ordering::SeqCst);
+                ManjaStatus::OK
+            }
+
+            fn find_language(
+                &self,
+                language_id: ManjaString,
+                out_language: *mut *const ManjaLanguageDescriptorV1,
+            ) -> i32 {
+                if language_id.as_bytes() != b"test".as_slice() {
+                    return ManjaStatus::NOT_FOUND;
+                }
+                if out_language.is_null() {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                // SAFETY: out_language is non-null and writable for this callback.
+                unsafe { out_language.write(&self.language) };
+                ManjaStatus::OK
+            }
+
+            fn document_length(&self, _document: u64, _version: u64, out_length: *mut u64) -> i32 {
+                if self.panic_document_length {
+                    panic!("test document length panic");
+                }
+                if out_length.is_null() {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                // SAFETY: out_length is non-null and writable for this callback.
+                unsafe { out_length.write(self.document.len() as u64) };
+                ManjaStatus::OK
+            }
+
+            fn document_read(
+                &self,
+                _document: u64,
+                _version: u64,
+                offset: u64,
+                buffer: *mut u8,
+                capacity: usize,
+                out_written: *mut usize,
+            ) -> i32 {
+                if out_written.is_null() || (capacity > 0 && buffer.is_null()) {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                let Ok(offset) = usize::try_from(offset) else {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                };
+                if offset > self.document.len() {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                let available = &self.document[offset..];
+                let count = available.len().min(capacity);
+                if count > 0 {
+                    // SAFETY: buffer is valid for capacity bytes per the ABI contract.
+                    unsafe { std::ptr::copy_nonoverlapping(available.as_ptr(), buffer, count) };
+                }
+                // SAFETY: out_written is non-null and writable for this callback.
+                unsafe { out_written.write(count) };
+                ManjaStatus::OK
+            }
+        }
+        }
+    }
+
+    fn test_syntax_tokens(&self) -> TokenStream {
+        let struct_keyword = syn::token::Struct::default();
+        quote! {
+            #[allow(unused_imports)]
+            use super::*;
+            use std::sync::atomic::{AtomicUsize, Ordering};
+        pub(super) #struct_keyword TestSyntax {
+            pub(super) create_calls: AtomicUsize,
+            pub(super) apply_calls: AtomicUsize,
+            pub(super) highlight_calls: AtomicUsize,
+            pub(super) destroy_calls: AtomicUsize,
+            pub(super) panic_create: bool,
+            pub(super) panic_destroy: bool,
+        }
+
+        impl TestSyntax {
+            pub(super) fn new() -> Self {
+                Self {
+                    create_calls: AtomicUsize::new(0),
+                    apply_calls: AtomicUsize::new(0),
+                    highlight_calls: AtomicUsize::new(0),
+                    destroy_calls: AtomicUsize::new(0),
+                    panic_create: false,
+                    panic_destroy: false,
+                }
+            }
+
+            pub(super) fn handler_pointer(&mut self) -> *mut Self {
+                self as *mut Self
+            }
+        }
+
+        impl SyntaxServiceHandler for TestSyntax {
+            fn create_session(
+                &self,
+                host: *const ManjaHostApiV1,
+                language_id: ManjaString,
+                document: u64,
+                version: u64,
+                out_session: *mut ManjaSyntaxSession,
+            ) -> i32 {
+                self.create_calls.fetch_add(1, Ordering::SeqCst);
+                if self.panic_create {
+                    panic!("test create_session panic");
+                }
+                if host.is_null() || out_session.is_null() {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                if language_id.as_bytes() != b"rust".as_slice() {
+                    return ManjaStatus::NOT_FOUND;
+                }
+                if document != 7 || version != 2 {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                // SAFETY: out_session is non-null and writable for this callback.
+                unsafe { out_session.write(99) };
+                ManjaStatus::OK
+            }
+
+            fn apply_edit(
+                &self,
+                session: ManjaSyntaxSession,
+                document: u64,
+                delta: *const ManjaEditDeltaV1,
+            ) -> i32 {
+                self.apply_calls.fetch_add(1, Ordering::SeqCst);
+                if delta.is_null() || session != 99 || document != 7 {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                // SAFETY: delta is non-null and borrowed for the duration of the call.
+                let delta = unsafe { &*delta };
+                if delta.version != 3
+                    || delta.start_byte != 1
+                    || delta.old_end_byte != 1
+                    || delta.new_end_byte != 2
+                {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                ManjaStatus::OK
+            }
+
+            fn highlight(
+                &self,
+                session: ManjaSyntaxSession,
+                document: u64,
+                version: u64,
+                range: ManjaByteRange,
+                sink: *const ManjaHighlightSinkV1,
+            ) -> i32 {
+                self.highlight_calls.fetch_add(1, Ordering::SeqCst);
+                if sink.is_null()
+                    || session != 99
+                    || document != 7
+                    || version != 2
+                    || range.start != 0
+                    || range.end != 4
+                {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                ManjaStatus::OK
+            }
+
+            fn destroy_session(&self, session: ManjaSyntaxSession) {
+                self.destroy_calls.fetch_add(1, Ordering::SeqCst);
+                if self.panic_destroy {
+                    panic!("test destroy_session panic");
+                }
+                assert_eq!(session, 99);
+            }
+        }
+        }
+    }
+
+    fn descriptor_callbacks_tokens(&self) -> TokenStream {
+        let struct_keyword = syn::token::Struct::default();
+        quote! {
+            #[allow(unused_imports)]
+            use super::*;
+        pub(super) #struct_keyword DescriptorCallbacks;
+
+        impl DescriptorCallbacks {
+            pub(super) unsafe extern "C" fn activate(_host: *const ManjaHostApiV1) -> i32 {
+                ManjaStatus::OK
+            }
+
+            pub(super) unsafe extern "C" fn deactivate() -> i32 {
+                ManjaStatus::OK
+            }
+        }
+        }
+    }
+
+    fn export_descriptor_tokens(&self) -> TokenStream {
+        let struct_keyword = syn::token::Struct::default();
+        quote! {
+            #[allow(unused_imports)]
+            use super::*;
+        pub(super) #struct_keyword ExportDescriptor(pub(super) ManjaPluginDescriptorV1);
+
+        // SAFETY: the descriptor is immutable and only contains static pointers.
+        unsafe impl Sync for ExportDescriptor {}
+
+        pub(super) static EXPORT_DESCRIPTOR: ExportDescriptor =
+            ExportDescriptor(ManjaPluginDescriptorV1::empty());
+        }
+    }
+
+    fn descriptor_source_tokens(&self) -> TokenStream {
+        let struct_keyword = syn::token::Struct::default();
+        quote! {
+            #[allow(unused_imports)]
+            use super::*;
+        pub(super) #struct_keyword DescriptorSource;
+
+        impl DescriptorSource {
+            pub(super) fn descriptor() -> &'static ManjaPluginDescriptorV1 {
+                &EXPORT_DESCRIPTOR.0
+            }
+        }
+        }
     }
 }
