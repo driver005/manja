@@ -3,6 +3,8 @@
 A native Rust editor built with official GPUI, the independent Floem editor
 core, and tree-sitter.
 
+![Manja editor showing a syntax-highlighted Rust file in insert mode](docs/editor-screenshot.png)
+
 The previous C++ prototype is preserved on the `cpp-prototype` Git tag. This
 workspace replaces it with a smaller set of independent crates and without
 vendored editor source.
