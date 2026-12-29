@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 
-use wrapper::{
+use abi::{
     ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaStatus, ManjaString, ManjaSyntaxServiceV1,
     PluginAbi,
 };

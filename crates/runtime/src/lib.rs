@@ -14,6 +14,7 @@ mod manifest;
 mod runtime;
 mod syntax;
 
+pub use ::abi::ManjaPluginDescriptorV1;
 pub use document::{DocumentProvider, InMemoryDocumentProvider};
 pub use error::{DocumentError, RuntimeError};
 pub use host::LogEntry;
@@ -21,7 +22,6 @@ pub use language::{BracketPairInfo, LanguageInfo};
 pub use manifest::{ActivationPolicy, PluginKind, PluginManifest};
 pub use runtime::{PluginInfo, PluginRuntime};
 pub use syntax::{HighlightBatch, HighlightSpan, SyntaxEdit, SyntaxService, SyntaxSession};
-pub use wrapper::ManjaPluginDescriptorV1;
 
 /// Grammar ABI versions accepted by the runtime (tree-sitter 0.25 range).
 pub struct GrammarAbi;
@@ -30,7 +30,7 @@ impl GrammarAbi {
     /// Oldest tree-sitter grammar ABI accepted by this host.
     pub const MIN: u32 = 13;
     /// Newest tree-sitter grammar ABI accepted by this host.
-    pub const MAX: u32 = wrapper::PluginAbi::GRAMMAR_ABI_VERSION;
+    pub const MAX: u32 = ::abi::PluginAbi::GRAMMAR_ABI_VERSION;
 
     /// Returns whether a declared grammar ABI version is accepted.
     #[must_use]

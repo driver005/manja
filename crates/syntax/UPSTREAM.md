@@ -13,7 +13,7 @@ host-owned `ManjaLanguageDescriptorV1` returned by `host->find_language`.
 
 | Crate | Exact version | Source | License | Role |
 |---|---|---|---|---|
-| `wrapper` | workspace path | first-party Manja crate | GPL-3.0-or-later | C ABI type definitions mirrored from `include/manja/plugin.h` |
+| `abi` | workspace path | first-party Manja crate | GPL-3.0-or-later | Generated C ABI type definitions, constants, and helpers generated from `abi/plugin.v1.toml` (matching `include/manja/plugin.h`) |
 | `floem_rope` | `=0.3.0` | crates.io, https://github.com/lapce/floem (derived from xi-editor's rope) | Apache-2.0 | Rope type accepted via the pure-Rust `TextSnapshot` trait |
 | `tree-sitter` | `=0.25.10` | official `tree-sitter/tree-sitter` | MIT | Parsing, `InputEdit`, `Query`/`QueryCursor`, streaming text callback, `TSLanguage` loading |
 | `tree-sitter-highlight` | `=0.25.10` | official `tree-sitter/tree-sitter` | MIT | `HighlightConfiguration` validation/configuration for host-supplied highlight, injection, and locals queries |

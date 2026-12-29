@@ -11,7 +11,7 @@ name = "languages"
 path = "src/lib.rs"
 
 [dependencies]
-wrapper = { path = "../wrapper" }
+abi = { path = "../abi" }
 tree-sitter-bash = "=0.25.1"
 tree-sitter-css = "=0.23.2"
 tree-sitter-html = "=0.23.2"

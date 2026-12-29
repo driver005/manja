@@ -1,6 +1,6 @@
 use std::fmt;
 
-use wrapper::ManjaStatus;
+use abi::ManjaStatus;
 
 /// Errors returned by the syntax stack.
 #[derive(Debug, Clone, PartialEq, Eq)]

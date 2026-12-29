@@ -3,7 +3,7 @@
 use std::fmt;
 use std::path::PathBuf;
 
-use wrapper::ManjaStatus;
+use abi::ManjaStatus;
 
 /// Error returned by document providers and mapped onto the C ABI.
 #[derive(Clone, Debug, PartialEq, Eq)]

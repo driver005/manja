@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::path::Path;
 
-use wrapper::{
+use abi::{
     ManjaBracketPairV1, ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaPluginDescriptorV1,
     ManjaStatus, ManjaString, PluginAbi,
 };

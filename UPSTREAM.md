@@ -10,6 +10,7 @@ crates. No upstream editor source is copied into this repository.
 | `floem_rope` | crates.io `0.3.0`, brought in by `floem-editor-core` | Apache-2.0 | Rope used by the editor core |
 | `tree-sitter`, `tree-sitter-highlight` | Exact versions locked in `Cargo.lock` | MIT | Parsing, queries, highlighting |
 | Language grammars and queries | Versions/commits recorded in `crates/languages` | MIT/Apache-2.0/etc. as recorded | Built-in language support |
+| `serde`, `toml` | crates.io exact versions locked in `Cargo.lock` (`serde =1.0.230`, `toml =1.2.3`) | MIT OR Apache-2.0 | Generator-only schema parsing in `wrapper`; not linked into runtime, `abi`, app, or plugins |
 
 ## Rules
 
@@ -23,3 +24,5 @@ crates. No upstream editor source is copied into this repository.
    not dependencies.
 5. Query assets and grammar files keep their upstream notices and provenance in
    `crates/languages`.
+6. ABI source of truth is `abi/plugin.v1.toml`; run `wrapper generate` and
+   commit the resulting `include/manja/plugin.h` and `crates/abi` outputs.

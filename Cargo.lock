@@ -3,6 +3,10 @@
 version = 4
 
 [[package]]
+name = "abi"
+version = "0.1.0"
+
+[[package]]
 name = "accesskit"
 version = "0.24.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -631,9 +635,9 @@ checksum = "5c0e531d93d39c34eef561e929e8a7f86d77a5af08aac4f6d6e39976c51858e9"
 name = "builtins"
 version = "0.1.0"
 dependencies = [
+ "abi",
  "languages",
  "syntax",
- "wrapper",
 ]
 
 [[package]]
@@ -2699,6 +2703,7 @@ dependencies = [
 name = "languages"
 version = "0.1.0"
 dependencies = [
+ "abi",
  "tree-sitter",
  "tree-sitter-bash",
  "tree-sitter-css",
@@ -2712,7 +2717,6 @@ dependencies = [
  "tree-sitter-toml-ng",
  "tree-sitter-typescript",
  "tree-sitter-yaml",
- "wrapper",
 ]
 
 [[package]]
@@ -4230,8 +4234,8 @@ dependencies = [
 name = "runtime"
 version = "0.1.0"
 dependencies = [
+ "abi",
  "libloading",
- "wrapper",
 ]
 
 [[package]]
@@ -4767,13 +4771,13 @@ dependencies = [
 name = "syntax"
 version = "0.1.0"
 dependencies = [
+ "abi",
  "floem_rope",
  "tree-sitter",
  "tree-sitter-highlight",
  "tree-sitter-json",
  "tree-sitter-md",
  "tree-sitter-rust",
- "wrapper",
 ]
 
 [[package]]
@@ -6224,6 +6228,10 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 [[package]]
 name = "wrapper"
 version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml 1.2.3+spec-1.1.0",
+]
 
 [[package]]
 name = "writeable"

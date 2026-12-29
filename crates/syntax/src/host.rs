@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use wrapper::{ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaStatus, ManjaString, PluginAbi};
+use abi::{ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaStatus, ManjaString, PluginAbi};
 
 use crate::runtime::{LanguageRuntime, RuntimeResolver};
 use crate::text::{LineColumn, TextSnapshot};
@@ -56,7 +56,7 @@ impl HostBinding {
     }
 
     /// Registers the syntax service vtable with the host.
-    pub(crate) fn register_syntax_service(&self, service: &wrapper::ManjaSyntaxServiceV1) -> i32 {
+    pub(crate) fn register_syntax_service(&self, service: &abi::ManjaSyntaxServiceV1) -> i32 {
         let Some(callback) = self.api.register_syntax_service else {
             return ManjaStatus::INVALID_ARGUMENT;
         };

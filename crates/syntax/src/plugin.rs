@@ -4,7 +4,7 @@ use std::mem::size_of;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
-use wrapper::{
+use abi::{
     ManjaByteRange, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHighlightSpanV1, ManjaHostApiV1,
     ManjaPluginDescriptorV1, ManjaStatus, ManjaString, ManjaSyntaxServiceV1, ManjaSyntaxSession,
     PluginAbi,

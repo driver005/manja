@@ -35,7 +35,7 @@
 //!
 //! [`SyntaxSession`], [`SyntaxService`], [`SyntaxSnapshot`], and
 //! [`HighlightSet`] remain available for tests and embedded use. They accept a
-//! host-compatible [`wrapper::ManjaLanguageDescriptorV1`] and any
+//! host-compatible [`abi::ManjaLanguageDescriptorV1`] and any
 //! [`TextSnapshot`] (`str`, `String`, `floem_rope::Rope`, or the host-backed
 //! document view used by the FFI service).
 
@@ -50,7 +50,7 @@ mod session;
 mod snapshot;
 mod text;
 
-use wrapper::ManjaPluginDescriptorV1;
+use abi::ManjaPluginDescriptorV1;
 
 pub use edit::{ByteEdit, TextEdit};
 pub use error::SyntaxError;

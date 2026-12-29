@@ -3,12 +3,12 @@ use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
 
-use languages::{BuiltinLanguagePlugins, BuiltinLanguageRegistry, QuerySource};
-use tree_sitter::Language;
-use wrapper::{
+use abi::{
     ManjaBracketPairV1, ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaPluginDescriptorV1,
     ManjaStatus, ManjaString, PluginAbi,
 };
+use languages::{BuiltinLanguagePlugins, BuiltinLanguageRegistry, QuerySource};
+use tree_sitter::Language;
 
 struct MockHost {
     registered: Vec<*const ManjaLanguageDescriptorV1>,
@@ -587,7 +587,7 @@ fn registry_lookup_detection_and_previous_data_are_preserved() {
 }
 
 #[test]
-fn c_abi_descriptor_layout_matches_wrapper() {
+fn c_abi_descriptor_layout_matches_abi() {
     assert_eq!(PluginAbi::MAJOR, 1);
     assert_eq!(PluginAbi::MINOR, 0);
     assert_eq!(PluginAbi::GRAMMAR_ABI_VERSION, 15);

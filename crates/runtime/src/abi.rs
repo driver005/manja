@@ -3,7 +3,7 @@
 use std::mem;
 use std::ptr;
 
-use wrapper::{
+use abi::{
     ManjaLanguageDescriptorV1, ManjaPluginDescriptorV1, ManjaStatus, ManjaString,
     ManjaSyntaxServiceV1, PluginAbi,
 };

@@ -1,9 +1,9 @@
 use std::hint::black_box;
 use std::time::Instant;
 
+use abi::{ManjaLanguageDescriptorV1, ManjaString, PluginAbi};
 use floem_rope::Rope;
 use syntax::{ByteEdit, SnapshotOptions, SyntaxService, SyntaxSession, TextSnapshot};
-use wrapper::{ManjaLanguageDescriptorV1, ManjaString, PluginAbi};
 
 struct RustFixture {
     descriptor: ManjaLanguageDescriptorV1,

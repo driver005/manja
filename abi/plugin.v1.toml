@@ -1,0 +1,441 @@
+# Single source of truth for the Manja plugin C ABI (version 1).
+#
+# `wrapper generate` renders:
+#   - include/manja/plugin.h
+#   - crates/abi/src/lib.rs
+#   - crates/abi/src/glue.rs
+#   - crates/abi/src/tests.rs
+#
+# All layouts are append-only within a major version. Field order here is the
+# exact C and Rust struct field order.
+
+schema_version = 1
+header_guard = "MANJA_PLUGIN_H"
+
+[outputs]
+header = "include/manja/plugin.h"
+rust_lib = "crates/abi/src/lib.rs"
+rust_glue = "crates/abi/src/glue.rs"
+rust_tests = "crates/abi/src/tests.rs"
+
+[[constants]]
+group = "PluginAbi"
+name = "MAJOR"
+c_name = "MANJA_PLUGIN_ABI_MAJOR"
+kind = "int"
+rust_type = "u32"
+value = 1
+c_suffix = "u"
+doc = "Major ABI version. Incompatible changes increment this."
+
+[[constants]]
+group = "PluginAbi"
+name = "MINOR"
+c_name = "MANJA_PLUGIN_ABI_MINOR"
+kind = "int"
+rust_type = "u32"
+value = 0
+c_suffix = "u"
+doc = "Minor ABI version. Append-only changes increment this."
+
+[[constants]]
+group = "PluginAbi"
+name = "ENTRY_SYMBOL"
+c_name = "MANJA_PLUGIN_ENTRY_SYMBOL"
+kind = "bytes"
+value = "manja_plugin_descriptor_v1"
+doc = "Exported symbol every dynamic plugin provides."
+
+[[constants]]
+group = "PluginAbi"
+name = "GRAMMAR_ABI_VERSION"
+c_name = "MANJA_GRAMMAR_ABI_VERSION"
+kind = "int"
+rust_type = "u32"
+value = 15
+c_suffix = "u"
+doc = "Tree-sitter language ABI accepted by the host."
+
+[[constants]]
+group = "PluginAbi"
+name = "HEADER"
+kind = "header_text"
+doc = "Canonical C header text, included so the crate and header stay coupled."
+
+[[status_codes]]
+name = "OK"
+c_name = "MANJA_OK"
+value = 0
+doc = "Success."
+
+[[status_codes]]
+name = "INVALID_ARGUMENT"
+c_name = "MANJA_ERR_INVALID_ARGUMENT"
+value = -1
+doc = "Invalid argument or malformed descriptor."
+
+[[status_codes]]
+name = "INVALID_STATE"
+c_name = "MANJA_ERR_INVALID_STATE"
+value = -2
+doc = "Call made in an invalid lifecycle state."
+
+[[status_codes]]
+name = "UNSUPPORTED"
+c_name = "MANJA_ERR_UNSUPPORTED"
+value = -3
+doc = "Requested operation is unsupported."
+
+[[status_codes]]
+name = "ABI_MISMATCH"
+c_name = "MANJA_ERR_ABI_MISMATCH"
+value = -4
+doc = "ABI, grammar, or layout version mismatch."
+
+[[status_codes]]
+name = "NOT_FOUND"
+c_name = "MANJA_ERR_NOT_FOUND"
+value = -5
+doc = "Named item was not found."
+
+[[status_codes]]
+name = "ALREADY_EXISTS"
+c_name = "MANJA_ERR_ALREADY_EXISTS"
+value = -6
+doc = "Registration already exists."
+
+[[status_codes]]
+name = "LIMIT"
+c_name = "MANJA_ERR_LIMIT"
+value = -7
+doc = "Capacity or size limit exceeded."
+
+[[status_codes]]
+name = "INTERNAL"
+c_name = "MANJA_ERR_INTERNAL"
+value = -8
+doc = "Host-side internal failure."
+
+[[status_codes]]
+name = "PLUGIN"
+c_name = "MANJA_ERR_PLUGIN"
+value = -9
+doc = "Plugin-side failure."
+
+[[aliases]]
+name = "ManjaSyntaxSession"
+type = "u64"
+doc = "Opaque syntax session handle owned by the syntax service plugin."
+
+[[callbacks]]
+name = "ManjaGetGrammarFn"
+doc = "Returns a borrowed tree-sitter TSLanguage pointer."
+returns = "*const c_void"
+params = []
+
+[[callbacks]]
+name = "ManjaHighlightEmitFn"
+doc = "Copies and processes one coarse highlight batch during the call."
+returns = "i32"
+params = [
+    { name = "user_data", type = "*mut c_void" },
+    { name = "spans", type = "*const ManjaHighlightSpanV1" },
+    { name = "span_count", type = "usize" },
+    { name = "names", type = "*const ManjaString" },
+    { name = "name_count", type = "usize" },
+]
+
+[[callbacks]]
+name = "ManjaSyntaxCreateSessionFn"
+doc = "Starts a syntax session for a language and document version."
+returns = "i32"
+params = [
+    { name = "instance", type = "*mut c_void", context = true },
+    { name = "host", type = "*const ManjaHostApiV1" },
+    { name = "language_id", type = "ManjaString" },
+    { name = "document", type = "u64" },
+    { name = "version", type = "u64" },
+    { name = "out_session", type = "*mut ManjaSyntaxSession" },
+]
+
+[[callbacks]]
+name = "ManjaSyntaxApplyEditFn"
+doc = "Applies an incremental edit and reparses the document version."
+returns = "i32"
+params = [
+    { name = "instance", type = "*mut c_void", context = true },
+    { name = "session", type = "ManjaSyntaxSession" },
+    { name = "document", type = "u64" },
+    { name = "delta", type = "*const ManjaEditDeltaV1" },
+]
+
+[[callbacks]]
+name = "ManjaSyntaxHighlightFn"
+doc = "Queries highlights for a visible byte range."
+returns = "i32"
+params = [
+    { name = "instance", type = "*mut c_void", context = true },
+    { name = "session", type = "ManjaSyntaxSession" },
+    { name = "document", type = "u64" },
+    { name = "version", type = "u64" },
+    { name = "range", type = "ManjaByteRange" },
+    { name = "sink", type = "*const ManjaHighlightSinkV1" },
+]
+
+[[callbacks]]
+name = "ManjaSyntaxDestroySessionFn"
+doc = "Releases a plugin-owned syntax session."
+returns = "void"
+params = [
+    { name = "instance", type = "*mut c_void", context = true },
+    { name = "session", type = "ManjaSyntaxSession" },
+]
+
+[[callbacks]]
+name = "ManjaHostLogFn"
+doc = "Writes one diagnostic/log line."
+returns = "void"
+params = [
+    { name = "host", type = "*mut c_void", context = true },
+    { name = "level", type = "i32" },
+    { name = "message", type = "ManjaString" },
+]
+
+[[callbacks]]
+name = "ManjaHostRegisterLanguageFn"
+doc = "Registers a language descriptor. Host copies all borrowed data."
+returns = "i32"
+params = [
+    { name = "host", type = "*mut c_void", context = true },
+    { name = "language", type = "*const ManjaLanguageDescriptorV1" },
+]
+
+[[callbacks]]
+name = "ManjaHostRegisterSyntaxServiceFn"
+doc = "Registers the syntax service. Host copies the vtable."
+returns = "i32"
+params = [
+    { name = "host", type = "*mut c_void", context = true },
+    { name = "service", type = "*const ManjaSyntaxServiceV1" },
+]
+
+[[callbacks]]
+name = "ManjaHostFindLanguageFn"
+doc = "Returns the host-owned descriptor for a language ID."
+returns = "i32"
+params = [
+    { name = "host", type = "*mut c_void", context = true },
+    { name = "language_id", type = "ManjaString" },
+    { name = "out_language", type = "*mut *const ManjaLanguageDescriptorV1" },
+]
+
+[[callbacks]]
+name = "ManjaHostDocumentLengthFn"
+doc = "Returns the byte length of a document version."
+returns = "i32"
+params = [
+    { name = "host", type = "*mut c_void", context = true },
+    { name = "document", type = "u64" },
+    { name = "version", type = "u64" },
+    { name = "out_length", type = "*mut u64" },
+]
+
+[[callbacks]]
+name = "ManjaHostDocumentReadFn"
+doc = "Copies bytes from a document version into the caller's buffer."
+returns = "i32"
+params = [
+    { name = "host", type = "*mut c_void", context = true },
+    { name = "document", type = "u64" },
+    { name = "version", type = "u64" },
+    { name = "offset", type = "u64" },
+    { name = "buffer", type = "*mut u8" },
+    { name = "capacity", type = "usize" },
+    { name = "out_written", type = "*mut usize" },
+]
+
+[[callbacks]]
+name = "ManjaPluginActivateFn"
+doc = "Registers plugin contributions with the host."
+returns = "i32"
+params = [
+    { name = "host", type = "*const ManjaHostApiV1" },
+]
+
+[[callbacks]]
+name = "ManjaPluginDeactivateFn"
+doc = "Releases plugin-owned contributions."
+returns = "i32"
+params = []
+
+[[callbacks]]
+name = "ManjaPluginDescriptorFn"
+doc = "Exported dynamic-plugin entry point type."
+returns = "*const ManjaPluginDescriptorV1"
+params = []
+
+[[structs]]
+name = "ManjaString"
+doc = "Borrowed UTF-8 bytes. Not NUL-terminated. A null pointer is permitted only when len == 0."
+rust_derives = ["Clone", "Copy"]
+helpers = ["manja_string"]
+fields = [
+    { name = "data", type = "*const c_char", doc = "Pointer to borrowed bytes." },
+    { name = "len", type = "usize", doc = "Byte length." },
+]
+
+[[structs]]
+name = "ManjaByteRange"
+doc = "Half-open byte range in a document snapshot."
+rust_derives = ["Clone", "Copy", "Debug", "Default", "Eq", "PartialEq"]
+helpers = ["byte_range_new"]
+fields = [
+    { name = "start", type = "u64", doc = "Inclusive start byte." },
+    { name = "end", type = "u64", doc = "Exclusive end byte." },
+]
+
+[[structs]]
+name = "ManjaBracketPairV1"
+doc = "Pair of bracket delimiters."
+rust_derives = ["Clone", "Copy"]
+fields = [
+    { name = "open", type = "ManjaString", doc = "Opening delimiter." },
+    { name = "close", type = "ManjaString", doc = "Closing delimiter." },
+]
+
+[[structs]]
+name = "ManjaLanguageDescriptorV1"
+doc = "Language contribution registered by a language plugin."
+rust_derives = ["Clone", "Copy"]
+helpers = ["empty"]
+fields = [
+    { name = "struct_size", type = "u32", doc = "Size of this struct in bytes." },
+    { name = "abi_major", type = "u32", doc = "ABI major version." },
+    { name = "abi_minor", type = "u32", doc = "ABI minor version." },
+    { name = "id", type = "ManjaString", doc = "Stable language identifier." },
+    { name = "display_name", type = "ManjaString", doc = "Human-readable language name." },
+    { name = "extensions", type = "*const ManjaString", doc = "File extensions without a leading dot." },
+    { name = "extension_count", type = "usize", doc = "Number of extensions." },
+    { name = "filenames", type = "*const ManjaString", doc = "Exact file names." },
+    { name = "filename_count", type = "usize", doc = "Number of exact file names." },
+    { name = "line_comment", type = "ManjaString", doc = "Line comment prefix." },
+    { name = "block_comment_start", type = "ManjaString", doc = "Block comment opening delimiter." },
+    { name = "block_comment_end", type = "ManjaString", doc = "Block comment closing delimiter." },
+    { name = "brackets", type = "*const ManjaBracketPairV1", doc = "Bracket pairs." },
+    { name = "bracket_count", type = "usize", doc = "Number of bracket pairs." },
+    { name = "highlights_query", type = "ManjaString", doc = "Highlight query source." },
+    { name = "injections_query", type = "ManjaString", doc = "Injection query source." },
+    { name = "locals_query", type = "ManjaString", doc = "Locals query source." },
+    { name = "tags_query", type = "ManjaString", doc = "Tags/outline query source." },
+    { name = "grammar_abi_version", type = "u32", doc = "Tree-sitter language ABI version supplied by the grammar." },
+    { name = "get_grammar", type = "ManjaGetGrammarFn", doc = "Returns a borrowed tree-sitter TSLanguage pointer." },
+]
+
+[[structs]]
+name = "ManjaEditDeltaV1"
+doc = "One edit between document versions, using old/new byte coordinates."
+rust_derives = ["Clone", "Copy", "Debug", "Eq", "PartialEq"]
+fields = [
+    { name = "version", type = "u64", doc = "Version after the edit." },
+    { name = "start_byte", type = "u64", doc = "Start byte in the old document." },
+    { name = "old_end_byte", type = "u64", doc = "End byte in the old document." },
+    { name = "new_end_byte", type = "u64", doc = "End byte in the new document." },
+]
+
+[[structs]]
+name = "ManjaHighlightSpanV1"
+doc = "One semantic highlight span in a document version."
+rust_derives = ["Clone", "Copy", "Debug", "Eq", "PartialEq"]
+fields = [
+    { name = "start_byte", type = "u64", doc = "Inclusive start byte." },
+    { name = "end_byte", type = "u64", doc = "Exclusive end byte." },
+    { name = "highlight_id", type = "u32", doc = "Index into the sink's names array." },
+    { name = "flags", type = "u32", doc = "Reserved flags; must be zero in ABI v1." },
+]
+
+[[structs]]
+name = "ManjaHighlightSinkV1"
+doc = "Receives one coarse highlight batch for a visible range."
+rust_derives = ["Clone", "Copy"]
+fields = [
+    { name = "struct_size", type = "u32", doc = "Size of this struct in bytes." },
+    { name = "user_data", type = "*mut c_void", doc = "Caller context for emit." },
+    { name = "emit", type = "ManjaHighlightEmitFn", doc = "Copies and processes the spans during the call." },
+]
+
+[[structs]]
+name = "ManjaSyntaxServiceV1"
+doc = "Syntax service vtable registered by a syntax plugin."
+rust_derives = ["Clone", "Copy"]
+fields = [
+    { name = "struct_size", type = "u32", doc = "Size of this struct in bytes." },
+    { name = "abi_major", type = "u32", doc = "ABI major version." },
+    { name = "abi_minor", type = "u32", doc = "ABI minor version." },
+    { name = "instance", type = "*mut c_void", doc = "Plugin-owned instance passed to every function." },
+    { name = "create_session", type = "ManjaSyntaxCreateSessionFn", doc = "Starts a syntax session for a language and document version." },
+    { name = "apply_edit", type = "ManjaSyntaxApplyEditFn", doc = "Applies an incremental edit and reparses the document version." },
+    { name = "highlight", type = "ManjaSyntaxHighlightFn", doc = "Queries highlights for a visible byte range." },
+    { name = "destroy_session", type = "ManjaSyntaxDestroySessionFn", doc = "Releases a plugin-owned syntax session." },
+]
+
+[[structs]]
+name = "ManjaHostApiV1"
+doc = "Host services passed to every plugin during activation."
+rust_derives = ["Clone", "Copy"]
+fields = [
+    { name = "struct_size", type = "u32", doc = "Size of this struct in bytes." },
+    { name = "abi_major", type = "u32", doc = "ABI major version." },
+    { name = "abi_minor", type = "u32", doc = "ABI minor version." },
+    { name = "host", type = "*mut c_void", doc = "Host-owned runtime context." },
+    { name = "log", type = "ManjaHostLogFn", doc = "Writes one diagnostic/log line." },
+    { name = "register_language", type = "ManjaHostRegisterLanguageFn", doc = "Registers a language descriptor. Host copies all borrowed data." },
+    { name = "register_syntax_service", type = "ManjaHostRegisterSyntaxServiceFn", doc = "Registers the syntax service. Host copies the vtable." },
+    { name = "find_language", type = "ManjaHostFindLanguageFn", doc = "Returns the host-owned descriptor for a language ID." },
+    { name = "document_length", type = "ManjaHostDocumentLengthFn", doc = "Returns the byte length of a document version." },
+    { name = "document_read", type = "ManjaHostDocumentReadFn", doc = "Copies bytes from a document version into the caller's buffer." },
+]
+
+[[structs]]
+name = "ManjaPluginDescriptorV1"
+doc = "Descriptor exported by every plugin."
+rust_derives = ["Clone", "Copy"]
+helpers = ["empty", "plugin_descriptor_new"]
+fields = [
+    { name = "struct_size", type = "u32", doc = "Size of this struct in bytes." },
+    { name = "abi_major", type = "u32", doc = "ABI major version." },
+    { name = "abi_minor", type = "u32", doc = "ABI minor version." },
+    { name = "plugin_id", type = "ManjaString", doc = "Stable plugin identifier." },
+    { name = "version", type = "ManjaString", doc = "Plugin version string." },
+    { name = "activate", type = "ManjaPluginActivateFn", doc = "Registers contributions with the host." },
+    { name = "deactivate", type = "ManjaPluginDeactivateFn", doc = "Releases plugin-owned contributions." },
+]
+
+[[interfaces]]
+name = "host"
+struct_name = "ManjaHostApiV1"
+context_field = "host"
+trait_name = "HostHandler"
+glue_name = "HostGlue"
+doc = "Handler methods backing generated ManjaHostApiV1 trampolines."
+callbacks = [
+    { field = "log", callback = "ManjaHostLogFn", method = "log", panic = "ignore", doc = "Writes one diagnostic/log line." },
+    { field = "register_language", callback = "ManjaHostRegisterLanguageFn", method = "register_language", panic = "error", doc = "Registers a language descriptor supplied by the plugin." },
+    { field = "register_syntax_service", callback = "ManjaHostRegisterSyntaxServiceFn", method = "register_syntax_service", panic = "error", doc = "Registers the plugin syntax service vtable." },
+    { field = "find_language", callback = "ManjaHostFindLanguageFn", method = "find_language", panic = "error", doc = "Looks up a host-owned language descriptor by ID." },
+    { field = "document_length", callback = "ManjaHostDocumentLengthFn", method = "document_length", panic = "error", doc = "Returns the byte length of a document version." },
+    { field = "document_read", callback = "ManjaHostDocumentReadFn", method = "document_read", panic = "error", doc = "Copies document bytes into the caller's buffer." },
+]
+
+[[interfaces]]
+name = "syntax_service"
+struct_name = "ManjaSyntaxServiceV1"
+context_field = "instance"
+trait_name = "SyntaxServiceHandler"
+glue_name = "SyntaxServiceGlue"
+doc = "Handler methods backing generated ManjaSyntaxServiceV1 trampolines."
+callbacks = [
+    { field = "create_session", callback = "ManjaSyntaxCreateSessionFn", method = "create_session", panic = "error", doc = "Starts a syntax session for a language and document version." },
+    { field = "apply_edit", callback = "ManjaSyntaxApplyEditFn", method = "apply_edit", panic = "error", doc = "Applies an incremental edit and reparses the document version." },
+    { field = "highlight", callback = "ManjaSyntaxHighlightFn", method = "highlight", panic = "error", doc = "Queries highlights for a visible byte range." },
+    { field = "destroy_session", callback = "ManjaSyntaxDestroySessionFn", method = "destroy_session", panic = "ignore", doc = "Releases a plugin-owned syntax session." },
+]

@@ -5,7 +5,7 @@ use std::mem;
 use std::path::Path;
 use std::ptr;
 
-use wrapper::{ManjaBracketPairV1, ManjaLanguageDescriptorV1, ManjaString, PluginAbi};
+use abi::{ManjaBracketPairV1, ManjaLanguageDescriptorV1, ManjaString, PluginAbi};
 
 use crate::abi::{LanguageDescriptorReader, ValidatedLanguage};
 
@@ -150,7 +150,7 @@ impl LanguageRegistry {
     pub(crate) fn register(&mut self, language: Box<StoredLanguage>) -> Result<(), i32> {
         let id = language.info.id.clone();
         if self.entries.contains_key(&id) {
-            return Err(wrapper::ManjaStatus::ALREADY_EXISTS);
+            return Err(abi::ManjaStatus::ALREADY_EXISTS);
         }
         self.order.push(id.clone());
         self.entries.insert(id, language);

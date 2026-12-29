@@ -4,14 +4,14 @@ use std::mem::size_of;
 use std::ptr;
 use std::sync::{Mutex, MutexGuard};
 
-use syntax::{
-    ByteEdit, SnapshotOptions, SyntaxPlugin, SyntaxSession, TextSnapshot,
-    manja_plugin_descriptor_v1,
-};
-use wrapper::{
+use abi::{
     ManjaByteRange, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHighlightSpanV1, ManjaHostApiV1,
     ManjaLanguageDescriptorV1, ManjaPluginDescriptorV1, ManjaStatus, ManjaString,
     ManjaSyntaxServiceV1, PluginAbi,
+};
+use syntax::{
+    ByteEdit, SnapshotOptions, SyntaxPlugin, SyntaxSession, TextSnapshot,
+    manja_plugin_descriptor_v1,
 };
 
 static FFI_LOCK: Mutex<()> = Mutex::new(());

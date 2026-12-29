@@ -6,14 +6,14 @@ use std::ptr;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use runtime::{
-    ActivationPolicy, DocumentError, DocumentProvider, GrammarAbi, HighlightBatch,
-    InMemoryDocumentProvider, PluginKind, PluginManifest, PluginRuntime, RuntimeError, SyntaxEdit,
-};
-use wrapper::{
+use abi::{
     ManjaBracketPairV1, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHighlightSpanV1,
     ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaPluginDescriptorV1, ManjaStatus, ManjaString,
     ManjaSyntaxServiceV1, ManjaSyntaxSession, PluginAbi,
+};
+use runtime::{
+    ActivationPolicy, DocumentError, DocumentProvider, GrammarAbi, HighlightBatch,
+    InMemoryDocumentProvider, PluginKind, PluginManifest, PluginRuntime, RuntimeError, SyntaxEdit,
 };
 
 static GRAMMAR_MARKER: u8 = 15;
@@ -397,7 +397,7 @@ impl FakeSyntax {
         handle: ManjaSyntaxSession,
         document: u64,
         version: u64,
-        range: wrapper::ManjaByteRange,
+        range: abi::ManjaByteRange,
         sink: *const ManjaHighlightSinkV1,
     ) -> i32 {
         if handle == 0 || sink.is_null() {

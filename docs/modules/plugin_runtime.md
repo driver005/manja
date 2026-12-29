@@ -3,8 +3,10 @@
 `runtime` is the C-ABI plugin host. It discovers `plugin.toml` manifests,
 validates descriptors, loads dynamic libraries with `libloading`, owns language
 and syntax-service registries, delegates document access to a host provider,
-and exposes safe Rust types to the app. `include/manja/plugin.h` is the
-canonical ABI; `wrapper` mirrors its layout.
+and exposes safe Rust types to the app. `abi/plugin.v1.toml` is the single
+hand-written ABI schema; `wrapper` is a generator-only tool that renders
+`include/manja/plugin.h` and the generated `abi` contract crate: types,
+constants, descriptor helpers, and host/plugin glue.
 
 ## ABI expectations
 
@@ -17,7 +19,7 @@ major version 1. This runtime requires:
 - syntax service: exact v1 `struct_size`, same ABI major/minor, all four
   function pointers non-null;
 - language `grammar_abi_version`: accepted range 13 through 15 (tree-sitter
-  0.25). The declared constant in `plugin.h`/`wrapper` remains 15, but bundled
+  0.25). The declared constant in `plugin.h`/`abi` remains 15, but bundled
   grammars declaring 14 are accepted. The syntax layer performs the actual
   tree-sitter grammar compatibility check;
 - `get_grammar`: function pointer must be non-null and must return a non-null
@@ -35,12 +37,39 @@ C plugins include `manja/plugin.h` and export:
 const ManjaPluginDescriptorV1 *manja_plugin_descriptor_v1(void);
 ```
 
-Rust plugins compile as `cdylib` and export the same symbol with
-`#[unsafe(no_mangle)] pub unsafe extern "C" fn manja_plugin_descriptor_v1()`.
-The Rust fixture defines the ABI layout directly, proving the host does not
-rely on Rust ABI. Plugins must not unwind/panic through the C boundary. Host
-callbacks catch internal panics and return `MANJA_ERR_INTERNAL`, and return
-status codes rather than panicking on invalid plugin input.
+Rust plugins compile as `cdylib` and can use
+`abi::export_plugin_descriptor!(descriptor_fn)` to emit the same symbol, with
+`descriptor_fn` returning `&'static ManjaPluginDescriptorV1` or
+`*const ManjaPluginDescriptorV1`. The Rust fixture defines the ABI layout
+directly, proving the host does not rely on Rust ABI. Plugins must not
+unwind/panic through the C boundary. Host callbacks catch internal panics and
+return `MANJA_ERR_INTERNAL`, and return status codes rather than panicking on
+invalid plugin input.
+
+## Generated ABI and glue
+
+`abi/plugin.v1.toml` describes constants, status codes, aliases, callback
+typedefs, structs/fields, and host/plugin interfaces. Update generated outputs
+with `cargo run -p wrapper -- generate`; `cargo run -p wrapper -- check` fails
+if checked-in outputs differ. Generated files are marked `// @generated` and
+carry no timestamps.
+
+- `include/manja/plugin.h`: C ABI with typedefs for function-pointer fields.
+- `crates/abi/src/lib.rs`: `#[repr(C)]` types, callback aliases,
+  `PluginAbi`/`ManjaStatus` constants, `ManjaString` helpers,
+  descriptor `empty`/`new` constructors, and the descriptor export macro.
+- `crates/abi/src/glue.rs`: `HostHandler` + `HostGlue<H>::build/with_handler`
+  returning `ManjaHostApiV1`, and `SyntaxServiceHandler` +
+  `SyntaxServiceGlue<H>::build/with_handler` returning
+  `ManjaSyntaxServiceV1`. Trampolines cast the raw context to `H`, dispatch to
+  the handler, and contain panics: i32 callbacks return
+  `MANJA_ERR_INTERNAL`, void callbacks (`log`, `destroy_session`) swallow the
+  panic. Builders are `unsafe`; the context must point to a live, aligned `H`
+  for as long as any returned callback can run, and `H` must be `Sync` if
+  callbacks overlap across threads.
+
+The glue deliberately stops at callback dispatch; validation, registry,
+manifest, and syntax parsing logic stay hand-written.
 
 ## Manifest format
 
@@ -164,7 +193,8 @@ in-memory convenience registration return `InvalidState`.
 ## App integration
 
 `app` depends on `runtime` and `builtins` (plus `editor` and GPUI) and has no
-direct dependency on `syntax`, `languages`, or `wrapper`.
+direct dependency on `syntax`, `languages`, `abi`, or the generator-only
+`wrapper` crate.
 
 - `builtins::BuiltinPlugins::descriptors()` returns static descriptor copies for
   `syntax.tree-sitter` and every `language.*` plugin. The crate contains only

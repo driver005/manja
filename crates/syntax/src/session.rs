@@ -2,8 +2,8 @@ use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::Arc;
 
+use abi::ManjaLanguageDescriptorV1;
 use tree_sitter::{Parser, Tree};
-use wrapper::ManjaLanguageDescriptorV1;
 
 use crate::SyntaxError;
 use crate::edit::{ByteEdit, TextEdit};

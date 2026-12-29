@@ -1,7 +1,7 @@
 # languages upstream and license notes
 
 First-party source in this crate is licensed GPL-3.0-or-later, matching the
-workspace. The crate depends on `wrapper` for the C ABI layout and on the
+workspace. The crate depends on generated `abi` for the C ABI layout and on the
 pinned official tree-sitter grammar crates so each Rust plugin descriptor's
 `get_grammar` C ABI callback returns that grammar's official `TSLanguage*`
 pointer. It does not depend on the runtime, syntax, app, or GPUI.

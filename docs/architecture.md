@@ -19,19 +19,27 @@ Dynamic plugin loading remains supported and tested in `runtime`.
 ## Crates and dependency direction
 
 ```text
+abi/plugin.v1.toml  single hand-written ABI schema
+  └── wrapper       generator tool (not linked into runtime or plugins)
+        ├── include/manja/plugin.h
+        └── crates/abi (generated Rust ABI types, constants, glue)
+
 app (GPUI window/input/rendering, document provider, highlight host)
   ├── editor      UI-independent editing layer
   │     └── floem-editor-core -> floem_rope
   ├── runtime     C-ABI plugin host, safe syntax/language/document API
-  │     └── wrapper
+  │     └── abi
   └── builtins    static built-in plugin descriptors only
+        ├── abi
         ├── syntax
+        │     └── abi
         └── languages
+              └── abi
 ```
 
 `app` depends only on `editor`, `runtime`, and `builtins` plus GPUI; it has no
-direct dependency on `syntax`, `languages`, or `wrapper`. No raw FFI types are
-stored in `app`.
+direct dependency on `syntax`, `languages`, `abi`, or the `wrapper` generator.
+No raw FFI types are stored in `app`.
 
 Rules:
 
@@ -44,7 +52,9 @@ Rules:
   text shaping/rendering, and conversion from input to editor commands.
 - `syntax` and `languages` are plugins behind the versioned C ABI in
   `include/manja/plugin.h`; `runtime` owns the host callbacks and copies
-  descriptor data.
+  descriptor data. `abi/plugin.v1.toml` is the single source of truth; run
+  `cargo run -p wrapper -- generate` after schema changes and
+  `cargo run -p wrapper -- check` in gates.
 - Syntax highlighting returns semantic spans. Theme colors stay in the app.
 
 ## Text and version flow

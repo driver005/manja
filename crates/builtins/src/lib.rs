@@ -7,9 +7,9 @@
 
 use std::sync::OnceLock;
 
+use abi::ManjaPluginDescriptorV1;
 use languages::BuiltinLanguagePlugins;
 use syntax::SyntaxPlugin;
-use wrapper::ManjaPluginDescriptorV1;
 
 /// Number of built-in descriptors: the syntax service plus every language
 /// plugin, including hidden injection-only languages.

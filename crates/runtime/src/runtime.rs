@@ -3,10 +3,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use libloading::Library;
-use wrapper::{
+use abi::{
     ManjaHostApiV1, ManjaPluginDescriptorFn, ManjaPluginDescriptorV1, ManjaStatus, PluginAbi,
 };
+use libloading::Library;
 
 use crate::abi::PluginDescriptorValidator;
 use crate::document::{DocumentProvider, InMemoryDocumentProvider};

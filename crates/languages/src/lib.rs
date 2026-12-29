@@ -2,9 +2,9 @@
 //! languages.
 //!
 //! Each built-in language is described by a static
-//! [`ManjaPluginDescriptorV1`](wrapper::ManjaPluginDescriptorV1) with plugin ID
+//! [`ManjaPluginDescriptorV1`](abi::ManjaPluginDescriptorV1) with plugin ID
 //! `language.<id>`. Activating a plugin registers its static
-//! [`ManjaLanguageDescriptorV1`](wrapper::ManjaLanguageDescriptorV1) through
+//! [`ManjaLanguageDescriptorV1`](abi::ManjaLanguageDescriptorV1) through
 //! the host's `register_language` callback. Grammar callbacks return the
 //! official `tree-sitter-*` language pointers for the pinned grammar crates.
 //!

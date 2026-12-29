@@ -7,6 +7,6 @@ license.workspace = true
 publish = false
 
 [dependencies]
-wrapper = { path = "../wrapper" }
+abi = { path = "../abi" }
 syntax = { path = "../syntax" }
 languages = { path = "../languages" }

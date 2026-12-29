@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use wrapper::PluginAbi;
+use abi::PluginAbi;
 
 use crate::error::RuntimeError;
 

@@ -1,9 +1,9 @@
 use std::mem::size_of;
 use std::sync::Arc;
 
+use abi::{ManjaLanguageDescriptorV1, PluginAbi};
 use tree_sitter::{Language, Query, QueryError};
 use tree_sitter_highlight::HighlightConfiguration;
-use wrapper::{ManjaLanguageDescriptorV1, PluginAbi};
 
 use crate::SyntaxError;
 
@@ -234,7 +234,7 @@ impl LanguageRuntime {
         })
     }
 
-    fn query_text(value: wrapper::ManjaString, kind: &'static str) -> Result<String, SyntaxError> {
+    fn query_text(value: abi::ManjaString, kind: &'static str) -> Result<String, SyntaxError> {
         value.to_str().map(str::to_owned).ok_or_else(|| {
             SyntaxError::InvalidDescriptor(format!("{kind} query is not valid UTF-8"))
         })

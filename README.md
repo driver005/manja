@@ -17,39 +17,56 @@ vendored editor source.
 - **Syntax:** official `tree-sitter` + `tree-sitter-highlight` (MIT).
 - **Languages:** project-owned metadata and permissively licensed query
   assets.
+- **Plugin ABI:** one hand-written schema (`abi/plugin.v1.toml`) rendered by the
+  generator-only `wrapper` crate into `include/manja/plugin.h` and the generated
+  `abi` contract crate.
 
 ```text
+abi/plugin.v1.toml -> wrapper (generator) -> include/manja/plugin.h + crates/abi
+
 app (GPUI)
   ├── editor    -> floem-editor-core -> floem_rope
   ├── runtime   -> C-ABI plugin host (languages, syntax service, document provider)
+  │     └── abi
   └── builtins  -> syntax + languages (static plugin descriptors only)
+        ├── abi
+        ├── syntax   -> abi
+        └── languages -> abi
 ```
 
-`app` has no direct dependency on `syntax` or `languages`; it talks to syntax
-and language plugins only through `runtime`, with static built-in descriptors
-aggregated by `builtins`.
+`app` has no direct dependency on `syntax`, `languages`, `abi`, or the
+`wrapper` generator; it talks to syntax and language plugins only through
+`runtime`, with static built-in descriptors aggregated by `builtins`.
 
 ## Workspace
 
 ```text
+abi/        Hand-written ABI schema (`plugin.v1.toml`)
 crates/
   app/        GPUI binary, window, editor view, document provider, highlight host
+  abi/        Generated Rust ABI contract crate (types, constants, glue)
   builtins/   Static built-in plugin descriptor aggregator
   runtime/    C-ABI plugin host and safe syntax/language API
   editor/     Manja-owned editor API over Floem's editor core
   syntax/     Incremental parsing and highlighting plugin
   languages/  Language plugin descriptors and query assets
+  wrapper/    ABI generator tool (`cargo run -p wrapper -- generate|check`)
 ```
 
 ## Development
 
 ```sh
+cargo run -p wrapper -- generate
+cargo run -p wrapper -- check
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 cargo run -p app
 MANJA_SMOKE_FRAMES=3 xvfb-run -a cargo run -p app -- path/to/file
 ```
+
+Edit `abi/plugin.v1.toml`, not generated files. `include/manja/plugin.h` and
+`crates/abi/src/*.rs` are rendered by `wrapper` with `// @generated` headers.
 
 The workspace uses Rust 1.100, edition 2024, and one `rustfmt.toml` for every
 first-party crate. See `docs/architecture.md` for boundaries and
