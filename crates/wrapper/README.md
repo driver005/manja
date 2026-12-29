@@ -22,7 +22,7 @@ production code. Dependencies (`serde`, `toml`, `proc-macro2`, `quote`, `syn`,
 `prettyplease`) are generator-only and are not dependencies of `abi`, runtime,
 or plugins.
 
-Rust output pipeline: `emit_rust`, `emit_glue`, and `emit_tests` build
+Rust output pipeline: `emit::rust`, `emit::glue`, and `emit::tests` build
 `proc_macro2::TokenStream` values with `quote!` and `format_ident!`. The shared
 `RustSupport::finish` helper parses the tokens into a `syn::File`, renders via
 `prettyplease::unparse`, and prepends the `// @generated` header. `Generator`

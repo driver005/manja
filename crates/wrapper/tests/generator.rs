@@ -298,7 +298,7 @@ fn generator_sources_avoid_direct_line_formatting_and_use_prettyplease() {
         );
     }
 
-    for name in ["emit_rust.rs", "emit_glue.rs", "emit_tests.rs"] {
+    for name in ["emit/rust.rs", "emit/glue.rs", "emit/tests.rs"] {
         let contents = fs::read_to_string(src_root.join(name)).expect("read Rust emitter");
         assert!(
             contents.contains("quote!"),

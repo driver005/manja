@@ -6,10 +6,7 @@
 //! and is not linked into runtime, app, or plugins.
 
 mod cli;
-mod emit_c;
-mod emit_glue;
-mod emit_rust;
-mod emit_tests;
+mod emit;
 mod error;
 mod generator;
 mod rust_support;
