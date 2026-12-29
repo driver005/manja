@@ -1,5 +1,5 @@
 [workspace]
-members = ["src/abi", "src/plugins/*"]
+members = ["src/abi", "src/macro", "src/plugins/*"]
 resolver = "3"
 
 [workspace.package]

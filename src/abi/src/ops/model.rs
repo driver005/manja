@@ -1,9 +1,6 @@
 use std::ffi::c_void;
 
-use crate::{
-    CallInfoV1, CreateFn, DescribeFn, DestroyFn, ListModelsResponse, ModelRequest, ModelResponse,
-    Status,
-};
+use crate::{CallInfoV1, ListModelsResponse, ModelRequest, ModelResponse, Status};
 
 pub type ModelGenerateFn = Option<
     unsafe extern "C" fn(
@@ -40,59 +37,41 @@ pub struct ModelOpsV1 {
     pub struct_size: u32,
     pub abi_major: u32,
     pub abi_minor: u32,
-    pub describe: DescribeFn,
-    pub create: CreateFn,
-    pub destroy: DestroyFn,
     pub generate: ModelGenerateFn,
     pub list_models: ModelListModelsFn,
 }
 
-pub struct ModelRunner {
+pub struct ModelRunner<'a> {
     ops: *const ModelOpsV1,
-    plugin: *mut c_void,
+    instance: *mut c_void,
+    _marker: std::marker::PhantomData<&'a crate::PluginInstance>,
 }
 
-impl ModelRunner {
-    pub unsafe fn new(ops: *const ModelOpsV1, plugin: *mut c_void) -> Result<Self, Status> {
+impl<'a> ModelRunner<'a> {
+    pub unsafe fn from_raw(
+        ops: *const ModelOpsV1,
+        instance: *mut c_void,
+    ) -> Result<ModelRunner<'static>, Status> {
         let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
             return Err(super::runner::error_status(
                 crate::StatusCode::InvalidArgument,
             ));
         };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<ModelOpsV1>() as u32,
-        )?;
-        if plugin.is_null() {
+        super::runner::validate_header(ops_ref.struct_size, ops_ref.abi_major)?;
+        if instance.is_null() {
             return Err(super::runner::error_status(
                 crate::StatusCode::InvalidArgument,
             ));
         }
-        Ok(Self { ops, plugin })
+        Ok(ModelRunner {
+            ops,
+            instance,
+            _marker: std::marker::PhantomData,
+        })
     }
 
-    pub unsafe fn create(
-        ops: *const ModelOpsV1,
-        host: &crate::HostOpsV1,
-        config: &crate::Value,
-    ) -> Result<Self, Status> {
-        let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
-        };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<ModelOpsV1>() as u32,
-        )?;
-        let plugin = unsafe { super::runner::create(ops_ref.create, host, config) }?;
-        Ok(Self { ops, plugin })
-    }
-
-    pub fn describe(&self, host: &crate::HostOpsV1) -> Result<crate::PluginDescriptor, Status> {
-        unsafe { super::runner::describe((*self.ops).describe, host) }
+    fn op<F: Copy>(&self, offset: usize) -> Option<F> {
+        unsafe { super::runner::op_at::<F>(self.ops.cast::<u8>(), (*self.ops).struct_size, offset) }
     }
 
     pub fn generate(
@@ -100,77 +79,45 @@ impl ModelRunner {
         request: &crate::ModelRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ModelResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).generate, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<ModelGenerateFn>(std::mem::offset_of!(ModelOpsV1, generate))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn list_models(
         &self,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ListModelsResponse, Status> {
-        unsafe { super::runner::call_out((*self.ops).list_models, self.plugin, call) }
-    }
-
-    pub fn destroy(self) {
-        unsafe { super::runner::destroy((*self.ops).destroy, self.plugin) }
-    }
-}
-
-pub struct ModelBridge {
-    ops: *const ModelOpsV1,
-    driver: *mut dyn ModelDriver,
-}
-
-impl ModelBridge {
-    pub unsafe fn new(
-        ops: *const ModelOpsV1,
-        driver: *mut dyn ModelDriver,
-    ) -> Result<Self, Status> {
-        let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
+        let Some(Some(f)) =
+            self.op::<ModelListModelsFn>(std::mem::offset_of!(ModelOpsV1, list_models))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
         };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<ModelOpsV1>() as u32,
-        )?;
-        if (driver as *mut c_void).is_null() {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
-        }
-        Ok(Self { ops, driver })
-    }
-
-    pub fn ops(&self) -> *const ModelOpsV1 {
-        self.ops
-    }
-
-    pub fn driver(&self) -> *mut dyn ModelDriver {
-        self.driver
+        unsafe { super::runner::call_out(Some(f), self.instance, call) }
     }
 }
 
-impl ModelDriver for ModelBridge {
+impl ModelDriver for ModelRunner<'_> {
     fn generate(
         &mut self,
         request: &crate::ModelRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ModelResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).generate,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) = self.op::<ModelGenerateFn>(std::mem::offset_of!(ModelOpsV1, generate))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn list_models(&self, call: &crate::CallInfoV1) -> Result<crate::ListModelsResponse, Status> {
-        unsafe {
-            super::runner::call_out((*self.ops).list_models, self.driver as *mut c_void, call)
-        }
+        let Some(Some(f)) =
+            self.op::<ModelListModelsFn>(std::mem::offset_of!(ModelOpsV1, list_models))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_out(Some(f), self.instance, call) }
     }
 }

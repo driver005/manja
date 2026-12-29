@@ -1,9 +1,9 @@
 use std::ffi::c_void;
 
 use crate::{
-    CallInfoV1, CreateFn, DescribeFn, DestroyFn, ExecCancelRequest, ExecResizePtyRequest,
-    ExecResizePtyResponse, ExecRunRequest, ExecRunResponse, ExecSignalRequest, ExecSignalResponse,
-    ExecStatusRequest, ExecStatusResponse, ExecWriteStdinRequest, ExecWriteStdinResponse, Status,
+    CallInfoV1, ExecCancelRequest, ExecResizePtyRequest, ExecResizePtyResponse, ExecRunRequest,
+    ExecRunResponse, ExecSignalRequest, ExecSignalResponse, ExecStatusRequest, ExecStatusResponse,
+    ExecWriteStdinRequest, ExecWriteStdinResponse, Status,
 };
 
 pub type ExecRunFn = Option<
@@ -105,9 +105,6 @@ pub struct ExecutorOpsV1 {
     pub struct_size: u32,
     pub abi_major: u32,
     pub abi_minor: u32,
-    pub describe: DescribeFn,
-    pub create: CreateFn,
-    pub destroy: DestroyFn,
     pub run: ExecRunFn,
     pub cancel: ExecCancelFn,
     pub status: ExecStatusFn,
@@ -116,52 +113,37 @@ pub struct ExecutorOpsV1 {
     pub resize_pty: ExecResizePtyFn,
 }
 
-pub struct ExecutorRunner {
+pub struct ExecutorRunner<'a> {
     ops: *const ExecutorOpsV1,
-    plugin: *mut c_void,
+    instance: *mut c_void,
+    _marker: std::marker::PhantomData<&'a crate::PluginInstance>,
 }
 
-impl ExecutorRunner {
-    pub unsafe fn new(ops: *const ExecutorOpsV1, plugin: *mut c_void) -> Result<Self, Status> {
+impl<'a> ExecutorRunner<'a> {
+    pub unsafe fn from_raw(
+        ops: *const ExecutorOpsV1,
+        instance: *mut c_void,
+    ) -> Result<ExecutorRunner<'static>, Status> {
         let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
             return Err(super::runner::error_status(
                 crate::StatusCode::InvalidArgument,
             ));
         };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<ExecutorOpsV1>() as u32,
-        )?;
-        if plugin.is_null() {
+        super::runner::validate_header(ops_ref.struct_size, ops_ref.abi_major)?;
+        if instance.is_null() {
             return Err(super::runner::error_status(
                 crate::StatusCode::InvalidArgument,
             ));
         }
-        Ok(Self { ops, plugin })
+        Ok(ExecutorRunner {
+            ops,
+            instance,
+            _marker: std::marker::PhantomData,
+        })
     }
 
-    pub unsafe fn create(
-        ops: *const ExecutorOpsV1,
-        host: &crate::HostOpsV1,
-        config: &crate::Value,
-    ) -> Result<Self, Status> {
-        let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
-        };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<ExecutorOpsV1>() as u32,
-        )?;
-        let plugin = unsafe { super::runner::create(ops_ref.create, host, config) }?;
-        Ok(Self { ops, plugin })
-    }
-
-    pub fn describe(&self, host: &crate::HostOpsV1) -> Result<crate::PluginDescriptor, Status> {
-        unsafe { super::runner::describe((*self.ops).describe, host) }
+    fn op<F: Copy>(&self, offset: usize) -> Option<F> {
+        unsafe { super::runner::op_at::<F>(self.ops.cast::<u8>(), (*self.ops).struct_size, offset) }
     }
 
     pub fn run(
@@ -169,7 +151,10 @@ impl ExecutorRunner {
         request: &crate::ExecRunRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ExecRunResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).run, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<ExecRunFn>(std::mem::offset_of!(ExecutorOpsV1, run)) else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn cancel(
@@ -177,7 +162,11 @@ impl ExecutorRunner {
         request: &crate::ExecCancelRequest,
         call: &crate::CallInfoV1,
     ) -> Result<(), Status> {
-        unsafe { super::runner::call_in_unit((*self.ops).cancel, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<ExecCancelFn>(std::mem::offset_of!(ExecutorOpsV1, cancel))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_unit(Some(f), self.instance, request, call) }
     }
 
     pub fn status(
@@ -185,7 +174,11 @@ impl ExecutorRunner {
         request: &crate::ExecStatusRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ExecStatusResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).status, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<ExecStatusFn>(std::mem::offset_of!(ExecutorOpsV1, status))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn write_stdin(
@@ -193,7 +186,12 @@ impl ExecutorRunner {
         request: &crate::ExecWriteStdinRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ExecWriteStdinResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).write_stdin, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<ExecWriteStdinFn>(std::mem::offset_of!(ExecutorOpsV1, write_stdin))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn signal(
@@ -201,7 +199,11 @@ impl ExecutorRunner {
         request: &crate::ExecSignalRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ExecSignalResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).signal, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<ExecSignalFn>(std::mem::offset_of!(ExecutorOpsV1, signal))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn resize_pty(
@@ -209,60 +211,25 @@ impl ExecutorRunner {
         request: &crate::ExecResizePtyRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ExecResizePtyResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).resize_pty, self.plugin, request, call) }
-    }
-
-    pub fn destroy(self) {
-        unsafe { super::runner::destroy((*self.ops).destroy, self.plugin) }
-    }
-}
-
-pub struct ExecutorBridge {
-    ops: *const ExecutorOpsV1,
-    driver: *mut dyn ExecutorDriver,
-}
-
-impl ExecutorBridge {
-    pub unsafe fn new(
-        ops: *const ExecutorOpsV1,
-        driver: *mut dyn ExecutorDriver,
-    ) -> Result<Self, Status> {
-        let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
+        let Some(Some(f)) =
+            self.op::<ExecResizePtyFn>(std::mem::offset_of!(ExecutorOpsV1, resize_pty))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
         };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<ExecutorOpsV1>() as u32,
-        )?;
-        if (driver as *mut c_void).is_null() {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
-        }
-        Ok(Self { ops, driver })
-    }
-
-    pub fn ops(&self) -> *const ExecutorOpsV1 {
-        self.ops
-    }
-
-    pub fn driver(&self) -> *mut dyn ExecutorDriver {
-        self.driver
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 }
 
-impl ExecutorDriver for ExecutorBridge {
+impl ExecutorDriver for ExecutorRunner<'_> {
     fn run(
         &mut self,
         request: &crate::ExecRunRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ExecRunResponse, Status> {
-        unsafe {
-            super::runner::call_in_out((*self.ops).run, self.driver as *mut c_void, request, call)
-        }
+        let Some(Some(f)) = self.op::<ExecRunFn>(std::mem::offset_of!(ExecutorOpsV1, run)) else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn cancel(
@@ -270,14 +237,11 @@ impl ExecutorDriver for ExecutorBridge {
         request: &crate::ExecCancelRequest,
         call: &crate::CallInfoV1,
     ) -> Result<(), Status> {
-        unsafe {
-            super::runner::call_in_unit(
-                (*self.ops).cancel,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) = self.op::<ExecCancelFn>(std::mem::offset_of!(ExecutorOpsV1, cancel))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_unit(Some(f), self.instance, request, call) }
     }
 
     fn status(
@@ -285,14 +249,11 @@ impl ExecutorDriver for ExecutorBridge {
         request: &crate::ExecStatusRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ExecStatusResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).status,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) = self.op::<ExecStatusFn>(std::mem::offset_of!(ExecutorOpsV1, status))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn write_stdin(
@@ -300,14 +261,12 @@ impl ExecutorDriver for ExecutorBridge {
         request: &crate::ExecWriteStdinRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ExecWriteStdinResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).write_stdin,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<ExecWriteStdinFn>(std::mem::offset_of!(ExecutorOpsV1, write_stdin))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn signal(
@@ -315,14 +274,11 @@ impl ExecutorDriver for ExecutorBridge {
         request: &crate::ExecSignalRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ExecSignalResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).signal,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) = self.op::<ExecSignalFn>(std::mem::offset_of!(ExecutorOpsV1, signal))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn resize_pty(
@@ -330,13 +286,11 @@ impl ExecutorDriver for ExecutorBridge {
         request: &crate::ExecResizePtyRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::ExecResizePtyResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).resize_pty,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<ExecResizePtyFn>(std::mem::offset_of!(ExecutorOpsV1, resize_pty))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 }

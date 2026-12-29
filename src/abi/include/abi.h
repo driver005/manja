@@ -52,6 +52,34 @@ typedef enum LogLevel {
   LogLevel_Error = 4,
 } LogLevel;
 
+/**
+ * Aspect identifiers. Discriminants are part of the ABI; append only.
+ */
+enum PluginAspect
+#ifdef __cplusplus
+  : uint32_t
+#endif // __cplusplus
+ {
+  PluginAspect_Model = 1,
+  PluginAspect_Embedding = 2,
+  PluginAspect_Tool = 3,
+  PluginAspect_Memory = 4,
+  PluginAspect_Context = 5,
+  PluginAspect_Channel = 6,
+  PluginAspect_Policy = 7,
+  PluginAspect_Strategy = 8,
+  PluginAspect_Observer = 9,
+  PluginAspect_Workspace = 10,
+  PluginAspect_Executor = 11,
+  PluginAspect_Knowledge = 12,
+  PluginAspect_Subagent = 13,
+  PluginAspect_Session = 14,
+  PluginAspect_Turn = 15,
+};
+#ifndef __cplusplus
+typedef uint32_t PluginAspect;
+#endif // __cplusplus
+
 typedef enum PolicyActionTag {
   PolicyActionTag_CallModel = 0,
   PolicyActionTag_ExecuteTool = 1,
@@ -139,14 +167,24 @@ typedef enum ValueTag {
   ValueTag_Object = 6,
 } ValueTag;
 
-typedef void *(*AllocFn)(void *host_context, uintptr_t size, uintptr_t align);
-
-typedef void (*FreeFn)(void *host_context, void *ptr, uintptr_t size, uintptr_t align);
-
 typedef struct Str {
   const uint8_t *ptr;
   uintptr_t len;
 } Str;
+
+/**
+ * Static plugin metadata, readable before any instance is created.
+ */
+typedef struct PluginInfoV1 {
+  struct Str name;
+  struct Str version;
+  struct Str description;
+  struct Str config_schema;
+} PluginInfoV1;
+
+typedef void *(*AllocFn)(void *host_context, uintptr_t size, uintptr_t align);
+
+typedef void (*FreeFn)(void *host_context, void *ptr, uintptr_t size, uintptr_t align);
 
 typedef struct ValueArray {
   const struct Value *items;
@@ -582,50 +620,57 @@ typedef struct HostOpsV1 {
   LogFn log;
 } HostOpsV1;
 
-typedef struct Version {
-  uint32_t major;
-  uint32_t minor;
-  uint32_t patch;
-  struct Str pre;
-  struct Str build;
-} Version;
-
-typedef struct ContractDescriptor {
-  struct ContractId id;
-  const struct Str *methods;
-  uintptr_t methods_len;
-} ContractDescriptor;
-
-typedef struct PluginDescriptor {
-  struct Str schema;
-  struct PluginId id;
-  struct Version version;
-  struct Str display_name;
-  struct Str description;
-  const struct ContractDescriptor *contracts;
-  uintptr_t contracts_len;
-  const struct Value *config_schema;
-} PluginDescriptor;
-
-typedef void (*DescribeFn)(const struct HostOpsV1 *host,
-                           struct PluginDescriptor *out_descriptor,
-                           struct Status *status);
-
+/**
+ * Plugin lifecycle: create one instance from host ops + config.
+ */
 typedef void (*CreateFn)(const struct HostOpsV1 *host,
                          const struct Value *config,
-                         void **out_plugin,
+                         void **out_instance,
                          struct Status *status);
 
-typedef void (*DestroyFn)(void *plugin);
+/**
+ * Plugin lifecycle: destroy an instance created by a [`CreateFn`].
+ */
+typedef void (*DestroyFn)(void *instance);
 
-typedef struct PluginOpsV1 {
+/**
+ * One aspect exported by a plugin, pointing at its ops table.
+ */
+typedef struct PluginAspectV1 {
   uint32_t struct_size;
-  uint32_t abi_major;
-  uint32_t abi_minor;
-  DescribeFn describe;
+  PluginAspect aspect;
+  uint16_t ops_major;
+  uint16_t ops_minor;
+  const void *ops;
+} PluginAspectV1;
+
+/**
+ * Per-plugin root: metadata, lifecycle, and the aspect table.
+ *
+ * Returned by the gate symbol. Layout is pinned by [`LAYOUT_HASH`]; fields
+ * are append-only and any change bumps the hash.
+ */
+typedef struct PluginRootV1 {
+  uint32_t struct_size;
+  uint16_t abi_major;
+  uint16_t abi_minor;
+  uint64_t layout_hash;
+  struct PluginInfoV1 info;
   CreateFn create;
   DestroyFn destroy;
-} PluginOpsV1;
+  const struct PluginAspectV1 *aspects;
+  uintptr_t aspects_len;
+} PluginRootV1;
+
+/**
+ * Host → plugin greeting: required version plus layout fingerprint.
+ */
+typedef struct PluginHelloV1 {
+  uint32_t struct_size;
+  uint16_t abi_major;
+  uint16_t abi_minor;
+  uint64_t layout_hash;
+} PluginHelloV1;
 
 typedef struct ToolDefinition {
   struct Str name;
@@ -719,9 +764,6 @@ typedef struct ModelOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   ModelGenerateFn generate;
   ModelListModelsFn list_models;
 } ModelOpsV1;
@@ -753,9 +795,6 @@ typedef struct EmbeddingOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   EmbeddingEmbedFn embed;
 } EmbeddingOpsV1;
 
@@ -807,9 +846,6 @@ typedef struct ToolOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   ToolListFn list;
   ToolExecuteFn execute;
 } ToolOpsV1;
@@ -896,9 +932,6 @@ typedef struct MemoryOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   MemoryPutFn put;
   MemoryGetFn get;
   MemoryQueryFn query;
@@ -936,9 +969,6 @@ typedef struct ContextOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   ContextResolveFn resolve;
 } ContextOpsV1;
 
@@ -961,9 +991,6 @@ typedef struct ChannelOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   ChannelSendFn send;
 } ChannelOpsV1;
 
@@ -1039,9 +1066,6 @@ typedef struct PolicyOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   PolicyEvaluateFn evaluate;
 } PolicyOpsV1;
 
@@ -1197,9 +1221,6 @@ typedef struct StrategyOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   StrategyDecideFn decide;
   StrategySnapshotFn snapshot;
   StrategyRestoreFn restore;
@@ -1231,9 +1252,6 @@ typedef struct ObserverOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   ObserverRecordBatchFn record_batch;
 } ObserverOpsV1;
 
@@ -1468,9 +1486,6 @@ typedef struct WorkspaceOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   WorkspaceStatFn stat;
   WorkspaceReadFn read;
   WorkspaceListFn list;
@@ -1593,9 +1608,6 @@ typedef struct ExecutorOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   ExecRunFn run;
   ExecCancelFn cancel;
   ExecStatusFn status;
@@ -1731,6 +1743,14 @@ typedef struct KgSchemaGetRequest {
   struct Str namespace_;
 } KgSchemaGetRequest;
 
+typedef struct Version {
+  uint32_t major;
+  uint32_t minor;
+  uint32_t patch;
+  struct Str pre;
+  struct Str build;
+} Version;
+
 typedef struct KgSchema {
   struct Str name;
   struct Version version;
@@ -1855,9 +1875,6 @@ typedef struct KnowledgeOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   KgGetNodeFn get_node;
   KgUpsertNodesFn upsert_nodes;
   KgUpsertEdgesFn upsert_edges;
@@ -1962,9 +1979,6 @@ typedef struct SubagentOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   SubagentSpawnFn spawn;
   SubagentSendFn send;
   SubagentWaitFn wait;
@@ -2064,9 +2078,6 @@ typedef struct SessionOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   SessionCreateFn create_session;
   SessionLoadFn load;
   SessionSaveFn save;
@@ -2137,9 +2148,6 @@ typedef struct TurnOpsV1 {
   uint32_t struct_size;
   uint32_t abi_major;
   uint32_t abi_minor;
-  DescribeFn describe;
-  CreateFn create;
-  DestroyFn destroy;
   TurnStartFn start_turn;
   TurnCancelFn cancel_turn;
   TurnStatusFn get_turn_status;
@@ -2164,40 +2172,20 @@ typedef struct StreamSinkV1 {
 extern "C" {
 #endif // __cplusplus
 
-extern const struct PluginOpsV1 *plugin_ops_v1(void);
-
-extern const struct ModelOpsV1 *plugin_model_ops_v1(void);
-
-extern const struct EmbeddingOpsV1 *plugin_embedding_ops_v1(void);
-
-extern const struct ToolOpsV1 *plugin_tool_ops_v1(void);
-
-extern const struct MemoryOpsV1 *plugin_memory_ops_v1(void);
-
-extern const struct ContextOpsV1 *plugin_context_ops_v1(void);
-
-extern const struct ChannelOpsV1 *plugin_channel_ops_v1(void);
-
-extern const struct PolicyOpsV1 *plugin_policy_ops_v1(void);
-
-extern const struct StrategyOpsV1 *plugin_strategy_ops_v1(void);
-
-extern const struct ObserverOpsV1 *plugin_observer_ops_v1(void);
-
-extern const struct WorkspaceOpsV1 *plugin_workspace_ops_v1(void);
-
-extern const struct ExecutorOpsV1 *plugin_executor_ops_v1(void);
-
-extern const struct KnowledgeOpsV1 *plugin_knowledge_ops_v1(void);
-
-extern const struct SubagentOpsV1 *plugin_subagent_ops_v1(void);
-
-extern const struct SessionOpsV1 *plugin_session_ops_v1(void);
-
-extern const struct TurnOpsV1 *plugin_turn_ops_v1(void);
+/**
+ * Plugin gate symbol: every plugin shared object exports exactly one.
+ *
+ * The host passes its ABI version and layout hash; the plugin returns its
+ * root table, or null with `status` describing why the handshake failed.
+ */
+extern const struct PluginRootV1 *manja_plugin_root_v1(const struct PluginHelloV1 *hello,
+                                                       struct Status *status);
 
 #ifdef __cplusplus
 }  // extern "C"
 #endif  // __cplusplus
 
 #endif  /* AGENT_ABI_H */
+
+/** FNV-1a-64 of this header with comments and whitespace stripped. */
+#define AGENT_ABI_LAYOUT_HASH UINT64_C(0xf7af8e1454993f23)

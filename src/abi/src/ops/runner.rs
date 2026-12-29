@@ -1,10 +1,7 @@
 use std::ffi::c_void;
 use std::mem::MaybeUninit;
 
-use crate::{
-    CallInfoV1, CreateFn, DescribeFn, DestroyFn, HostOpsV1, PluginDescriptor, Status, StatusCode,
-    Str, Value,
-};
+use crate::{CallInfoV1, CreateFn, DestroyFn, HostOpsV1, Status, StatusCode, Str, Value};
 
 const EMPTY: Str = Str {
     ptr: std::ptr::null(),
@@ -29,11 +26,26 @@ pub(crate) const fn error_status(code: StatusCode) -> Status {
     }
 }
 
-pub(crate) fn validate(struct_size: u32, abi_major: u32, expected_size: u32) -> Result<(), Status> {
-    if struct_size < expected_size || abi_major != 1 {
+/// Minimum bytes every ops table must expose: `struct_size`, `abi_major`,
+/// `abi_minor`. Anything beyond is read only when `struct_size` covers it.
+const OPS_HEADER_SIZE: u32 = 12;
+
+/// Prefix-compatible table check: accept older, smaller tables.
+pub(crate) fn validate_header(struct_size: u32, abi_major: u32) -> Result<(), Status> {
+    if struct_size < OPS_HEADER_SIZE || abi_major != 1 {
         return Err(error_status(StatusCode::Unsupported));
     }
     Ok(())
+}
+
+/// Read one function pointer from an ops table if it lies within
+/// `struct_size`. Returns `None` when the field is past the end of the
+/// table (older plugin) — callers map that to `Unsupported`.
+pub(crate) unsafe fn op_at<F: Copy>(base: *const u8, struct_size: u32, offset: usize) -> Option<F> {
+    if offset + std::mem::size_of::<F>() > struct_size as usize {
+        return None;
+    }
+    Some(unsafe { std::ptr::read_unaligned(base.add(offset) as *const F) })
 }
 
 fn finish<T>(out: MaybeUninit<T>, status: Status) -> Result<T, Status> {
@@ -44,16 +56,6 @@ fn finish<T>(out: MaybeUninit<T>, status: Status) -> Result<T, Status> {
     }
 }
 
-pub(crate) unsafe fn describe(f: DescribeFn, host: &HostOpsV1) -> Result<PluginDescriptor, Status> {
-    let Some(f) = f else {
-        return Err(error_status(StatusCode::Unsupported));
-    };
-    let mut out = MaybeUninit::<PluginDescriptor>::zeroed();
-    let mut status = ok_status();
-    unsafe { f(host, out.as_mut_ptr(), &mut status) };
-    finish(out, status)
-}
-
 pub(crate) unsafe fn create(
     f: CreateFn,
     host: &HostOpsV1,
@@ -62,22 +64,22 @@ pub(crate) unsafe fn create(
     let Some(f) = f else {
         return Err(error_status(StatusCode::Unsupported));
     };
-    let mut plugin: *mut c_void = std::ptr::null_mut();
+    let mut instance: *mut c_void = std::ptr::null_mut();
     let mut status = ok_status();
-    unsafe { f(host, config, &mut plugin, &mut status) };
+    unsafe { f(host, config, &mut instance, &mut status) };
     if status.code != StatusCode::Ok {
         return Err(status);
     }
-    if plugin.is_null() {
+    if instance.is_null() {
         return Err(error_status(StatusCode::Internal));
     }
-    Ok(plugin)
+    Ok(instance)
 }
 
-pub(crate) unsafe fn destroy(f: DestroyFn, plugin: *mut c_void) {
+pub(crate) unsafe fn destroy(f: DestroyFn, instance: *mut c_void) {
     if let Some(f) = f {
-        if !plugin.is_null() {
-            unsafe { f(plugin) };
+        if !instance.is_null() {
+            unsafe { f(instance) };
         }
     }
 }
@@ -86,7 +88,7 @@ pub(crate) unsafe fn call_in_out<Req, Res>(
     f: Option<
         unsafe extern "C" fn(*mut c_void, *const Req, *mut Res, *const CallInfoV1, *mut Status),
     >,
-    plugin: *mut c_void,
+    instance: *mut c_void,
     request: &Req,
     call: &CallInfoV1,
 ) -> Result<Res, Status> {
@@ -95,13 +97,13 @@ pub(crate) unsafe fn call_in_out<Req, Res>(
     };
     let mut out = MaybeUninit::<Res>::zeroed();
     let mut status = ok_status();
-    unsafe { f(plugin, request, out.as_mut_ptr(), call, &mut status) };
+    unsafe { f(instance, request, out.as_mut_ptr(), call, &mut status) };
     finish(out, status)
 }
 
 pub(crate) unsafe fn call_out<Res>(
     f: Option<unsafe extern "C" fn(*mut c_void, *mut Res, *const CallInfoV1, *mut Status)>,
-    plugin: *mut c_void,
+    instance: *mut c_void,
     call: &CallInfoV1,
 ) -> Result<Res, Status> {
     let Some(f) = f else {
@@ -109,13 +111,13 @@ pub(crate) unsafe fn call_out<Res>(
     };
     let mut out = MaybeUninit::<Res>::zeroed();
     let mut status = ok_status();
-    unsafe { f(plugin, out.as_mut_ptr(), call, &mut status) };
+    unsafe { f(instance, out.as_mut_ptr(), call, &mut status) };
     finish(out, status)
 }
 
 pub(crate) unsafe fn call_in_unit<Req>(
     f: Option<unsafe extern "C" fn(*mut c_void, *const Req, *const CallInfoV1, *mut Status)>,
-    plugin: *mut c_void,
+    instance: *mut c_void,
     request: &Req,
     call: &CallInfoV1,
 ) -> Result<(), Status> {
@@ -123,7 +125,7 @@ pub(crate) unsafe fn call_in_unit<Req>(
         return Err(error_status(StatusCode::Unsupported));
     };
     let mut status = ok_status();
-    unsafe { f(plugin, request, call, &mut status) };
+    unsafe { f(instance, request, call, &mut status) };
     if status.code == StatusCode::Ok {
         Ok(())
     } else {

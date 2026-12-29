@@ -1,15 +1,15 @@
 use std::ffi::c_void;
 
 use crate::{
-    CallInfoV1, CreateFn, DescribeFn, DestroyFn, Status, WorkspaceApplyPatchRequest,
-    WorkspaceApplyPatchResponse, WorkspaceCopyRequest, WorkspaceCopyResponse,
-    WorkspaceDeleteRequest, WorkspaceDeleteResponse, WorkspaceDiffRequest, WorkspaceDiffResponse,
-    WorkspaceListRequest, WorkspaceListResponse, WorkspaceMkdirRequest, WorkspaceMkdirResponse,
-    WorkspaceReadRequest, WorkspaceReadResponse, WorkspaceRenameRequest, WorkspaceRenameResponse,
-    WorkspaceRevertRequest, WorkspaceRevertResponse, WorkspaceSearchRequest,
-    WorkspaceSearchResponse, WorkspaceStatRequest, WorkspaceStatResponse,
-    WorkspaceWatchStartRequest, WorkspaceWatchStartResponse, WorkspaceWatchStopRequest,
-    WorkspaceWatchStopResponse, WorkspaceWriteRequest, WorkspaceWriteResponse,
+    CallInfoV1, Status, WorkspaceApplyPatchRequest, WorkspaceApplyPatchResponse,
+    WorkspaceCopyRequest, WorkspaceCopyResponse, WorkspaceDeleteRequest, WorkspaceDeleteResponse,
+    WorkspaceDiffRequest, WorkspaceDiffResponse, WorkspaceListRequest, WorkspaceListResponse,
+    WorkspaceMkdirRequest, WorkspaceMkdirResponse, WorkspaceReadRequest, WorkspaceReadResponse,
+    WorkspaceRenameRequest, WorkspaceRenameResponse, WorkspaceRevertRequest,
+    WorkspaceRevertResponse, WorkspaceSearchRequest, WorkspaceSearchResponse, WorkspaceStatRequest,
+    WorkspaceStatResponse, WorkspaceWatchStartRequest, WorkspaceWatchStartResponse,
+    WorkspaceWatchStopRequest, WorkspaceWatchStopResponse, WorkspaceWriteRequest,
+    WorkspaceWriteResponse,
 };
 
 pub type WorkspaceStatFn = Option<
@@ -244,9 +244,6 @@ pub struct WorkspaceOpsV1 {
     pub struct_size: u32,
     pub abi_major: u32,
     pub abi_minor: u32,
-    pub describe: DescribeFn,
-    pub create: CreateFn,
-    pub destroy: DestroyFn,
     pub stat: WorkspaceStatFn,
     pub read: WorkspaceReadFn,
     pub list: WorkspaceListFn,
@@ -263,52 +260,37 @@ pub struct WorkspaceOpsV1 {
     pub watch_stop: WorkspaceWatchStopFn,
 }
 
-pub struct WorkspaceRunner {
+pub struct WorkspaceRunner<'a> {
     ops: *const WorkspaceOpsV1,
-    plugin: *mut c_void,
+    instance: *mut c_void,
+    _marker: std::marker::PhantomData<&'a crate::PluginInstance>,
 }
 
-impl WorkspaceRunner {
-    pub unsafe fn new(ops: *const WorkspaceOpsV1, plugin: *mut c_void) -> Result<Self, Status> {
+impl<'a> WorkspaceRunner<'a> {
+    pub unsafe fn from_raw(
+        ops: *const WorkspaceOpsV1,
+        instance: *mut c_void,
+    ) -> Result<WorkspaceRunner<'static>, Status> {
         let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
             return Err(super::runner::error_status(
                 crate::StatusCode::InvalidArgument,
             ));
         };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<WorkspaceOpsV1>() as u32,
-        )?;
-        if plugin.is_null() {
+        super::runner::validate_header(ops_ref.struct_size, ops_ref.abi_major)?;
+        if instance.is_null() {
             return Err(super::runner::error_status(
                 crate::StatusCode::InvalidArgument,
             ));
         }
-        Ok(Self { ops, plugin })
+        Ok(WorkspaceRunner {
+            ops,
+            instance,
+            _marker: std::marker::PhantomData,
+        })
     }
 
-    pub unsafe fn create(
-        ops: *const WorkspaceOpsV1,
-        host: &crate::HostOpsV1,
-        config: &crate::Value,
-    ) -> Result<Self, Status> {
-        let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
-        };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<WorkspaceOpsV1>() as u32,
-        )?;
-        let plugin = unsafe { super::runner::create(ops_ref.create, host, config) }?;
-        Ok(Self { ops, plugin })
-    }
-
-    pub fn describe(&self, host: &crate::HostOpsV1) -> Result<crate::PluginDescriptor, Status> {
-        unsafe { super::runner::describe((*self.ops).describe, host) }
+    fn op<F: Copy>(&self, offset: usize) -> Option<F> {
+        unsafe { super::runner::op_at::<F>(self.ops.cast::<u8>(), (*self.ops).struct_size, offset) }
     }
 
     pub fn stat(
@@ -316,7 +298,11 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceStatRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceStatResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).stat, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<WorkspaceStatFn>(std::mem::offset_of!(WorkspaceOpsV1, stat))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn read(
@@ -324,7 +310,11 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceReadRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceReadResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).read, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<WorkspaceReadFn>(std::mem::offset_of!(WorkspaceOpsV1, read))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn list(
@@ -332,7 +322,11 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceListRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceListResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).list, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<WorkspaceListFn>(std::mem::offset_of!(WorkspaceOpsV1, list))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn search(
@@ -340,7 +334,12 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceSearchRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceSearchResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).search, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<WorkspaceSearchFn>(std::mem::offset_of!(WorkspaceOpsV1, search))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn apply_patch(
@@ -348,7 +347,12 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceApplyPatchRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceApplyPatchResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).apply_patch, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<WorkspaceApplyPatchFn>(std::mem::offset_of!(WorkspaceOpsV1, apply_patch))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn write(
@@ -356,7 +360,12 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceWriteRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceWriteResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).write, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<WorkspaceWriteFn>(std::mem::offset_of!(WorkspaceOpsV1, write))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn revert(
@@ -364,7 +373,12 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceRevertRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceRevertResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).revert, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<WorkspaceRevertFn>(std::mem::offset_of!(WorkspaceOpsV1, revert))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn mkdir(
@@ -372,7 +386,12 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceMkdirRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceMkdirResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).mkdir, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<WorkspaceMkdirFn>(std::mem::offset_of!(WorkspaceOpsV1, mkdir))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn delete(
@@ -380,7 +399,12 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceDeleteRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceDeleteResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).delete, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<WorkspaceDeleteFn>(std::mem::offset_of!(WorkspaceOpsV1, delete))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn rename(
@@ -388,7 +412,12 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceRenameRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceRenameResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).rename, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<WorkspaceRenameFn>(std::mem::offset_of!(WorkspaceOpsV1, rename))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn copy(
@@ -396,7 +425,11 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceCopyRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceCopyResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).copy, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<WorkspaceCopyFn>(std::mem::offset_of!(WorkspaceOpsV1, copy))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn diff(
@@ -404,7 +437,11 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceDiffRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceDiffResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).diff, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<WorkspaceDiffFn>(std::mem::offset_of!(WorkspaceOpsV1, diff))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn watch_start(
@@ -412,7 +449,12 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceWatchStartRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceWatchStartResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).watch_start, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<WorkspaceWatchStartFn>(std::mem::offset_of!(WorkspaceOpsV1, watch_start))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn watch_stop(
@@ -420,60 +462,26 @@ impl WorkspaceRunner {
         request: &crate::WorkspaceWatchStopRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceWatchStopResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).watch_stop, self.plugin, request, call) }
-    }
-
-    pub fn destroy(self) {
-        unsafe { super::runner::destroy((*self.ops).destroy, self.plugin) }
-    }
-}
-
-pub struct WorkspaceBridge {
-    ops: *const WorkspaceOpsV1,
-    driver: *mut dyn WorkspaceDriver,
-}
-
-impl WorkspaceBridge {
-    pub unsafe fn new(
-        ops: *const WorkspaceOpsV1,
-        driver: *mut dyn WorkspaceDriver,
-    ) -> Result<Self, Status> {
-        let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
+        let Some(Some(f)) =
+            self.op::<WorkspaceWatchStopFn>(std::mem::offset_of!(WorkspaceOpsV1, watch_stop))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
         };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<WorkspaceOpsV1>() as u32,
-        )?;
-        if (driver as *mut c_void).is_null() {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
-        }
-        Ok(Self { ops, driver })
-    }
-
-    pub fn ops(&self) -> *const WorkspaceOpsV1 {
-        self.ops
-    }
-
-    pub fn driver(&self) -> *mut dyn WorkspaceDriver {
-        self.driver
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 }
 
-impl WorkspaceDriver for WorkspaceBridge {
+impl WorkspaceDriver for WorkspaceRunner<'_> {
     fn stat(
         &self,
         request: &crate::WorkspaceStatRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceStatResponse, Status> {
-        unsafe {
-            super::runner::call_in_out((*self.ops).stat, self.driver as *mut c_void, request, call)
-        }
+        let Some(Some(f)) = self.op::<WorkspaceStatFn>(std::mem::offset_of!(WorkspaceOpsV1, stat))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn read(
@@ -481,9 +489,11 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceReadRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceReadResponse, Status> {
-        unsafe {
-            super::runner::call_in_out((*self.ops).read, self.driver as *mut c_void, request, call)
-        }
+        let Some(Some(f)) = self.op::<WorkspaceReadFn>(std::mem::offset_of!(WorkspaceOpsV1, read))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn list(
@@ -491,9 +501,11 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceListRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceListResponse, Status> {
-        unsafe {
-            super::runner::call_in_out((*self.ops).list, self.driver as *mut c_void, request, call)
-        }
+        let Some(Some(f)) = self.op::<WorkspaceListFn>(std::mem::offset_of!(WorkspaceOpsV1, list))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn search(
@@ -501,14 +513,12 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceSearchRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceSearchResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).search,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<WorkspaceSearchFn>(std::mem::offset_of!(WorkspaceOpsV1, search))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn apply_patch(
@@ -516,14 +526,12 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceApplyPatchRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceApplyPatchResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).apply_patch,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<WorkspaceApplyPatchFn>(std::mem::offset_of!(WorkspaceOpsV1, apply_patch))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn write(
@@ -531,9 +539,12 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceWriteRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceWriteResponse, Status> {
-        unsafe {
-            super::runner::call_in_out((*self.ops).write, self.driver as *mut c_void, request, call)
-        }
+        let Some(Some(f)) =
+            self.op::<WorkspaceWriteFn>(std::mem::offset_of!(WorkspaceOpsV1, write))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn revert(
@@ -541,14 +552,12 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceRevertRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceRevertResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).revert,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<WorkspaceRevertFn>(std::mem::offset_of!(WorkspaceOpsV1, revert))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn mkdir(
@@ -556,9 +565,12 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceMkdirRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceMkdirResponse, Status> {
-        unsafe {
-            super::runner::call_in_out((*self.ops).mkdir, self.driver as *mut c_void, request, call)
-        }
+        let Some(Some(f)) =
+            self.op::<WorkspaceMkdirFn>(std::mem::offset_of!(WorkspaceOpsV1, mkdir))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn delete(
@@ -566,14 +578,12 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceDeleteRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceDeleteResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).delete,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<WorkspaceDeleteFn>(std::mem::offset_of!(WorkspaceOpsV1, delete))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn rename(
@@ -581,14 +591,12 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceRenameRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceRenameResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).rename,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<WorkspaceRenameFn>(std::mem::offset_of!(WorkspaceOpsV1, rename))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn copy(
@@ -596,9 +604,11 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceCopyRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceCopyResponse, Status> {
-        unsafe {
-            super::runner::call_in_out((*self.ops).copy, self.driver as *mut c_void, request, call)
-        }
+        let Some(Some(f)) = self.op::<WorkspaceCopyFn>(std::mem::offset_of!(WorkspaceOpsV1, copy))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn diff(
@@ -606,9 +616,11 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceDiffRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceDiffResponse, Status> {
-        unsafe {
-            super::runner::call_in_out((*self.ops).diff, self.driver as *mut c_void, request, call)
-        }
+        let Some(Some(f)) = self.op::<WorkspaceDiffFn>(std::mem::offset_of!(WorkspaceOpsV1, diff))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn watch_start(
@@ -616,14 +628,12 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceWatchStartRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceWatchStartResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).watch_start,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<WorkspaceWatchStartFn>(std::mem::offset_of!(WorkspaceOpsV1, watch_start))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn watch_stop(
@@ -631,13 +641,11 @@ impl WorkspaceDriver for WorkspaceBridge {
         request: &crate::WorkspaceWatchStopRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::WorkspaceWatchStopResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).watch_stop,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<WorkspaceWatchStopFn>(std::mem::offset_of!(WorkspaceOpsV1, watch_stop))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 }

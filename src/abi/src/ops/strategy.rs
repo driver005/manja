@@ -1,10 +1,9 @@
 use std::ffi::c_void;
 
 use crate::{
-    CallInfoV1, CreateFn, DescribeFn, DestroyFn, Status, StrategyCompactRequest,
-    StrategyCompactResponse, StrategyRequest, StrategyResetRequest, StrategyResetResponse,
-    StrategyResponse, StrategyRestoreRequest, StrategyRestoreResponse, StrategySnapshotRequest,
-    StrategySnapshotResponse,
+    CallInfoV1, Status, StrategyCompactRequest, StrategyCompactResponse, StrategyRequest,
+    StrategyResetRequest, StrategyResetResponse, StrategyResponse, StrategyRestoreRequest,
+    StrategyRestoreResponse, StrategySnapshotRequest, StrategySnapshotResponse,
 };
 
 pub type StrategyDecideFn = Option<
@@ -95,9 +94,6 @@ pub struct StrategyOpsV1 {
     pub struct_size: u32,
     pub abi_major: u32,
     pub abi_minor: u32,
-    pub describe: DescribeFn,
-    pub create: CreateFn,
-    pub destroy: DestroyFn,
     pub decide: StrategyDecideFn,
     pub snapshot: StrategySnapshotFn,
     pub restore: StrategyRestoreFn,
@@ -105,52 +101,37 @@ pub struct StrategyOpsV1 {
     pub compact: StrategyCompactFn,
 }
 
-pub struct StrategyRunner {
+pub struct StrategyRunner<'a> {
     ops: *const StrategyOpsV1,
-    plugin: *mut c_void,
+    instance: *mut c_void,
+    _marker: std::marker::PhantomData<&'a crate::PluginInstance>,
 }
 
-impl StrategyRunner {
-    pub unsafe fn new(ops: *const StrategyOpsV1, plugin: *mut c_void) -> Result<Self, Status> {
+impl<'a> StrategyRunner<'a> {
+    pub unsafe fn from_raw(
+        ops: *const StrategyOpsV1,
+        instance: *mut c_void,
+    ) -> Result<StrategyRunner<'static>, Status> {
         let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
             return Err(super::runner::error_status(
                 crate::StatusCode::InvalidArgument,
             ));
         };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<StrategyOpsV1>() as u32,
-        )?;
-        if plugin.is_null() {
+        super::runner::validate_header(ops_ref.struct_size, ops_ref.abi_major)?;
+        if instance.is_null() {
             return Err(super::runner::error_status(
                 crate::StatusCode::InvalidArgument,
             ));
         }
-        Ok(Self { ops, plugin })
+        Ok(StrategyRunner {
+            ops,
+            instance,
+            _marker: std::marker::PhantomData,
+        })
     }
 
-    pub unsafe fn create(
-        ops: *const StrategyOpsV1,
-        host: &crate::HostOpsV1,
-        config: &crate::Value,
-    ) -> Result<Self, Status> {
-        let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
-        };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<StrategyOpsV1>() as u32,
-        )?;
-        let plugin = unsafe { super::runner::create(ops_ref.create, host, config) }?;
-        Ok(Self { ops, plugin })
-    }
-
-    pub fn describe(&self, host: &crate::HostOpsV1) -> Result<crate::PluginDescriptor, Status> {
-        unsafe { super::runner::describe((*self.ops).describe, host) }
+    fn op<F: Copy>(&self, offset: usize) -> Option<F> {
+        unsafe { super::runner::op_at::<F>(self.ops.cast::<u8>(), (*self.ops).struct_size, offset) }
     }
 
     pub fn decide(
@@ -158,7 +139,12 @@ impl StrategyRunner {
         request: &crate::StrategyRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::StrategyResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).decide, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<StrategyDecideFn>(std::mem::offset_of!(StrategyOpsV1, decide))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn snapshot(
@@ -166,7 +152,12 @@ impl StrategyRunner {
         request: &crate::StrategySnapshotRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::StrategySnapshotResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).snapshot, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<StrategySnapshotFn>(std::mem::offset_of!(StrategyOpsV1, snapshot))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn restore(
@@ -174,7 +165,12 @@ impl StrategyRunner {
         request: &crate::StrategyRestoreRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::StrategyRestoreResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).restore, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<StrategyRestoreFn>(std::mem::offset_of!(StrategyOpsV1, restore))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn reset(
@@ -182,7 +178,11 @@ impl StrategyRunner {
         request: &crate::StrategyResetRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::StrategyResetResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).reset, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<StrategyResetFn>(std::mem::offset_of!(StrategyOpsV1, reset))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn compact(
@@ -190,65 +190,27 @@ impl StrategyRunner {
         request: &crate::StrategyCompactRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::StrategyCompactResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).compact, self.plugin, request, call) }
-    }
-
-    pub fn destroy(self) {
-        unsafe { super::runner::destroy((*self.ops).destroy, self.plugin) }
-    }
-}
-
-pub struct StrategyBridge {
-    ops: *const StrategyOpsV1,
-    driver: *mut dyn StrategyDriver,
-}
-
-impl StrategyBridge {
-    pub unsafe fn new(
-        ops: *const StrategyOpsV1,
-        driver: *mut dyn StrategyDriver,
-    ) -> Result<Self, Status> {
-        let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
+        let Some(Some(f)) =
+            self.op::<StrategyCompactFn>(std::mem::offset_of!(StrategyOpsV1, compact))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
         };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<StrategyOpsV1>() as u32,
-        )?;
-        if (driver as *mut c_void).is_null() {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
-        }
-        Ok(Self { ops, driver })
-    }
-
-    pub fn ops(&self) -> *const StrategyOpsV1 {
-        self.ops
-    }
-
-    pub fn driver(&self) -> *mut dyn StrategyDriver {
-        self.driver
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 }
 
-impl StrategyDriver for StrategyBridge {
+impl StrategyDriver for StrategyRunner<'_> {
     fn decide(
         &mut self,
         request: &crate::StrategyRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::StrategyResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).decide,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<StrategyDecideFn>(std::mem::offset_of!(StrategyOpsV1, decide))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn snapshot(
@@ -256,14 +218,12 @@ impl StrategyDriver for StrategyBridge {
         request: &crate::StrategySnapshotRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::StrategySnapshotResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).snapshot,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<StrategySnapshotFn>(std::mem::offset_of!(StrategyOpsV1, snapshot))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn restore(
@@ -271,14 +231,12 @@ impl StrategyDriver for StrategyBridge {
         request: &crate::StrategyRestoreRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::StrategyRestoreResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).restore,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<StrategyRestoreFn>(std::mem::offset_of!(StrategyOpsV1, restore))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn reset(
@@ -286,9 +244,11 @@ impl StrategyDriver for StrategyBridge {
         request: &crate::StrategyResetRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::StrategyResetResponse, Status> {
-        unsafe {
-            super::runner::call_in_out((*self.ops).reset, self.driver as *mut c_void, request, call)
-        }
+        let Some(Some(f)) = self.op::<StrategyResetFn>(std::mem::offset_of!(StrategyOpsV1, reset))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn compact(
@@ -296,13 +256,11 @@ impl StrategyDriver for StrategyBridge {
         request: &crate::StrategyCompactRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::StrategyCompactResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).compact,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<StrategyCompactFn>(std::mem::offset_of!(StrategyOpsV1, compact))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 }

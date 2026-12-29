@@ -1,14 +1,14 @@
 use std::ffi::c_void;
 
 use crate::{
-    CallInfoV1, CreateFn, DescribeFn, DestroyFn, KgBeginTxRequest, KgBeginTxResponse,
-    KgCommitTxRequest, KgCommitTxResponse, KgDeleteNamespaceRequest, KgDeleteNamespaceResponse,
-    KgDeleteRequest, KgDeleteResponse, KgExportRequest, KgExportResponse, KgGetNodeRequest,
-    KgGetNodeResponse, KgImportRequest, KgImportResponse, KgNeighborsRequest, KgNeighborsResponse,
-    KgQueryRequest, KgQueryResponse, KgRollbackTxRequest, KgRollbackTxResponse, KgSchemaGetRequest,
-    KgSchemaGetResponse, KgSchemaSetRequest, KgSchemaSetResponse, KgTraverseRequest,
-    KgTraverseResponse, KgUpsertEdgesRequest, KgUpsertEdgesResponse, KgUpsertNodesRequest,
-    KgUpsertNodesResponse, Status,
+    CallInfoV1, KgBeginTxRequest, KgBeginTxResponse, KgCommitTxRequest, KgCommitTxResponse,
+    KgDeleteNamespaceRequest, KgDeleteNamespaceResponse, KgDeleteRequest, KgDeleteResponse,
+    KgExportRequest, KgExportResponse, KgGetNodeRequest, KgGetNodeResponse, KgImportRequest,
+    KgImportResponse, KgNeighborsRequest, KgNeighborsResponse, KgQueryRequest, KgQueryResponse,
+    KgRollbackTxRequest, KgRollbackTxResponse, KgSchemaGetRequest, KgSchemaGetResponse,
+    KgSchemaSetRequest, KgSchemaSetResponse, KgTraverseRequest, KgTraverseResponse,
+    KgUpsertEdgesRequest, KgUpsertEdgesResponse, KgUpsertNodesRequest, KgUpsertNodesResponse,
+    Status,
 };
 
 pub type KgGetNodeFn = Option<
@@ -256,9 +256,6 @@ pub struct KnowledgeOpsV1 {
     pub struct_size: u32,
     pub abi_major: u32,
     pub abi_minor: u32,
-    pub describe: DescribeFn,
-    pub create: CreateFn,
-    pub destroy: DestroyFn,
     pub get_node: KgGetNodeFn,
     pub upsert_nodes: KgUpsertNodesFn,
     pub upsert_edges: KgUpsertEdgesFn,
@@ -276,52 +273,37 @@ pub struct KnowledgeOpsV1 {
     pub import: KgImportFn,
 }
 
-pub struct KnowledgeRunner {
+pub struct KnowledgeRunner<'a> {
     ops: *const KnowledgeOpsV1,
-    plugin: *mut c_void,
+    instance: *mut c_void,
+    _marker: std::marker::PhantomData<&'a crate::PluginInstance>,
 }
 
-impl KnowledgeRunner {
-    pub unsafe fn new(ops: *const KnowledgeOpsV1, plugin: *mut c_void) -> Result<Self, Status> {
+impl<'a> KnowledgeRunner<'a> {
+    pub unsafe fn from_raw(
+        ops: *const KnowledgeOpsV1,
+        instance: *mut c_void,
+    ) -> Result<KnowledgeRunner<'static>, Status> {
         let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
             return Err(super::runner::error_status(
                 crate::StatusCode::InvalidArgument,
             ));
         };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<KnowledgeOpsV1>() as u32,
-        )?;
-        if plugin.is_null() {
+        super::runner::validate_header(ops_ref.struct_size, ops_ref.abi_major)?;
+        if instance.is_null() {
             return Err(super::runner::error_status(
                 crate::StatusCode::InvalidArgument,
             ));
         }
-        Ok(Self { ops, plugin })
+        Ok(KnowledgeRunner {
+            ops,
+            instance,
+            _marker: std::marker::PhantomData,
+        })
     }
 
-    pub unsafe fn create(
-        ops: *const KnowledgeOpsV1,
-        host: &crate::HostOpsV1,
-        config: &crate::Value,
-    ) -> Result<Self, Status> {
-        let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
-        };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<KnowledgeOpsV1>() as u32,
-        )?;
-        let plugin = unsafe { super::runner::create(ops_ref.create, host, config) }?;
-        Ok(Self { ops, plugin })
-    }
-
-    pub fn describe(&self, host: &crate::HostOpsV1) -> Result<crate::PluginDescriptor, Status> {
-        unsafe { super::runner::describe((*self.ops).describe, host) }
+    fn op<F: Copy>(&self, offset: usize) -> Option<F> {
+        unsafe { super::runner::op_at::<F>(self.ops.cast::<u8>(), (*self.ops).struct_size, offset) }
     }
 
     pub fn get_node(
@@ -329,7 +311,11 @@ impl KnowledgeRunner {
         request: &crate::KgGetNodeRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgGetNodeResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).get_node, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<KgGetNodeFn>(std::mem::offset_of!(KnowledgeOpsV1, get_node))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn upsert_nodes(
@@ -337,7 +323,12 @@ impl KnowledgeRunner {
         request: &crate::KgUpsertNodesRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgUpsertNodesResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).upsert_nodes, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<KgUpsertNodesFn>(std::mem::offset_of!(KnowledgeOpsV1, upsert_nodes))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn upsert_edges(
@@ -345,7 +336,12 @@ impl KnowledgeRunner {
         request: &crate::KgUpsertEdgesRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgUpsertEdgesResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).upsert_edges, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<KgUpsertEdgesFn>(std::mem::offset_of!(KnowledgeOpsV1, upsert_edges))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn delete(
@@ -353,7 +349,11 @@ impl KnowledgeRunner {
         request: &crate::KgDeleteRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgDeleteResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).delete, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<KgDeleteFn>(std::mem::offset_of!(KnowledgeOpsV1, delete))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn query(
@@ -361,7 +361,11 @@ impl KnowledgeRunner {
         request: &crate::KgQueryRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgQueryResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).query, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<KgQueryFn>(std::mem::offset_of!(KnowledgeOpsV1, query))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn neighbors(
@@ -369,7 +373,12 @@ impl KnowledgeRunner {
         request: &crate::KgNeighborsRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgNeighborsResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).neighbors, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<KgNeighborsFn>(std::mem::offset_of!(KnowledgeOpsV1, neighbors))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn traverse(
@@ -377,7 +386,11 @@ impl KnowledgeRunner {
         request: &crate::KgTraverseRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgTraverseResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).traverse, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<KgTraverseFn>(std::mem::offset_of!(KnowledgeOpsV1, traverse))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn get_schema(
@@ -385,7 +398,12 @@ impl KnowledgeRunner {
         request: &crate::KgSchemaGetRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgSchemaGetResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).get_schema, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<KgSchemaGetFn>(std::mem::offset_of!(KnowledgeOpsV1, get_schema))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn set_schema(
@@ -393,7 +411,12 @@ impl KnowledgeRunner {
         request: &crate::KgSchemaSetRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgSchemaSetResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).set_schema, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<KgSchemaSetFn>(std::mem::offset_of!(KnowledgeOpsV1, set_schema))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn begin_tx(
@@ -401,7 +424,11 @@ impl KnowledgeRunner {
         request: &crate::KgBeginTxRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgBeginTxResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).begin_tx, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<KgBeginTxFn>(std::mem::offset_of!(KnowledgeOpsV1, begin_tx))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn commit_tx(
@@ -409,7 +436,12 @@ impl KnowledgeRunner {
         request: &crate::KgCommitTxRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgCommitTxResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).commit_tx, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<KgCommitTxFn>(std::mem::offset_of!(KnowledgeOpsV1, commit_tx))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn rollback_tx(
@@ -417,7 +449,12 @@ impl KnowledgeRunner {
         request: &crate::KgRollbackTxRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgRollbackTxResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).rollback_tx, self.plugin, request, call) }
+        let Some(Some(f)) =
+            self.op::<KgRollbackTxFn>(std::mem::offset_of!(KnowledgeOpsV1, rollback_tx))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn delete_namespace(
@@ -425,9 +462,12 @@ impl KnowledgeRunner {
         request: &crate::KgDeleteNamespaceRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgDeleteNamespaceResponse, Status> {
-        unsafe {
-            super::runner::call_in_out((*self.ops).delete_namespace, self.plugin, request, call)
-        }
+        let Some(Some(f)) =
+            self.op::<KgDeleteNamespaceFn>(std::mem::offset_of!(KnowledgeOpsV1, delete_namespace))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn export(
@@ -435,7 +475,11 @@ impl KnowledgeRunner {
         request: &crate::KgExportRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgExportResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).export, self.plugin, request, call) }
+        let Some(Some(f)) = self.op::<KgExportFn>(std::mem::offset_of!(KnowledgeOpsV1, export))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     pub fn import(
@@ -443,65 +487,25 @@ impl KnowledgeRunner {
         request: &crate::KgImportRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgImportResponse, Status> {
-        unsafe { super::runner::call_in_out((*self.ops).import, self.plugin, request, call) }
-    }
-
-    pub fn destroy(self) {
-        unsafe { super::runner::destroy((*self.ops).destroy, self.plugin) }
-    }
-}
-
-pub struct KnowledgeBridge {
-    ops: *const KnowledgeOpsV1,
-    driver: *mut dyn KnowledgeDriver,
-}
-
-impl KnowledgeBridge {
-    pub unsafe fn new(
-        ops: *const KnowledgeOpsV1,
-        driver: *mut dyn KnowledgeDriver,
-    ) -> Result<Self, Status> {
-        let Some(ops_ref) = (unsafe { ops.as_ref() }) else {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
+        let Some(Some(f)) = self.op::<KgImportFn>(std::mem::offset_of!(KnowledgeOpsV1, import))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
         };
-        super::runner::validate(
-            ops_ref.struct_size,
-            ops_ref.abi_major,
-            std::mem::size_of::<KnowledgeOpsV1>() as u32,
-        )?;
-        if (driver as *mut c_void).is_null() {
-            return Err(super::runner::error_status(
-                crate::StatusCode::InvalidArgument,
-            ));
-        }
-        Ok(Self { ops, driver })
-    }
-
-    pub fn ops(&self) -> *const KnowledgeOpsV1 {
-        self.ops
-    }
-
-    pub fn driver(&self) -> *mut dyn KnowledgeDriver {
-        self.driver
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 }
 
-impl KnowledgeDriver for KnowledgeBridge {
+impl KnowledgeDriver for KnowledgeRunner<'_> {
     fn get_node(
         &self,
         request: &crate::KgGetNodeRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgGetNodeResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).get_node,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) = self.op::<KgGetNodeFn>(std::mem::offset_of!(KnowledgeOpsV1, get_node))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn upsert_nodes(
@@ -509,14 +513,12 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgUpsertNodesRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgUpsertNodesResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).upsert_nodes,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<KgUpsertNodesFn>(std::mem::offset_of!(KnowledgeOpsV1, upsert_nodes))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn upsert_edges(
@@ -524,14 +526,12 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgUpsertEdgesRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgUpsertEdgesResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).upsert_edges,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<KgUpsertEdgesFn>(std::mem::offset_of!(KnowledgeOpsV1, upsert_edges))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn delete(
@@ -539,14 +539,11 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgDeleteRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgDeleteResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).delete,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) = self.op::<KgDeleteFn>(std::mem::offset_of!(KnowledgeOpsV1, delete))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn query(
@@ -554,9 +551,11 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgQueryRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgQueryResponse, Status> {
-        unsafe {
-            super::runner::call_in_out((*self.ops).query, self.driver as *mut c_void, request, call)
-        }
+        let Some(Some(f)) = self.op::<KgQueryFn>(std::mem::offset_of!(KnowledgeOpsV1, query))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn neighbors(
@@ -564,14 +563,12 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgNeighborsRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgNeighborsResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).neighbors,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<KgNeighborsFn>(std::mem::offset_of!(KnowledgeOpsV1, neighbors))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn traverse(
@@ -579,14 +576,11 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgTraverseRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgTraverseResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).traverse,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) = self.op::<KgTraverseFn>(std::mem::offset_of!(KnowledgeOpsV1, traverse))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn get_schema(
@@ -594,14 +588,12 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgSchemaGetRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgSchemaGetResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).get_schema,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<KgSchemaGetFn>(std::mem::offset_of!(KnowledgeOpsV1, get_schema))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn set_schema(
@@ -609,14 +601,12 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgSchemaSetRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgSchemaSetResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).set_schema,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<KgSchemaSetFn>(std::mem::offset_of!(KnowledgeOpsV1, set_schema))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn begin_tx(
@@ -624,14 +614,11 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgBeginTxRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgBeginTxResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).begin_tx,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) = self.op::<KgBeginTxFn>(std::mem::offset_of!(KnowledgeOpsV1, begin_tx))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn commit_tx(
@@ -639,14 +626,12 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgCommitTxRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgCommitTxResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).commit_tx,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<KgCommitTxFn>(std::mem::offset_of!(KnowledgeOpsV1, commit_tx))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn rollback_tx(
@@ -654,14 +639,12 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgRollbackTxRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgRollbackTxResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).rollback_tx,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<KgRollbackTxFn>(std::mem::offset_of!(KnowledgeOpsV1, rollback_tx))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn delete_namespace(
@@ -669,14 +652,12 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgDeleteNamespaceRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgDeleteNamespaceResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).delete_namespace,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) =
+            self.op::<KgDeleteNamespaceFn>(std::mem::offset_of!(KnowledgeOpsV1, delete_namespace))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn export(
@@ -684,14 +665,11 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgExportRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgExportResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).export,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) = self.op::<KgExportFn>(std::mem::offset_of!(KnowledgeOpsV1, export))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 
     fn import(
@@ -699,13 +677,10 @@ impl KnowledgeDriver for KnowledgeBridge {
         request: &crate::KgImportRequest,
         call: &crate::CallInfoV1,
     ) -> Result<crate::KgImportResponse, Status> {
-        unsafe {
-            super::runner::call_in_out(
-                (*self.ops).import,
-                self.driver as *mut c_void,
-                request,
-                call,
-            )
-        }
+        let Some(Some(f)) = self.op::<KgImportFn>(std::mem::offset_of!(KnowledgeOpsV1, import))
+        else {
+            return Err(super::runner::error_status(crate::StatusCode::Unsupported));
+        };
+        unsafe { super::runner::call_in_out(Some(f), self.instance, request, call) }
     }
 }
