@@ -9,17 +9,17 @@ crates. No upstream editor source is copied into this repository.
 | `floem-editor-core` | crates.io `=0.3.0` | MIT | Text buffer, cursors, selections, modes, motions, commands behind the editor layer |
 | `floem_rope` | crates.io `0.3.0`, brought in by `floem-editor-core` | Apache-2.0 | Rope used by the editor core |
 | `tree-sitter`, `tree-sitter-highlight` | Exact versions locked in `Cargo.lock` | MIT | Parsing, queries, highlighting |
-| Language grammars and queries | Versions/commits recorded in `crates/manja-languages` | MIT/Apache-2.0/etc. as recorded | Built-in language support |
+| Language grammars and queries | Versions/commits recorded in `crates/languages` | MIT/Apache-2.0/etc. as recorded | Built-in language support |
 
 ## Rules
 
 1. Pin exact versions. Versions are locked in `Cargo.lock`.
 2. Depend on published crates. Use a pinned git revision only when no usable
    published crate exists, and record the revision here first.
-3. Keep upstream editor-core types behind `manja-editor`; keep GPUI types out of
+3. Keep upstream editor-core types behind `editor`; keep GPUI types out of
    the editor and syntax crates.
 4. Do not copy Zed editor/syntax source or Zed extension infrastructure. The
    previous C++ prototype and earlier Zed-source exploration are historical and
    not dependencies.
 5. Query assets and grammar files keep their upstream notices and provenance in
-   `crates/manja-languages`.
+   `crates/languages`.

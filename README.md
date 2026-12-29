@@ -13,26 +13,26 @@ vendored editor source.
 
 - **UI and text rendering:** official `gpui` + `gpui_platform` (Apache-2.0).
 - **Editor model:** `floem-editor-core` + `floem_rope` (MIT / Apache-2.0),
-  wrapped by the project-owned `manja-editor` crate. No Floem UI is linked.
+  wrapped by the project-owned `editor` crate. No Floem UI is linked.
 - **Syntax:** official `tree-sitter` + `tree-sitter-highlight` (MIT).
 - **Languages:** project-owned metadata and permissively licensed query
   assets.
 
 ```text
-manja-app (GPUI)
-  ├── manja-editor    -> floem-editor-core -> floem_rope
-  ├── manja-syntax    -> tree-sitter, tree-sitter-highlight
-  └── manja-languages
+app (GPUI)
+  ├── editor    -> floem-editor-core -> floem_rope
+  ├── syntax    -> tree-sitter, tree-sitter-highlight
+  └── languages
 ```
 
 ## Workspace
 
 ```text
 crates/
-  manja-app/        GPUI binary, window, editor view
-  manja-editor/     Manja-owned editor API over Floem's editor core
-  manja-syntax/     Incremental parsing and highlighting
-  manja-languages/  Language definitions and query assets
+  app/        GPUI binary, window, editor view
+  editor/     Manja-owned editor API over Floem's editor core
+  syntax/     Incremental parsing and highlighting
+  languages/  Language definitions and query assets
 ```
 
 ## Development
@@ -41,8 +41,8 @@ crates/
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo run -p manja-app
-MANJA_SMOKE_FRAMES=3 xvfb-run -a cargo run -p manja-app -- path/to/file
+cargo run -p app
+MANJA_SMOKE_FRAMES=3 xvfb-run -a cargo run -p app -- path/to/file
 ```
 
 The workspace uses Rust 1.100, edition 2024, and one `rustfmt.toml` for every
@@ -56,7 +56,7 @@ first-party crate. See `docs/architecture.md` for boundaries and
   action, while a keyboard Escape changes editor mode).
 - Independent editor layer over Floem's editor core.
 - Tree-sitter incremental syntax and built-in language registry.
-- Single-document GPUI editor view over `manja-editor`: the first CLI argument
+- Single-document GPUI editor view over `editor`: the first CLI argument
   opens a file and errors to stderr on failure, otherwise the app starts
   untitled; Ctrl/Cmd+S saves; header, window title, and status bar show path,
   mode, Ln/Col, version, and clean/modified state.
@@ -67,8 +67,8 @@ first-party crate. See `docs/architecture.md` for boundaries and
 - Input covers insert-mode typing (Unicode, paste via Ctrl/Cmd+V, Enter, Tab,
   Backspace, Delete), Escape to normal mode, and normal/visual basics
   (`h/j/k/l`, `i/a/x`, arrows, `v`/`V`, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z/Ctrl+Y).
-  A configurable table in `crates/manja-app/src/keymap.rs` maps keys to
-  `manja-editor::Command` where possible.
+  A configurable table in `crates/app/src/keymap.rs` maps keys to
+  `editor::Command` where possible.
 - Tree-sitter syntax coloring is wired through `SyntaxHighlighter`: visible
   lines are highlighted from the editor rope snapshot, with capture names mapped
   to semantic token classes and app-owned theme colors. Edits currently reopen

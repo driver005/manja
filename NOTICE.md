@@ -11,7 +11,7 @@ crates it uses remain under their own licenses.
 - Tree-sitter and tree-sitter-highlight: MIT, copyright Tree-sitter
   contributors.
 - Language grammars and query files: licenses and provenance recorded with the
-  assets in `crates/manja-languages`.
+  assets in `crates/languages`.
 
 See `Cargo.lock` for exact dependency versions. The previous C++ prototype and
 Zed-source exploration live only in Git history under the `cpp-prototype` tag

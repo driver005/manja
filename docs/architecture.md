@@ -17,23 +17,23 @@ completion, terminal, pickers, sessions, collaboration, and multi-buffer views.
 ## Crates and dependency direction
 
 ```text
-manja-app (GPUI window/input/rendering)
-  ├── manja-editor      UI-independent editing layer
+app (GPUI window/input/rendering)
+  ├── editor      UI-independent editing layer
   │     └── floem-editor-core -> floem_rope
-  ├── manja-syntax      UI-independent syntax service
+  ├── syntax      UI-independent syntax service
   │     ├── tree-sitter, tree-sitter-highlight
-  │     └── manja-languages (language metadata/queries)
-  └── manja-languages
+  │     └── languages (language metadata/queries)
+  └── languages
 ```
 
 Rules:
 
-- `manja-editor`, `manja-syntax`, and `manja-languages` do not depend on GPUI or
+- `editor`, `syntax`, and `languages` do not depend on GPUI or
   on Floem UI/renderer crates.
-- GPUI types do not enter the editor or syntax APIs. `manja-editor` exposes
+- GPUI types do not enter the editor or syntax APIs. `editor` exposes
   Manja-owned document, command, selection, and viewport types.
-- Floem editor types remain inside `manja-editor`.
-- `manja-app` owns the window, key and mouse handling, the custom editor
+- Floem editor types remain inside `editor`.
+- `app` owns the window, key and mouse handling, the custom editor
   element, text shaping/rendering, and conversion from input to editor commands.
 - Syntax highlighting returns semantic spans. Theme colors stay in the app.
 
@@ -41,11 +41,11 @@ Rules:
 
 ```text
 user input
-  -> manja-editor command
+  -> editor command
   -> floem-editor-core/rope update, version++
-  -> manja-syntax incremental parse request for new version
+  -> syntax incremental parse request for new version
   -> SyntaxSnapshot(version): highlight spans for visible range
-  -> manja-app paints only visible display rows
+  -> app paints only visible display rows
 ```
 
 The editor core owns the authoritative rope. Syntax must consume snapshots/slices
@@ -60,11 +60,11 @@ the version they were built from; stale results are discarded.
   synchronous visible-range path on the UI thread first; moving parse/highlight
   work to a worker is a follow-up.
 - The current `SyntaxHighlighter` reparses when the document version changes
-  because `manja-editor` does not yet expose edit deltas. The `manja-syntax`
+  because `editor` does not yet expose edit deltas. The `syntax`
   incremental `apply_byte_edit` API is ready for that next step.
 - File I/O must not block the UI thread once the editor view is integrated.
-  Current file open/save in `manja-app` still calls the synchronous
-  `manja-editor` file API on the UI thread; moving it to a worker is a
+  Current file open/save in `app` still calls the synchronous
+  `editor` file API on the UI thread; moving it to a worker is a
   follow-up.
 
 ## App integration notes
@@ -77,7 +77,7 @@ the version they were built from; stale results are discarded.
   detects the language from the editor path, highlights the visible byte range,
   and maps tree-sitter capture names to semantic line-local `TokenSpan`s.
   Theme colors stay in `editor_view`; no syntax colors or syntax types leak into
-  `manja-editor` or `manja-syntax`.
+  `editor` or `syntax`.
 - Keyboard Escape is handled by the editor (insert/visual to normal). Quit is
   Ctrl/Cmd+Q, window close, or the explicit Quit action used by smoke mode.
 
