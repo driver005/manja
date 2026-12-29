@@ -6,35 +6,45 @@ Current implementation window:
 
 1. Official GPUI application shell.
 2. Independent editing layer over `floem-editor-core`.
-3. Tree-sitter syntax and a project-owned language registry.
+3. C-ABI plugin runtime hosting a built-in tree-sitter syntax service and
+   built-in language plugins.
 4. Single-document GPUI editor view with file open/save, virtualized rendering,
-   modal input, undo, scrolling, and visible-range tree-sitter syntax coloring.
-   Find and background syntax workers are pending.
+   modal input, undo, scrolling, and visible-range syntax coloring through the
+   runtime. Find and background syntax workers are pending.
 
-Out of scope: plugin host and LazyVim layer (owned separately later), LSP,
+Out of scope: dynamic plugin loading in the app, LazyVim layer, LSP,
 completion, terminal, pickers, sessions, collaboration, and multi-buffer views.
+Dynamic plugin loading remains supported and tested in `runtime`.
 
 ## Crates and dependency direction
 
 ```text
-app (GPUI window/input/rendering)
+app (GPUI window/input/rendering, document provider, highlight host)
   ├── editor      UI-independent editing layer
   │     └── floem-editor-core -> floem_rope
-  ├── syntax      UI-independent syntax service
-  │     ├── tree-sitter, tree-sitter-highlight
-  │     └── languages (language metadata/queries)
-  └── languages
+  ├── runtime     C-ABI plugin host, safe syntax/language/document API
+  │     └── wrapper
+  └── builtins    static built-in plugin descriptors only
+        ├── syntax
+        └── languages
 ```
+
+`app` depends only on `editor`, `runtime`, and `builtins` plus GPUI; it has no
+direct dependency on `syntax`, `languages`, or `wrapper`. No raw FFI types are
+stored in `app`.
 
 Rules:
 
-- `editor`, `syntax`, and `languages` do not depend on GPUI or
+- `editor`, `runtime`, `syntax`, and `languages` do not depend on GPUI or
   on Floem UI/renderer crates.
-- GPUI types do not enter the editor or syntax APIs. `editor` exposes
+- GPUI types do not enter the editor, runtime, or plugin APIs. `editor` exposes
   Manja-owned document, command, selection, and viewport types.
 - Floem editor types remain inside `editor`.
-- `app` owns the window, key and mouse handling, the custom editor
-  element, text shaping/rendering, and conversion from input to editor commands.
+- `app` owns the window, key and mouse handling, the custom editor element,
+  text shaping/rendering, and conversion from input to editor commands.
+- `syntax` and `languages` are plugins behind the versioned C ABI in
+  `include/manja/plugin.h`; `runtime` owns the host callbacks and copies
+  descriptor data.
 - Syntax highlighting returns semantic spans. Theme colors stay in the app.
 
 ## Text and version flow
@@ -43,14 +53,19 @@ Rules:
 user input
   -> editor command
   -> floem-editor-core/rope update, version++
-  -> syntax incremental parse request for new version
-  -> SyntaxSnapshot(version): highlight spans for visible range
+  -> app publishes immutable rope snapshot (doc id, version) in
+     AppDocumentProvider (bounded per-document eviction)
+  -> runtime SyntaxSession::highlight(version, visible range)
+     <- plugin reads document bytes through host callbacks
+  -> runtime HighlightBatch names/spans
+  -> app maps names to TokenClass and line-local TokenSpans
   -> app paints only visible display rows
 ```
 
-The editor core owns the authoritative rope. Syntax must consume snapshots/slices
-from that rope and must not maintain a second document copy. Parse results carry
-the version they were built from; stale results are discarded.
+The editor core owns the authoritative rope. `AppDocumentProvider` retains only
+bounded persistent `editor::Rope` clones keyed by `(document, version)`; it
+never stores full text strings and never writes to the editor. Parse results
+carry the version they were built from; stale results are discarded.
 
 ## Threading
 
@@ -59,9 +74,10 @@ the version they were built from; stale results are discarded.
   immutable text snapshots, with version checks. The current app wires the
   synchronous visible-range path on the UI thread first; moving parse/highlight
   work to a worker is a follow-up.
-- The current `SyntaxHighlighter` reparses when the document version changes
-  because `editor` does not yet expose edit deltas. The `syntax`
-  incremental `apply_byte_edit` API is ready for that next step.
+- `AppDocumentProvider` is `Send + Sync` and supports arbitrary valid byte-range
+  reads (including mid-UTF-8 offsets) from worker threads. The runtime clones
+  the provider handle under a short lock and never holds registry locks during
+  provider calls.
 - File I/O must not block the UI thread once the editor view is integrated.
   Current file open/save in `app` still calls the synchronous
   `editor` file API on the UI thread; moving it to a worker is a
@@ -69,15 +85,29 @@ the version they were built from; stale results are discarded.
 
 ## App integration notes
 
-- `Shell` owns one `Editor`, the viewport/scroll state, focus, and the
-  `HighlightProvider`. `editor_view` renders one custom GPUI canvas and paints
-  only `Editor::visible_lines` plus a small overscan; there is no retained
-  element per document line.
-- `SyntaxHighlighter` implements `HighlightProvider`: it owns a `SyntaxSession`,
-  detects the language from the editor path, highlights the visible byte range,
-  and maps tree-sitter capture names to semantic line-local `TokenSpan`s.
-  Theme colors stay in `editor_view`; no syntax colors or syntax types leak into
-  `editor` or `syntax`.
+- `Shell` owns one `Editor`, the viewport/scroll state, focus, and one
+  `SyntaxHighlighter` for the window lifetime. New/open documents reset the
+  highlighter's document state instead of replacing the runtime host, so the
+  process-global syntax plugin has a single active runtime. Dropping the shell
+  drops the highlighter, which shuts the runtime down cleanly.
+- `SyntaxHighlighter` owns `PluginRuntime` and `Arc<AppDocumentProvider>`,
+  registers static `BuiltinPlugins::descriptors()`, activates all built-ins,
+  registers the document provider, and obtains a safe `runtime::SyntaxService`.
+  Registration, activation, missing-service, and plugin-call failures degrade
+  to plain text without crashing; the last error is surfaced in the status bar
+  when startup fails.
+- On `prepare`, the highlighter publishes the current editor snapshot, detects
+  the language with `PluginRuntime::find_language_by_path`, and creates or
+  reopens a `runtime::SyntaxSession` on document, language, or version changes.
+  A single safe edit delta from `Editor::edits_since` is applied through
+  `SyntaxSession::apply_edit` only when the old snapshot is still retained;
+  multiple deltas, multi-version jumps, missing history, or a plugin error fall
+  back to reopening the session at the current version. This favors correctness
+  over incremental reuse.
+- `SyntaxHighlighter` maps `HighlightBatch` capture names to app semantic
+  `TokenClass` values and produces the same non-overlapping, line-local
+  `TokenSpan`s as before. Theme colors stay in `editor_view`; no syntax,
+  runtime FFI, or tree-sitter types leak into `editor` or the GPUI view.
 - Keyboard Escape is handled by the editor (insert/visual to normal). Quit is
   Ctrl/Cmd+Q, window close, or the explicit Quit action used by smoke mode.
 

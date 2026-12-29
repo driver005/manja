@@ -161,6 +161,27 @@ in-memory convenience registration return `InvalidState`.
   `SyntaxService` is cloneable and `Send + Sync`; create one session per worker
   or synchronize a shared session.
 
+## App integration
+
+`app` depends on `runtime` and `builtins` (plus `editor` and GPUI) and has no
+direct dependency on `syntax`, `languages`, or `wrapper`.
+
+- `builtins::BuiltinPlugins::descriptors()` returns static descriptor copies for
+  `syntax.tree-sitter` and every `language.*` plugin. The crate contains only
+  registration metadata and no plugin logic.
+- `SyntaxHighlighter` owns a `PluginRuntime` and an `Arc<AppDocumentProvider>`,
+  registers the provider with `register_document_provider`, registers the
+  built-in descriptors, activates them with `activate_all`, and keeps the safe
+  `SyntaxService`. The runtime lives for the shell lifetime and shuts down on
+  drop.
+- `AppDocumentProvider` implements `DocumentProvider` over bounded immutable
+  persistent `editor::Rope` snapshots keyed by `(document id, version)`. It
+  serves length and arbitrary byte-range reads from syntax workers without
+  storing full text strings.
+- Highlighting uses `SyntaxSession::highlight(version, range)` and maps
+  `HighlightBatch` names to app `TokenClass` values. Missing services,
+  activation failures, and plugin errors clear spans and render plain text.
+
 ## Threading
 
 Host state uses `RwLock`/`Mutex` and `Arc`; document providers are

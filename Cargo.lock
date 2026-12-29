@@ -182,11 +182,11 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 name = "app"
 version = "0.1.0"
 dependencies = [
+ "builtins",
  "editor",
  "gpui",
  "gpui_platform",
- "languages",
- "syntax",
+ "runtime",
 ]
 
 [[package]]
@@ -626,6 +626,15 @@ name = "built"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c0e531d93d39c34eef561e929e8a7f86d77a5af08aac4f6d6e39976c51858e9"
+
+[[package]]
+name = "builtins"
+version = "0.1.0"
+dependencies = [
+ "languages",
+ "syntax",
+ "wrapper",
+]
 
 [[package]]
 name = "bumpalo"

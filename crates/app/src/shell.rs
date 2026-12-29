@@ -171,11 +171,17 @@ impl Shell {
         let rows = visible_rows(window, 0.0);
         let title = view::document_title(editor.path(), editor.is_dirty());
         window.set_window_title(&title);
+        let highlight = SyntaxHighlighter::new();
+        let mut model = ShellModel::new();
+        if !highlight.has_syntax_service() {
+            let detail = highlight.error().unwrap_or("syntax service unavailable");
+            model.set_status(format!("Syntax highlighting unavailable: {detail}"));
+        }
         Self {
-            model: ShellModel::new(),
+            model,
             editor,
             viewport: ViewportState::new(rows),
-            highlight: Box::new(SyntaxHighlighter::new()),
+            highlight: Box::new(highlight),
             focus_handle,
             last_window_title: title,
             prompt: None,
@@ -208,7 +214,7 @@ impl Shell {
             ShellCommand::NewDocument => {
                 self.editor = Editor::new("");
                 self.viewport = ViewportState::new(visible_rows(window, 0.0));
-                self.highlight = Box::new(SyntaxHighlighter::new());
+                self.highlight.reset();
                 self.prompt = None;
                 self.ime_preview = None;
                 self.model.set_status("New untitled document");
@@ -456,7 +462,7 @@ impl Shell {
                         self.prompt = None;
                         self.ime_preview = None;
                         self.viewport = ViewportState::new(visible_rows(window, 0.0));
-                        self.highlight = Box::new(SyntaxHighlighter::new());
+                        self.highlight.reset();
                         self.focus_handle.focus(window, cx);
                         self.model.set_status(status);
                     }

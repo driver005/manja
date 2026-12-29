@@ -293,12 +293,7 @@ pub struct ManjaSyntaxServiceV1 {
     >,
     /// Applies an incremental edit and reparses the document version.
     pub apply_edit: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            ManjaSyntaxSession,
-            u64,
-            *const ManjaEditDeltaV1,
-        ) -> i32,
+        unsafe extern "C" fn(*mut c_void, ManjaSyntaxSession, u64, *const ManjaEditDeltaV1) -> i32,
     >,
     /// Queries highlights for a visible byte range.
     pub highlight: Option<
@@ -344,12 +339,10 @@ pub struct ManjaHostApiV1 {
         ) -> i32,
     >,
     /// Returns the byte length of a document version.
-    pub document_length:
-        Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut u64) -> i32>,
+    pub document_length: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut u64) -> i32>,
     /// Copies bytes from a document version into the caller's buffer.
-    pub document_read: Option<
-        unsafe extern "C" fn(*mut c_void, u64, u64, u64, *mut u8, usize, *mut usize) -> i32,
-    >,
+    pub document_read:
+        Option<unsafe extern "C" fn(*mut c_void, u64, u64, u64, *mut u8, usize, *mut usize) -> i32>,
 }
 
 /// Descriptor exported by every plugin.

@@ -3,6 +3,7 @@
 mod app;
 mod clipboard;
 mod commands;
+mod document;
 mod editor_view;
 mod find;
 mod highlight;

@@ -21,18 +21,24 @@ vendored editor source.
 ```text
 app (GPUI)
   ├── editor    -> floem-editor-core -> floem_rope
-  ├── syntax    -> tree-sitter, tree-sitter-highlight
-  └── languages
+  ├── runtime   -> C-ABI plugin host (languages, syntax service, document provider)
+  └── builtins  -> syntax + languages (static plugin descriptors only)
 ```
+
+`app` has no direct dependency on `syntax` or `languages`; it talks to syntax
+and language plugins only through `runtime`, with static built-in descriptors
+aggregated by `builtins`.
 
 ## Workspace
 
 ```text
 crates/
-  app/        GPUI binary, window, editor view
+  app/        GPUI binary, window, editor view, document provider, highlight host
+  builtins/   Static built-in plugin descriptor aggregator
+  runtime/    C-ABI plugin host and safe syntax/language API
   editor/     Manja-owned editor API over Floem's editor core
-  syntax/     Incremental parsing and highlighting
-  languages/  Language definitions and query assets
+  syntax/     Incremental parsing and highlighting plugin
+  languages/  Language plugin descriptors and query assets
 ```
 
 ## Development
@@ -69,15 +75,18 @@ first-party crate. See `docs/architecture.md` for boundaries and
   (`h/j/k/l`, `i/a/x`, arrows, `v`/`V`, Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z/Ctrl+Y).
   A configurable table in `crates/app/src/keymap.rs` maps keys to
   `editor::Command` where possible.
-- Tree-sitter syntax coloring is wired through `SyntaxHighlighter`: visible
-  lines are highlighted from the editor rope snapshot, with capture names mapped
-  to semantic token classes and app-owned theme colors. Edits currently reopen
-  the syntax session and reparse; incremental edit deltas are the next
-  performance step.
+- Syntax coloring is wired through `SyntaxHighlighter` and the C-ABI plugin
+  runtime: the app registers static built-in plugins from `builtins`, activates
+  the syntax service, and serves bounded immutable editor rope snapshots to the
+  plugin through `AppDocumentProvider`. Visible lines are highlighted from the
+  runtime `HighlightBatch`, with capture names mapped to semantic token classes
+  and app-owned theme colors. Single safe edit deltas use incremental session
+  updates; other revisions reopen the session and reparse.
 
 Not yet implemented in the app: Ctrl/Cmd+Shift+S (save-as), file picker/open
 command, mouse click-to-place-cursor, touches/operators/multi-key sequences,
 async file I/O, find, and background syntax workers.
 
-Out of scope for now: plugin host, LazyVim-style modal layer, LSP, completion,
-terminal, pickers, sessions, collaboration, and multi-buffer views.
+Out of scope for now: dynamic plugin loading in the app, LazyVim-style modal
+layer, LSP, completion, terminal, pickers, sessions, collaboration, and
+multi-buffer views. Dynamic plugin loading remains covered by `runtime` tests.

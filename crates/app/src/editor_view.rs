@@ -20,7 +20,7 @@ use gpui::{
 
 use editor::TextRange;
 
-use crate::highlight::{TokenClass, TokenSpan, normalize_spans};
+use crate::highlight::{TokenClass, TokenSpan};
 
 /// Monospace font family for editor and gutter text.
 pub const EDITOR_FONT_FAMILY: &str = "monospace";
@@ -169,7 +169,7 @@ fn prepare_editor(
         let y = bounds.top() + px((row.line as f32 - data.scroll_top as f32) * LINE_HEIGHT);
         let visible = y + line_height > bounds.top() && y < bounds.bottom();
 
-        let spans = normalize_spans(&row.text, &row.spans);
+        let spans = TokenSpan::normalize(&row.text, &row.spans);
         let runs = build_line_runs(&row.text, &spans, &mono);
         let shaped =
             text_system.shape_line(SharedString::from(row.text.clone()), font_size, &runs, None);
@@ -408,7 +408,7 @@ mod tests {
         assert_eq!(base_runs[0].len, text.len());
         assert_eq!(base_runs[0].color, color(COLOR_TEXT));
 
-        let spans = normalize_spans(
+        let spans = TokenSpan::normalize(
             text,
             &[
                 TokenSpan::new(0, 2, TokenClass::Keyword),
