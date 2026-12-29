@@ -1,0 +1,15 @@
+[package]
+name = "runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "runtime"
+path = "src/lib.rs"
+
+[dependencies]
+libloading = "=0.8.9"
+wrapper = { path = "../wrapper" }

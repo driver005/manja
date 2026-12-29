@@ -2703,6 +2703,7 @@ dependencies = [
  "tree-sitter-toml-ng",
  "tree-sitter-typescript",
  "tree-sitter-yaml",
+ "wrapper",
 ]
 
 [[package]]
@@ -4217,6 +4218,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "runtime"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "wrapper",
+]
+
+[[package]]
 name = "rustc-demangle"
 version = "0.1.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4750,20 +4759,12 @@ name = "syntax"
 version = "0.1.0"
 dependencies = [
  "floem_rope",
- "languages",
  "tree-sitter",
- "tree-sitter-bash",
- "tree-sitter-css",
  "tree-sitter-highlight",
- "tree-sitter-html",
- "tree-sitter-javascript",
  "tree-sitter-json",
  "tree-sitter-md",
- "tree-sitter-python",
  "tree-sitter-rust",
- "tree-sitter-toml-ng",
- "tree-sitter-typescript",
- "tree-sitter-yaml",
+ "wrapper",
 ]
 
 [[package]]
