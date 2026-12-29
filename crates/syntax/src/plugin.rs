@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 use abi::{
     ManjaByteRange, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHighlightSpanV1, ManjaHostApiV1,
-    ManjaPluginDescriptorV1, ManjaStatus, ManjaString, ManjaSyntaxServiceV1, ManjaSyntaxSession,
-    PluginAbi,
+    ManjaPluginDescriptorV1, ManjaStatus, ManjaString, ManjaSyntaxSession, PluginAbi,
+    SyntaxServiceGlue, SyntaxServiceHandler,
 };
 
 use crate::edit::ByteEdit;
@@ -59,7 +59,11 @@ impl SyntaxPlugin {
                 state.active_host = Some(binding);
                 state.sessions.clear();
             }
-            let service = SyntaxServiceAbi::vtable(core);
+            let instance = (core as *const PluginCore).cast_mut().cast::<c_void>();
+            // SAFETY: `PluginCore::global` returns a static value that stays
+            // live and aligned for the process lifetime; handler methods use
+            // interior mutability and `PluginCore` is `Sync`.
+            let service = unsafe { SyntaxServiceGlue::<PluginCore>::build(instance) };
             let status = binding.register_syntax_service(&service);
             if status != ManjaStatus::OK {
                 let mut state = core.lock_state();
@@ -161,62 +165,23 @@ impl FfiSession {
         self.dirty = true;
         ManjaStatus::OK
     }
-}
 
-/// C ABI vtable implementation for the syntax service.
-struct SyntaxServiceAbi;
-
-impl SyntaxServiceAbi {
-    fn vtable(core: &'static PluginCore) -> ManjaSyntaxServiceV1 {
-        ManjaSyntaxServiceV1 {
-            struct_size: size_of::<ManjaSyntaxServiceV1>() as u32,
-            abi_major: PluginAbi::MAJOR,
-            abi_minor: PluginAbi::MINOR,
-            instance: (core as *const PluginCore).cast_mut().cast::<c_void>(),
-            create_session: Some(Self::create_session),
-            apply_edit: Some(Self::apply_edit),
-            highlight: Some(Self::highlight),
-            destroy_session: Some(Self::destroy_session),
-        }
-    }
-
-    fn valid_instance(instance: *mut c_void) -> bool {
-        !instance.is_null()
-            && instance.cast_const() == (PluginCore::global() as *const PluginCore).cast::<c_void>()
-    }
-
-    fn lock_session(session: &Arc<Mutex<FfiSession>>) -> MutexGuard<'_, FfiSession> {
-        session
+    fn lock(handle: &Arc<Mutex<Self>>) -> MutexGuard<'_, Self> {
+        handle
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
+}
 
-    fn guard<F: FnOnce() -> i32>(body: F) -> i32 {
-        match catch_unwind(AssertUnwindSafe(body)) {
-            Ok(status) => status,
-            Err(_) => ManjaStatus::INTERNAL,
-        }
+impl PluginCore {
+    fn is_service_instance(&self) -> bool {
+        std::ptr::eq(self, Self::global())
     }
+}
 
-    fn guard_void<F: FnOnce()>(body: F) {
-        let _ = catch_unwind(AssertUnwindSafe(body));
-    }
-
-    unsafe extern "C" fn create_session(
-        instance: *mut c_void,
-        host: *const ManjaHostApiV1,
-        language_id: ManjaString,
-        document: u64,
-        version: u64,
-        out_session: *mut ManjaSyntaxSession,
-    ) -> i32 {
-        Self::guard(|| {
-            Self::create_session_inner(instance, host, language_id, document, version, out_session)
-        })
-    }
-
-    fn create_session_inner(
-        instance: *mut c_void,
+impl SyntaxServiceHandler for PluginCore {
+    fn create_session(
+        &self,
         host: *const ManjaHostApiV1,
         language_id: ManjaString,
         document: u64,
@@ -230,11 +195,10 @@ impl SyntaxServiceAbi {
         unsafe {
             std::ptr::write(out_session, 0);
         }
-        if !Self::valid_instance(instance) {
+        if !self.is_service_instance() {
             return ManjaStatus::INVALID_ARGUMENT;
         }
-        let core = PluginCore::global();
-        if core.active_host().is_none() {
+        if self.active_host().is_none() {
             return ManjaStatus::INVALID_STATE;
         }
         // SAFETY: `host` is validated by `HostBinding::from_raw`.
@@ -273,7 +237,7 @@ impl SyntaxServiceAbi {
             dirty: false,
         };
         let id = {
-            let mut state = core.lock_state();
+            let mut state = self.lock_state();
             if state.active_host.is_none() {
                 return ManjaStatus::INVALID_STATE;
             }
@@ -298,39 +262,29 @@ impl SyntaxServiceAbi {
         ManjaStatus::OK
     }
 
-    unsafe extern "C" fn apply_edit(
-        instance: *mut c_void,
+    fn apply_edit(
+        &self,
         session: ManjaSyntaxSession,
         document: u64,
         delta: *const ManjaEditDeltaV1,
     ) -> i32 {
-        Self::guard(|| Self::apply_edit_inner(instance, session, document, delta))
-    }
-
-    fn apply_edit_inner(
-        instance: *mut c_void,
-        session: ManjaSyntaxSession,
-        document: u64,
-        delta: *const ManjaEditDeltaV1,
-    ) -> i32 {
-        if !Self::valid_instance(instance) || delta.is_null() {
+        if !self.is_service_instance() || delta.is_null() {
             return ManjaStatus::INVALID_ARGUMENT;
         }
-        let core = PluginCore::global();
-        if core.active_host().is_none() {
+        if self.active_host().is_none() {
             return ManjaStatus::INVALID_STATE;
         }
         // SAFETY: checked non-null above; `ManjaEditDeltaV1` is a plain C
         // struct without a size header.
         let delta = unsafe { *delta };
         let session_arc = {
-            let state = core.lock_state();
+            let state = self.lock_state();
             match state.sessions.get(&session).cloned() {
                 Some(session) => session,
                 None => return ManjaStatus::NOT_FOUND,
             }
         };
-        let mut guard = Self::lock_session(&session_arc);
+        let mut guard = FfiSession::lock(&session_arc);
         let ffi = &mut *guard;
         if document != ffi.document {
             return ManjaStatus::INVALID_ARGUMENT;
@@ -421,26 +375,15 @@ impl SyntaxServiceAbi {
         }
     }
 
-    unsafe extern "C" fn highlight(
-        instance: *mut c_void,
+    fn highlight(
+        &self,
         session: ManjaSyntaxSession,
         document: u64,
         version: u64,
         range: ManjaByteRange,
         sink: *const ManjaHighlightSinkV1,
     ) -> i32 {
-        Self::guard(|| Self::highlight_inner(instance, session, document, version, range, sink))
-    }
-
-    fn highlight_inner(
-        instance: *mut c_void,
-        session: ManjaSyntaxSession,
-        document: u64,
-        version: u64,
-        range: ManjaByteRange,
-        sink: *const ManjaHighlightSinkV1,
-    ) -> i32 {
-        if !Self::valid_instance(instance) || sink.is_null() {
+        if !self.is_service_instance() || sink.is_null() {
             return ManjaStatus::INVALID_ARGUMENT;
         }
         // SAFETY: `sink` is non-null and the host guarantees a readable struct.
@@ -464,18 +407,17 @@ impl SyntaxServiceAbi {
         if start > end {
             return ManjaStatus::INVALID_ARGUMENT;
         }
-        let core = PluginCore::global();
-        if core.active_host().is_none() {
+        if self.active_host().is_none() {
             return ManjaStatus::INVALID_STATE;
         }
         let session_arc = {
-            let state = core.lock_state();
+            let state = self.lock_state();
             match state.sessions.get(&session).cloned() {
                 Some(session) => session,
                 None => return ManjaStatus::NOT_FOUND,
             }
         };
-        let mut guard = Self::lock_session(&session_arc);
+        let mut guard = FfiSession::lock(&session_arc);
         let ffi = &mut *guard;
         if document != ffi.document {
             return ManjaStatus::INVALID_ARGUMENT;
@@ -584,16 +526,84 @@ impl SyntaxServiceAbi {
         }
     }
 
-    unsafe extern "C" fn destroy_session(instance: *mut c_void, session: ManjaSyntaxSession) {
-        Self::guard_void(|| Self::destroy_session_inner(instance, session));
-    }
-
-    fn destroy_session_inner(instance: *mut c_void, session: ManjaSyntaxSession) {
-        if !Self::valid_instance(instance) {
+    fn destroy_session(&self, session: ManjaSyntaxSession) {
+        if !self.is_service_instance() {
             return;
         }
-        let core = PluginCore::global();
-        let mut state = core.lock_state();
+        let mut state = self.lock_state();
         state.sessions.remove(&session);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn non_global_handler_instance_is_rejected_without_ub() {
+        let mut foreign = PluginCore {
+            state: Mutex::new(CoreState {
+                active_host: None,
+                sessions: HashMap::new(),
+                next_session: 1,
+            }),
+        };
+        let instance = (&mut foreign as *mut PluginCore).cast::<c_void>();
+        // SAFETY: `foreign` is live, aligned, and not moved for this test.
+        let service = unsafe { SyntaxServiceGlue::<PluginCore>::build(instance) };
+        let mut session = 99u64;
+        // SAFETY: `service.instance` points to the live `foreign` core above.
+        let status = unsafe {
+            (service.create_session.expect("create_session callback"))(
+                service.instance,
+                std::ptr::null(),
+                ManjaString::empty(),
+                1,
+                1,
+                &mut session,
+            )
+        };
+        assert_eq!(status, ManjaStatus::INVALID_ARGUMENT);
+        assert_eq!(session, 0);
+        let delta = ManjaEditDeltaV1 {
+            version: 2,
+            start_byte: 0,
+            old_end_byte: 0,
+            new_end_byte: 0,
+        };
+        // SAFETY: `service.instance` points to the live `foreign` core above.
+        let status = unsafe {
+            (service.apply_edit.expect("apply_edit callback"))(service.instance, 1, 1, &delta)
+        };
+        assert_eq!(status, ManjaStatus::INVALID_ARGUMENT);
+        let sink = ManjaHighlightSinkV1 {
+            struct_size: size_of::<ManjaHighlightSinkV1>() as u32,
+            user_data: std::ptr::null_mut(),
+            emit: None,
+        };
+        // SAFETY: `service.instance` points to the live `foreign` core above.
+        let status = unsafe {
+            (service.highlight.expect("highlight callback"))(
+                service.instance,
+                1,
+                1,
+                1,
+                ManjaByteRange::new(0, 1),
+                &sink,
+            )
+        };
+        assert_eq!(status, ManjaStatus::INVALID_ARGUMENT);
+        // SAFETY: `service.instance` points to the live `foreign` core above.
+        unsafe {
+            (service.destroy_session.expect("destroy_session callback"))(service.instance, 1);
+        }
+        assert!(
+            foreign
+                .state
+                .lock()
+                .expect("state lock")
+                .sessions
+                .is_empty()
+        );
     }
 }

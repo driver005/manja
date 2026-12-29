@@ -2,12 +2,13 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use abi::{
     ManjaByteRange, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHighlightSpanV1, ManjaHostApiV1,
     ManjaLanguageDescriptorV1, ManjaPluginDescriptorV1, ManjaStatus, ManjaString,
-    ManjaSyntaxServiceV1, PluginAbi,
+    ManjaSyntaxServiceV1, ManjaSyntaxSession, PluginAbi, SyntaxServiceGlue, SyntaxServiceHandler,
 };
 use syntax::{
     ByteEdit, SnapshotOptions, SyntaxPlugin, SyntaxSession, TextSnapshot,
@@ -516,9 +517,263 @@ impl SinkState {
     }
 }
 
+struct GlueTestHandler {
+    create_calls: AtomicUsize,
+    apply_calls: AtomicUsize,
+    highlight_calls: AtomicUsize,
+    destroy_calls: AtomicUsize,
+    panic_create: AtomicBool,
+    panic_apply: AtomicBool,
+    panic_highlight: AtomicBool,
+    panic_destroy: AtomicBool,
+}
+
+impl GlueTestHandler {
+    fn new() -> Self {
+        Self {
+            create_calls: AtomicUsize::new(0),
+            apply_calls: AtomicUsize::new(0),
+            highlight_calls: AtomicUsize::new(0),
+            destroy_calls: AtomicUsize::new(0),
+            panic_create: AtomicBool::new(false),
+            panic_apply: AtomicBool::new(false),
+            panic_highlight: AtomicBool::new(false),
+            panic_destroy: AtomicBool::new(false),
+        }
+    }
+
+    fn handler_pointer(&mut self) -> *mut Self {
+        self as *mut Self
+    }
+}
+
+impl SyntaxServiceHandler for GlueTestHandler {
+    fn create_session(
+        &self,
+        _host: *const ManjaHostApiV1,
+        _language_id: ManjaString,
+        _document: u64,
+        _version: u64,
+        out_session: *mut ManjaSyntaxSession,
+    ) -> i32 {
+        self.create_calls.fetch_add(1, Ordering::SeqCst);
+        if self.panic_create.load(Ordering::SeqCst) {
+            panic!("test create_session panic");
+        }
+        if out_session.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        // SAFETY: out_session is non-null and writable for this callback.
+        unsafe { out_session.write(7) };
+        ManjaStatus::OK
+    }
+
+    fn apply_edit(
+        &self,
+        _session: ManjaSyntaxSession,
+        _document: u64,
+        _delta: *const ManjaEditDeltaV1,
+    ) -> i32 {
+        self.apply_calls.fetch_add(1, Ordering::SeqCst);
+        if self.panic_apply.load(Ordering::SeqCst) {
+            panic!("test apply_edit panic");
+        }
+        ManjaStatus::OK
+    }
+
+    fn highlight(
+        &self,
+        _session: ManjaSyntaxSession,
+        _document: u64,
+        _version: u64,
+        _range: ManjaByteRange,
+        _sink: *const ManjaHighlightSinkV1,
+    ) -> i32 {
+        self.highlight_calls.fetch_add(1, Ordering::SeqCst);
+        if self.panic_highlight.load(Ordering::SeqCst) {
+            panic!("test highlight panic");
+        }
+        ManjaStatus::OK
+    }
+
+    fn destroy_session(&self, _session: ManjaSyntaxSession) {
+        self.destroy_calls.fetch_add(1, Ordering::SeqCst);
+        if self.panic_destroy.load(Ordering::SeqCst) {
+            panic!("test destroy_session panic");
+        }
+    }
+}
+
+#[test]
+fn generated_service_glue_dispatches_and_contains_test_handler_panics() {
+    let host = ManjaHostApiV1 {
+        struct_size: size_of::<ManjaHostApiV1>() as u32,
+        abi_major: PluginAbi::MAJOR,
+        abi_minor: PluginAbi::MINOR,
+        host: ptr::null_mut(),
+        log: None,
+        register_language: None,
+        register_syntax_service: None,
+        find_language: None,
+        document_length: None,
+        document_read: None,
+    };
+    let mut handler = GlueTestHandler::new();
+    // SAFETY: handler lives for the duration of the test and is not moved.
+    let service =
+        unsafe { SyntaxServiceGlue::<GlueTestHandler>::with_handler(handler.handler_pointer()) };
+    assert_eq!(
+        service.struct_size as usize,
+        size_of::<ManjaSyntaxServiceV1>()
+    );
+    assert_eq!(service.abi_major, PluginAbi::MAJOR);
+    assert_eq!(service.abi_minor, PluginAbi::MINOR);
+
+    let create = service.create_session.expect("create_session callback");
+    let mut session = 0;
+    // SAFETY: all pointers reference live test values for this call.
+    let status = unsafe {
+        create(
+            service.instance,
+            &host,
+            ManjaString::from_text("test"),
+            1,
+            1,
+            &mut session,
+        )
+    };
+    assert_eq!(status, ManjaStatus::OK);
+    assert_eq!(session, 7);
+
+    let delta = ManjaEditDeltaV1 {
+        version: 2,
+        start_byte: 0,
+        old_end_byte: 0,
+        new_end_byte: 0,
+    };
+    // SAFETY: service instance is live and delta is borrowed for this call.
+    assert_eq!(
+        unsafe {
+            (service.apply_edit.expect("apply_edit callback"))(service.instance, session, 1, &delta)
+        },
+        ManjaStatus::OK
+    );
+    let sink = ManjaHighlightSinkV1 {
+        struct_size: size_of::<ManjaHighlightSinkV1>() as u32,
+        user_data: ptr::null_mut(),
+        emit: None,
+    };
+    // SAFETY: service instance is live and sink is borrowed for this call.
+    assert_eq!(
+        unsafe {
+            (service.highlight.expect("highlight callback"))(
+                service.instance,
+                session,
+                1,
+                1,
+                ManjaByteRange::new(0, 4),
+                &sink,
+            )
+        },
+        ManjaStatus::OK
+    );
+    let destroy = service.destroy_session.expect("destroy_session callback");
+    // SAFETY: service instance is live and session belongs to the handler.
+    unsafe { destroy(service.instance, session) };
+    assert_eq!(handler.create_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(handler.apply_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(handler.highlight_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(handler.destroy_calls.load(Ordering::SeqCst), 1);
+
+    handler.panic_create.store(true, Ordering::SeqCst);
+    handler.panic_apply.store(true, Ordering::SeqCst);
+    handler.panic_highlight.store(true, Ordering::SeqCst);
+    handler.panic_destroy.store(true, Ordering::SeqCst);
+    // SAFETY: all pointers reference live test values for this call.
+    assert_eq!(
+        unsafe {
+            create(
+                service.instance,
+                &host,
+                ManjaString::from_text("test"),
+                1,
+                1,
+                &mut session,
+            )
+        },
+        ManjaStatus::INTERNAL
+    );
+    // SAFETY: service instance is live and delta is borrowed for this call.
+    assert_eq!(
+        unsafe {
+            (service.apply_edit.expect("apply_edit callback"))(service.instance, session, 1, &delta)
+        },
+        ManjaStatus::INTERNAL
+    );
+    // SAFETY: service instance is live and sink is borrowed for this call.
+    assert_eq!(
+        unsafe {
+            (service.highlight.expect("highlight callback"))(
+                service.instance,
+                session,
+                1,
+                1,
+                ManjaByteRange::new(0, 4),
+                &sink,
+            )
+        },
+        ManjaStatus::INTERNAL
+    );
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: service instance is live and destroy panics are caught.
+        unsafe { destroy(service.instance, session) };
+    }));
+    assert!(result.is_ok());
+
+    // Null context is rejected by the generated trampolines before dispatch.
+    // SAFETY: null context pointers are invalid arguments.
+    assert_eq!(
+        unsafe {
+            create(
+                ptr::null_mut(),
+                &host,
+                ManjaString::from_text("test"),
+                1,
+                1,
+                &mut session,
+            )
+        },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    // SAFETY: null context pointer is an invalid argument.
+    assert_eq!(
+        unsafe {
+            (service.apply_edit.expect("apply_edit callback"))(ptr::null_mut(), session, 1, &delta)
+        },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    // SAFETY: null context pointer is an invalid argument.
+    assert_eq!(
+        unsafe {
+            (service.highlight.expect("highlight callback"))(
+                ptr::null_mut(),
+                session,
+                1,
+                1,
+                ManjaByteRange::new(0, 4),
+                &sink,
+            )
+        },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    // SAFETY: null context pointer is ignored by the void callback.
+    unsafe { destroy(ptr::null_mut(), session) };
+}
+
 #[test]
 fn descriptor_metadata_and_exported_symbol_are_valid() {
-    let exported = manja_plugin_descriptor_v1();
+    // SAFETY: the generated export returns a pointer to a static descriptor.
+    let exported = unsafe { manja_plugin_descriptor_v1() };
     assert!(!exported.is_null());
     // SAFETY: exported points to the static descriptor owned by the plugin.
     let descriptor: &ManjaPluginDescriptorV1 = unsafe { &*exported };
@@ -1083,12 +1338,12 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
         },
         ManjaStatus::INVALID_ARGUMENT
     );
-    // Wrong instance pointer.
-    // SAFETY: pointer is valid; instance is intentionally wrong.
+    // Null instance pointer is rejected by the generated trampoline.
+    // SAFETY: null instance pointer is an invalid argument.
     assert_eq!(
         unsafe {
             create(
-                ptr::dangling_mut::<c_void>(),
+                ptr::null_mut(),
                 &host.api_full(),
                 ManjaString::from_text("rust"),
                 1,
@@ -1121,6 +1376,13 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
         old_end_byte: 0,
         new_end_byte: 0,
     };
+    // SAFETY: null instance pointer is rejected before dispatch.
+    assert_eq!(
+        unsafe {
+            (service.apply_edit.expect("apply_edit callback"))(ptr::null_mut(), session, 1, &delta)
+        },
+        ManjaStatus::INVALID_ARGUMENT
+    );
     assert_eq!(
         host.apply_edit(&service, 9999, 1, &delta),
         ManjaStatus::NOT_FOUND
@@ -1130,6 +1392,20 @@ fn invalid_arguments_and_wrong_struct_sizes_do_not_panic() {
     let mut captured = SinkState::default();
     let mut sink = captured.vtable();
     let highlight = service.highlight.expect("highlight callback");
+    // SAFETY: null instance pointer is rejected before dispatch.
+    assert_eq!(
+        unsafe {
+            highlight(
+                ptr::null_mut(),
+                session,
+                1,
+                1,
+                ManjaByteRange::new(0, 12),
+                &sink,
+            )
+        },
+        ManjaStatus::INVALID_ARGUMENT
+    );
     // SAFETY: null sink pointer is an invalid argument.
     assert_eq!(
         unsafe {

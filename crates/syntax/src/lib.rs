@@ -50,8 +50,6 @@ mod session;
 mod snapshot;
 mod text;
 
-use abi::ManjaPluginDescriptorV1;
-
 pub use edit::{ByteEdit, TextEdit};
 pub use error::SyntaxError;
 pub use plugin::SyntaxPlugin;
@@ -62,9 +60,4 @@ pub use snapshot::{
 };
 pub use text::{LineColumn, TextSnapshot};
 
-/// Exported C ABI plugin entry point returning the static `syntax.tree-sitter`
-/// descriptor.
-#[unsafe(no_mangle)]
-pub extern "C" fn manja_plugin_descriptor_v1() -> *const ManjaPluginDescriptorV1 {
-    SyntaxPlugin::descriptor()
-}
+abi::export_plugin_descriptor!(SyntaxPlugin::descriptor);
