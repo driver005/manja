@@ -4,14 +4,13 @@ use std::ptr;
 use std::sync::Arc;
 
 use abi::{
-    HostGlue, HostHandler, ManjaByteRange, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHostApiV1,
+    DocumentServiceGlue, DocumentServiceHandler, HostGlue, HostHandler, ManjaByteRange,
+    ManjaDocumentServiceV1, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHostApiV1,
     ManjaLanguageDescriptorV1, ManjaStatus, ManjaString, ManjaSyntaxServiceV1, ManjaSyntaxSession,
     PluginAbi,
 };
 
-use super::{HostContext, LogEntry, SharedHostState};
-use crate::document::{DocumentProvider, InMemoryDocumentProvider};
-use crate::error::DocumentError;
+use super::{HostApi, HostContext, LogEntry, SharedHostState};
 
 static GRAMMAR_MARKER: u8 = 15;
 
@@ -87,14 +86,111 @@ impl TestAbi {
     unsafe extern "C" fn destroy_session(_instance: *mut c_void, _session: ManjaSyntaxSession) {}
 }
 
-// SAFETY: the wrapped table points at the thread-safe HostContext kept
-// alive by the test for the duration of the worker scope.
+struct HostDocument {
+    bytes: Vec<u8>,
+    length_status: Option<i32>,
+    read_status: Option<i32>,
+    overreport: bool,
+}
+
+impl HostDocument {
+    fn new(bytes: impl Into<Vec<u8>>) -> Self {
+        Self {
+            bytes: bytes.into(),
+            length_status: None,
+            read_status: None,
+            overreport: false,
+        }
+    }
+
+    fn service(&mut self) -> ManjaDocumentServiceV1 {
+        // SAFETY: caller keeps `self` alive while the returned vtable is used.
+        unsafe { DocumentServiceGlue::<Self>::with_handler(ptr::from_mut(self)) }
+    }
+}
+
+impl DocumentServiceHandler for HostDocument {
+    fn length(&self, document: u64, version: u64, out_length: *mut u64) -> i32 {
+        if out_length.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        if let Some(status) = self.length_status {
+            return status;
+        }
+        if document != 7 || version != 1 {
+            return ManjaStatus::NOT_FOUND;
+        }
+        // SAFETY: out_length was checked non-null above.
+        unsafe { out_length.write(self.bytes.len() as u64) };
+        ManjaStatus::OK
+    }
+
+    fn read(
+        &self,
+        document: u64,
+        version: u64,
+        offset: u64,
+        buffer: *mut u8,
+        capacity: usize,
+        out_written: *mut usize,
+    ) -> i32 {
+        if out_written.is_null() || (capacity > 0 && buffer.is_null()) {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        if let Some(status) = self.read_status {
+            return status;
+        }
+        if document != 7 || version != 1 {
+            return ManjaStatus::NOT_FOUND;
+        }
+        let Ok(start) = usize::try_from(offset) else {
+            return ManjaStatus::INVALID_ARGUMENT;
+        };
+        if start > self.bytes.len() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        let available = &self.bytes[start..];
+        let count = available.len().min(capacity);
+        if count > 0 {
+            // SAFETY: buffer and capacity describe the caller's writable
+            // buffer for the duration of the call.
+            let destination = unsafe { std::slice::from_raw_parts_mut(buffer, count) };
+            destination.copy_from_slice(&available[..count]);
+        }
+        let written = if self.overreport {
+            capacity.saturating_add(1)
+        } else {
+            count
+        };
+        // SAFETY: out_written was checked non-null above.
+        unsafe { out_written.write(written) };
+        ManjaStatus::OK
+    }
+}
+
+struct PanickingDocumentService;
+
+impl DocumentServiceHandler for PanickingDocumentService {
+    fn length(&self, _document: u64, _version: u64, _out_length: *mut u64) -> i32 {
+        panic!("test document service length panic");
+    }
+
+    fn read(
+        &self,
+        _document: u64,
+        _version: u64,
+        _offset: u64,
+        _buffer: *mut u8,
+        _capacity: usize,
+        _out_written: *mut usize,
+    ) -> i32 {
+        panic!("test document service read panic");
+    }
+}
 
 #[test]
 fn host_api_built_by_glue_fields_and_handler_dispatch() {
-    let documents = Arc::new(InMemoryDocumentProvider::new());
-    documents.insert(7, 1, b"hello".to_vec());
-    let shared = Arc::new(SharedHostState::new(Arc::clone(&documents)));
+    let shared = Arc::new(SharedHostState::new());
     let context = HostContext::new("test_plugin".to_owned(), &shared);
     let api = HostContext::api_for(&context);
 
@@ -110,6 +206,9 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
     let find_language = api.find_language.expect("find_language callback");
     let document_length = api.document_length.expect("document_length callback");
     let document_read = api.document_read.expect("document_read callback");
+    let register_document_service = api
+        .register_document_service
+        .expect("register_document_service callback");
 
     // SAFETY: api.host points to the live HostContext for this test.
     unsafe { log(api.host, 2, ManjaString::from_text("hello")) };
@@ -191,12 +290,12 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
     assert_eq!(unsafe { (*found).id.as_bytes() }, b"test");
     // SAFETY: unknown language is handled as a status result.
     assert_eq!(
-        unsafe { find_language(api.host, ManjaString::from_text("missing"), &mut found,) },
+        unsafe { find_language(api.host, ManjaString::from_text("missing"), &mut found) },
         ManjaStatus::NOT_FOUND
     );
     // SAFETY: null output pointer is validated by the callback.
     assert_eq!(
-        unsafe { find_language(api.host, ManjaString::from_text("test"), ptr::null_mut(),) },
+        unsafe { find_language(api.host, ManjaString::from_text("test"), ptr::null_mut()) },
         ManjaStatus::INVALID_ARGUMENT
     );
     // SAFETY: empty and malformed query strings are validated.
@@ -265,8 +364,90 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
     assert!(entry.host_api.find_language.is_some());
     assert!(entry.host_api.document_length.is_some());
     assert!(entry.host_api.document_read.is_some());
+    assert!(entry.host_api.register_document_service.is_some());
 
     let mut length = 0;
+    // SAFETY: api.host is live and out pointer is writable.
+    assert_eq!(
+        unsafe { document_length(api.host, 7, 1, &mut length) },
+        ManjaStatus::INVALID_STATE
+    );
+    // SAFETY: null output pointer is validated by the callback.
+    assert_eq!(
+        unsafe { document_length(api.host, 7, 1, ptr::null_mut()) },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    let mut buffer = [0_u8; 3];
+    let mut written = 0;
+    // SAFETY: api.host is live and output pointers are writable.
+    assert_eq!(
+        unsafe {
+            document_read(
+                api.host,
+                7,
+                1,
+                0,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+                &mut written,
+            )
+        },
+        ManjaStatus::INVALID_STATE
+    );
+
+    let mut handler = HostDocument::new(b"hello".to_vec());
+    let document_service = handler.service();
+    // SAFETY: null service pointer is validated by the callback.
+    assert_eq!(
+        unsafe { register_document_service(api.host, ptr::null()) },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    let mut bad_document_service = document_service;
+    bad_document_service.struct_size -= 4;
+    // SAFETY: malformed document service vtable is validated by the callback.
+    assert_eq!(
+        unsafe { register_document_service(api.host, &bad_document_service) },
+        ManjaStatus::ABI_MISMATCH
+    );
+    let mut bad_document_major = document_service;
+    bad_document_major.abi_major = PluginAbi::MAJOR + 1;
+    // SAFETY: incompatible document service ABI major is validated.
+    assert_eq!(
+        unsafe { register_document_service(api.host, &bad_document_major) },
+        ManjaStatus::ABI_MISMATCH
+    );
+    let mut missing_length = document_service;
+    missing_length.length = None;
+    // SAFETY: incomplete document service vtable is validated.
+    assert_eq!(
+        unsafe { register_document_service(api.host, &missing_length) },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    let mut missing_read = document_service;
+    missing_read.read = None;
+    // SAFETY: incomplete document service vtable is validated.
+    assert_eq!(
+        unsafe { register_document_service(api.host, &missing_read) },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    let safe_api = HostApi::new(&api);
+    assert_eq!(
+        safe_api.register_document_service(&document_service),
+        ManjaStatus::OK
+    );
+    assert_eq!(
+        safe_api.register_document_service(&document_service),
+        ManjaStatus::ALREADY_EXISTS
+    );
+    safe_api.destroy();
+    let entry = shared
+        .document_service()
+        .expect("registered document service");
+    assert_eq!(entry.plugin_id, "test_plugin");
+    assert!(entry.is_active());
+    assert!(entry.service.length.is_some());
+    assert!(entry.service.read.is_some());
+
     // SAFETY: api.host is live and length is writable for this call.
     assert_eq!(
         unsafe { document_length(api.host, 7, 1, &mut length) },
@@ -278,7 +459,7 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
         unsafe { document_length(api.host, 7, 1, ptr::null_mut()) },
         ManjaStatus::INVALID_ARGUMENT
     );
-    // SAFETY: unknown document and version return documented statuses.
+    // SAFETY: unknown document and version return service statuses.
     assert_eq!(
         unsafe { document_length(api.host, 8, 1, &mut length) },
         ManjaStatus::NOT_FOUND
@@ -310,13 +491,13 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
     let mut written = 99;
     // SAFETY: zero capacity allows a null buffer.
     assert_eq!(
-        unsafe { document_read(api.host, 7, 1, 0, ptr::null_mut(), 0, &mut written,) },
+        unsafe { document_read(api.host, 7, 1, 0, ptr::null_mut(), 0, &mut written) },
         ManjaStatus::OK
     );
     assert_eq!(written, 0);
     // SAFETY: invalid pointers and ranges are rejected without UB.
     assert_eq!(
-        unsafe { document_read(api.host, 7, 1, 0, ptr::null_mut(), 1, &mut written,) },
+        unsafe { document_read(api.host, 7, 1, 0, ptr::null_mut(), 1, &mut written) },
         ManjaStatus::INVALID_ARGUMENT
     );
     assert_eq!(
@@ -386,6 +567,10 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
         ManjaStatus::INVALID_ARGUMENT
     );
     assert_eq!(
+        unsafe { register_document_service(ptr::null_mut(), &document_service) },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    assert_eq!(
         unsafe { find_language(ptr::null_mut(), ManjaString::empty(), &mut found) },
         ManjaStatus::INVALID_ARGUMENT
     );
@@ -415,9 +600,7 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
 
 #[test]
 fn host_callbacks_are_safe_from_worker_threads() {
-    let documents = Arc::new(InMemoryDocumentProvider::new());
-    documents.insert(7, 1, b"hello".to_vec());
-    let shared = Arc::new(SharedHostState::new(Arc::clone(&documents)));
+    let shared = Arc::new(SharedHostState::new());
     let context = HostContext::new("worker_plugin".to_owned(), &shared);
     let api = HostContext::api_for(&context);
     let extensions = [ManjaString::from_bytes(b"tst")];
@@ -432,11 +615,21 @@ fn host_callbacks_are_safe_from_worker_threads() {
         unsafe { register_language(api.host, &descriptor) },
         ManjaStatus::OK
     );
+    let mut handler = HostDocument::new(b"hello".to_vec());
+    let document_service = handler.service();
+    let register_document_service = api
+        .register_document_service
+        .expect("register_document_service callback");
+    // SAFETY: api.host is live and service vtable is borrowed for this call.
+    assert_eq!(
+        unsafe { register_document_service(api.host, &document_service) },
+        ManjaStatus::OK
+    );
     let worker_api = WorkerApi(api);
 
     std::thread::scope(|scope| {
         for _ in 0..4 {
-            scope.spawn(move || {
+            scope.spawn(|| {
                 let api = worker_api.api();
                 for _ in 0..16 {
                     let log = api.log.expect("log callback");
@@ -497,6 +690,9 @@ fn generated_trampolines_contain_handler_panics() {
     let register_syntax_service = api
         .register_syntax_service
         .expect("register_syntax_service callback");
+    let register_document_service = api
+        .register_document_service
+        .expect("register_document_service callback");
     let find_language = api.find_language.expect("find_language callback");
     let document_length = api.document_length.expect("document_length callback");
     let document_read = api.document_read.expect("document_read callback");
@@ -514,6 +710,11 @@ fn generated_trampolines_contain_handler_panics() {
     // SAFETY: callback panics inside the generated trampoline.
     assert_eq!(
         unsafe { register_syntax_service(api.host, ptr::null()) },
+        ManjaStatus::INTERNAL
+    );
+    // SAFETY: callback panics inside the generated trampoline.
+    assert_eq!(
+        unsafe { register_document_service(api.host, ptr::null()) },
         ManjaStatus::INTERNAL
     );
     let mut found: *const ManjaLanguageDescriptorV1 = ptr::null();
@@ -562,6 +763,47 @@ fn generated_trampolines_contain_handler_panics() {
     );
 }
 
+#[test]
+fn document_service_trampoline_panics_return_internal() {
+    let shared = Arc::new(SharedHostState::new());
+    let context = HostContext::new("panic_doc".to_owned(), &shared);
+    let api = HostContext::api_for(&context);
+    let mut handler = PanickingDocumentService;
+    // SAFETY: handler lives for the duration of this test.
+    let service =
+        unsafe { DocumentServiceGlue::<PanickingDocumentService>::with_handler(&mut handler) };
+    let register = api
+        .register_document_service
+        .expect("register_document_service callback");
+    // SAFETY: api.host is live and service vtable is borrowed for this call.
+    assert_eq!(unsafe { register(api.host, &service) }, ManjaStatus::OK);
+    let document_length = api.document_length.expect("document_length callback");
+    let mut length = 0;
+    // SAFETY: api.host is live and out pointer is writable.
+    assert_eq!(
+        unsafe { document_length(api.host, 7, 1, &mut length) },
+        ManjaStatus::INTERNAL
+    );
+    let document_read = api.document_read.expect("document_read callback");
+    let mut buffer = [0_u8; 2];
+    let mut written = 0;
+    // SAFETY: api.host is live and output pointers are writable.
+    assert_eq!(
+        unsafe {
+            document_read(
+                api.host,
+                7,
+                1,
+                0,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+                &mut written,
+            )
+        },
+        ManjaStatus::INTERNAL
+    );
+}
+
 struct PanickingHandler {
     _marker: u8,
 }
@@ -602,6 +844,10 @@ impl HostHandler for PanickingHandler {
     ) -> i32 {
         panic!("test handler document_read panic");
     }
+
+    fn register_document_service(&self, _service: *const ManjaDocumentServiceV1) -> i32 {
+        panic!("test handler register_document_service panic");
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -617,49 +863,9 @@ impl WorkerApi {
     }
 }
 
-struct ErrorProvider {
-    length_error: DocumentError,
-    read_error: DocumentError,
-}
-
-impl DocumentProvider for ErrorProvider {
-    fn length(&self, _document: u64, _version: u64) -> Result<u64, DocumentError> {
-        Err(self.length_error.clone())
-    }
-
-    fn read(
-        &self,
-        _document: u64,
-        _version: u64,
-        _offset: u64,
-        _buffer: &mut [u8],
-    ) -> Result<usize, DocumentError> {
-        Err(self.read_error.clone())
-    }
-}
-
-struct DishonestProvider;
-
-impl DocumentProvider for DishonestProvider {
-    fn length(&self, _document: u64, _version: u64) -> Result<u64, DocumentError> {
-        Ok(1)
-    }
-
-    fn read(
-        &self,
-        _document: u64,
-        _version: u64,
-        _offset: u64,
-        buffer: &mut [u8],
-    ) -> Result<usize, DocumentError> {
-        Ok(buffer.len() + 1)
-    }
-}
-
 #[test]
 fn host_context_handles_dropped_shared_state_and_invalid_logs() {
-    let documents = Arc::new(InMemoryDocumentProvider::new());
-    let shared = Arc::new(SharedHostState::new(Arc::clone(&documents)));
+    let shared = Arc::new(SharedHostState::new());
     let context = HostContext::new("orphan".to_owned(), &shared);
     assert!(context.clone_context_arc().is_some());
     assert!(context.shared_upgrade().is_some());
@@ -669,6 +875,9 @@ fn host_context_handles_dropped_shared_state_and_invalid_logs() {
     let register_syntax_service = api
         .register_syntax_service
         .expect("register_syntax_service callback");
+    let register_document_service = api
+        .register_document_service
+        .expect("register_document_service callback");
     let find_language = api.find_language.expect("find_language callback");
     let document_length = api.document_length.expect("document_length callback");
     let document_read = api.document_read.expect("document_read callback");
@@ -695,6 +904,11 @@ fn host_context_handles_dropped_shared_state_and_invalid_logs() {
     // SAFETY: callback validates dead shared state before reading vtable.
     assert_eq!(
         unsafe { register_syntax_service(api.host, ptr::null()) },
+        ManjaStatus::INVALID_STATE
+    );
+    // SAFETY: callback validates dead shared state before reading vtable.
+    assert_eq!(
+        unsafe { register_document_service(api.host, ptr::null()) },
         ManjaStatus::INVALID_STATE
     );
     let mut found: *const ManjaLanguageDescriptorV1 = ptr::null();
@@ -729,43 +943,44 @@ fn host_context_handles_dropped_shared_state_and_invalid_logs() {
 }
 
 #[test]
-fn host_document_callbacks_map_provider_errors_and_dishonest_reads() {
-    let cases = [
-        (DocumentError::Unavailable, ManjaStatus::UNSUPPORTED),
-        (DocumentError::DocumentNotFound, ManjaStatus::NOT_FOUND),
-        (DocumentError::VersionNotFound, ManjaStatus::NOT_FOUND),
-        (DocumentError::InvalidRange, ManjaStatus::INVALID_ARGUMENT),
-        (
-            DocumentError::Failure("offline".to_owned()),
-            ManjaStatus::INTERNAL,
-        ),
+fn host_document_callbacks_map_service_errors_short_reads_and_foreign_statuses() {
+    let statuses = [
+        (ManjaStatus::NOT_FOUND, ManjaStatus::NOT_FOUND),
+        (ManjaStatus::INVALID_ARGUMENT, ManjaStatus::INVALID_ARGUMENT),
+        (ManjaStatus::UNSUPPORTED, ManjaStatus::UNSUPPORTED),
+        (ManjaStatus::INTERNAL, ManjaStatus::INTERNAL),
+        (ManjaStatus::PLUGIN, ManjaStatus::PLUGIN),
+        (12345, ManjaStatus::INTERNAL),
     ];
-    for (error, expected) in cases {
-        let shared = Arc::new(SharedHostState::new(Arc::new(
-            InMemoryDocumentProvider::new(),
-        )));
-        shared.set_document_provider(Arc::new(ErrorProvider {
-            length_error: error.clone(),
-            read_error: error,
-        }));
+    for (service_status, expected) in statuses {
+        let shared = Arc::new(SharedHostState::new());
         let context = HostContext::new("errors".to_owned(), &shared);
         let api = HostContext::api_for(&context);
+        let mut handler = HostDocument::new(b"hello".to_vec());
+        handler.length_status = Some(service_status);
+        handler.read_status = Some(service_status);
+        let service = handler.service();
+        let register = api
+            .register_document_service
+            .expect("register_document_service callback");
+        // SAFETY: api.host is live and service vtable is borrowed for this call.
+        assert_eq!(unsafe { register(api.host, &service) }, ManjaStatus::OK);
         let document_length = api.document_length.expect("document_length callback");
         let document_read = api.document_read.expect("document_read callback");
         let mut length = 0;
         // SAFETY: api.host is live and out pointer is writable.
         assert_eq!(
-            unsafe { document_length(api.host, 1, 1, &mut length) },
+            unsafe { document_length(api.host, 7, 1, &mut length) },
             expected
         );
         let mut buffer = [0_u8; 2];
-        let mut written = 0;
+        let mut written = 99;
         // SAFETY: api.host is live and output pointers are writable.
         assert_eq!(
             unsafe {
                 document_read(
                     api.host,
-                    1,
+                    7,
                     1,
                     0,
                     buffer.as_mut_ptr(),
@@ -775,23 +990,79 @@ fn host_document_callbacks_map_provider_errors_and_dishonest_reads() {
             },
             expected
         );
+        assert_eq!(written, 0);
     }
 
-    let shared = Arc::new(SharedHostState::new(Arc::new(
-        InMemoryDocumentProvider::new(),
-    )));
-    shared.set_document_provider(Arc::new(DishonestProvider));
-    let context = HostContext::new("dishonest".to_owned(), &shared);
+    let shared = Arc::new(SharedHostState::new());
+    let context = HostContext::new("short_reads".to_owned(), &shared);
     let api = HostContext::api_for(&context);
+    let mut handler = HostDocument::new(b"abcdef".to_vec());
+    let service = handler.service();
+    let register = api
+        .register_document_service
+        .expect("register_document_service callback");
+    // SAFETY: api.host is live and service vtable is borrowed for this call.
+    assert_eq!(unsafe { register(api.host, &service) }, ManjaStatus::OK);
     let document_read = api.document_read.expect("document_read callback");
-    let mut buffer = [0_u8; 2];
+    let mut buffer = [0_u8; 4];
     let mut written = 0;
-    // SAFETY: api.host is live and provider reports more bytes than capacity.
+    // SAFETY: api.host is live and output pointers are writable.
     assert_eq!(
         unsafe {
             document_read(
                 api.host,
+                7,
                 1,
+                4,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+                &mut written,
+            )
+        },
+        ManjaStatus::OK
+    );
+    assert_eq!(written, 2);
+    assert_eq!(&buffer, b"ef\0\0");
+    // SAFETY: api.host is live and offset at EOF is a valid short read.
+    assert_eq!(
+        unsafe {
+            document_read(
+                api.host,
+                7,
+                1,
+                6,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+                &mut written,
+            )
+        },
+        ManjaStatus::OK
+    );
+    assert_eq!(written, 0);
+    // SAFETY: api.host is live and out-of-range offset maps from service.
+    assert_eq!(
+        unsafe {
+            document_read(
+                api.host,
+                7,
+                1,
+                7,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+                &mut written,
+            )
+        },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+
+    handler.overreport = true;
+    let mut written = 99;
+    // SAFETY: api.host is live and output pointers are writable.
+    assert_eq!(
+        unsafe {
+            document_read(
+                api.host,
+                7,
                 1,
                 0,
                 buffer.as_mut_ptr(),
@@ -805,12 +1076,8 @@ fn host_document_callbacks_map_provider_errors_and_dishonest_reads() {
 }
 
 #[test]
-fn shared_host_state_registry_provider_logs_and_cleanup() {
-    let documents = Arc::new(InMemoryDocumentProvider::new());
-    documents.insert(4, 1, b"data".to_vec());
-    let shared = Arc::new(SharedHostState::new(Arc::clone(&documents)));
-    assert!(shared.ensure_in_memory(&documents).is_ok());
-    assert_eq!(shared.provider().length(4, 1).expect("length"), 4);
+fn shared_host_state_registry_document_service_logs_and_cleanup() {
+    let shared = Arc::new(SharedHostState::new());
     assert!(shared.logs().is_empty());
     assert!(shared.language_by_id("missing").is_none());
     assert!(shared.language_by_extension("missing").is_none());
@@ -820,6 +1087,7 @@ fn shared_host_state_registry_provider_logs_and_cleanup() {
             .is_none()
     );
     assert!(shared.syntax_service().is_none());
+    assert!(shared.document_service().is_none());
     shared.clear_logs();
     shared.cleanup_plugin("unknown");
     shared.clear_registrations();
@@ -830,6 +1098,10 @@ fn shared_host_state_registry_provider_logs_and_cleanup() {
     let register_syntax_service = api
         .register_syntax_service
         .expect("register_syntax_service callback");
+    let register_document_service = api
+        .register_document_service
+        .expect("register_document_service callback");
+    let document_length = api.document_length.expect("document_length callback");
     let log = api.log.expect("log callback");
     // SAFETY: api.host is live.
     unsafe { log(api.host, 2, ManjaString::from_text("hello")) };
@@ -874,15 +1146,33 @@ fn shared_host_state_registry_provider_logs_and_cleanup() {
         unsafe { register_syntax_service(api.host, &service) },
         ManjaStatus::OK
     );
+    let mut handler = HostDocument::new(b"data".to_vec());
+    let document_service = handler.service();
+    // SAFETY: document service is borrowed for the call.
+    assert_eq!(
+        unsafe { register_document_service(api.host, &document_service) },
+        ManjaStatus::OK
+    );
     let entry = shared.syntax_service().expect("service entry");
+    let document_entry = shared.document_service().expect("document service entry");
     assert!(entry.is_active());
+    assert!(document_entry.is_active());
     shared.cleanup_plugin("other");
     assert!(shared.language_by_id("test").is_some());
     assert!(shared.syntax_service().is_some());
+    assert!(shared.document_service().is_some());
     shared.cleanup_plugin("owner");
     assert!(shared.language_by_id("test").is_none());
     assert!(shared.syntax_service().is_none());
+    assert!(shared.document_service().is_none());
     assert!(!entry.is_active());
+    assert!(!document_entry.is_active());
+    let mut length = 0;
+    // SAFETY: api.host is live and out pointer is writable.
+    assert_eq!(
+        unsafe { document_length(api.host, 7, 1, &mut length) },
+        ManjaStatus::INVALID_STATE
+    );
 
     // SAFETY: descriptor is borrowed for the call.
     assert_eq!(
@@ -894,23 +1184,29 @@ fn shared_host_state_registry_provider_logs_and_cleanup() {
         unsafe { register_syntax_service(api.host, &service) },
         ManjaStatus::OK
     );
+    // SAFETY: document service is borrowed for the call.
+    assert_eq!(
+        unsafe { register_document_service(api.host, &document_service) },
+        ManjaStatus::OK
+    );
     let entry = shared.syntax_service().expect("second service entry");
+    let document_entry = shared
+        .document_service()
+        .expect("second document service entry");
     shared.clear_registrations();
     assert!(shared.language_by_id("test").is_none());
     assert!(shared.syntax_service().is_none());
+    assert!(shared.document_service().is_none());
     assert!(!entry.is_active());
-
-    let custom = Arc::new(ErrorProvider {
-        length_error: DocumentError::Unavailable,
-        read_error: DocumentError::Unavailable,
-    });
-    shared.set_document_provider(custom);
+    assert!(!document_entry.is_active());
+    // SAFETY: api.host is live; null output pointer is validated.
     assert_eq!(
-        shared.ensure_in_memory(&documents),
-        Err(ManjaStatus::INVALID_STATE)
+        unsafe { document_length(api.host, 7, 1, ptr::null_mut()) },
+        ManjaStatus::INVALID_ARGUMENT
     );
+    // SAFETY: api.host is live and pointer validation precedes service lookup.
     assert_eq!(
-        shared.provider().length(4, 1),
-        Err(DocumentError::Unavailable)
+        unsafe { document_length(api.host, 7, 1, &mut length) },
+        ManjaStatus::INVALID_STATE
     );
 }

@@ -1,5 +1,7 @@
 use super::*;
-use abi::{HostGlue, HostHandler, ManjaLanguageDescriptorV1, ManjaSyntaxServiceV1};
+use abi::{
+    HostGlue, HostHandler, ManjaDocumentServiceV1, ManjaLanguageDescriptorV1, ManjaSyntaxServiceV1,
+};
 
 static TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -53,6 +55,10 @@ impl HostHandler for MiniHost {
             .service
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(copied);
+        ManjaStatus::OK
+    }
+
+    fn register_document_service(&self, _service: *const ManjaDocumentServiceV1) -> i32 {
         ManjaStatus::OK
     }
 

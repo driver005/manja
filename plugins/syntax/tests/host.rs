@@ -46,6 +46,7 @@ impl MockHost {
             find_language: Some(Self::find_language_cb),
             document_length: Some(Self::document_length_cb),
             document_read: Some(Self::document_read_cb),
+            register_document_service: None,
         }
     }
 

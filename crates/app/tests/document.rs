@@ -2,9 +2,10 @@ use std::sync::Arc;
 use std::thread;
 
 use editor::{Editor, Mode};
-use runtime::DocumentProvider;
+use runtime::{DocumentServiceHandler, ManjaStatus};
 
 use super::AppDocumentProvider;
+use crate::error::DocumentSnapshotError;
 
 fn versions(provider: &AppDocumentProvider, document: u64, max: u64) -> Vec<u64> {
     (0..=max)
@@ -19,7 +20,7 @@ fn publishes_editor_snapshots_and_evicts_oldest_versions() {
     provider.publish_editor(&editor);
     let document = editor.id().get();
     assert_eq!(versions(&provider, document, 5), vec![0]);
-    assert_eq!(provider.length(document, 0).unwrap(), 5);
+    assert_eq!(provider.snapshot_len(document, 0).unwrap(), 5);
 
     editor.set_mode(Mode::Insert);
     for index in 1..=5_u64 {
@@ -31,21 +32,21 @@ fn publishes_editor_snapshots_and_evicts_oldest_versions() {
     assert_eq!(versions(&provider, document, 5), vec![2, 3, 4, 5]);
     assert_eq!(versions(&provider, document, 5).len(), 4);
     assert_eq!(
-        provider.length(document, 0),
-        Err(runtime::DocumentError::VersionNotFound)
+        provider.snapshot_len(document, 0),
+        Err(DocumentSnapshotError::VersionNotFound)
     );
     assert_eq!(
-        provider.length(document, 1),
-        Err(runtime::DocumentError::VersionNotFound)
+        provider.snapshot_len(document, 1),
+        Err(DocumentSnapshotError::VersionNotFound)
     );
     assert!(provider.contains(document, 2));
     assert!(provider.contains(document, 5));
-    assert_eq!(provider.length(document, 5).unwrap(), 10);
+    assert_eq!(provider.snapshot_len(document, 5).unwrap(), 10);
 
     provider.remove_document(document);
     assert_eq!(
-        provider.length(document, 4),
-        Err(runtime::DocumentError::DocumentNotFound)
+        provider.snapshot_len(document, 4),
+        Err(DocumentSnapshotError::DocumentNotFound)
     );
 }
 
@@ -58,7 +59,7 @@ fn streamed_single_byte_reads_reconstruct_exact_utf8_snapshot() {
     let version = editor.version();
     let expected = editor.text().into_bytes();
     assert_eq!(
-        provider.length(document, version).unwrap(),
+        provider.snapshot_len(document, version).unwrap(),
         expected.len() as u64
     );
 
@@ -106,15 +107,15 @@ fn reads_arbitrary_mid_codepoint_ranges_and_reports_errors() {
     let mut buffer = [0_u8; 4];
     assert_eq!(
         provider.read(document, version, expected.len() as u64 + 1, &mut buffer),
-        Err(runtime::DocumentError::InvalidRange)
+        Err(DocumentSnapshotError::InvalidRange)
     );
     assert_eq!(
         provider.read(document, version + 1, 0, &mut buffer),
-        Err(runtime::DocumentError::VersionNotFound)
+        Err(DocumentSnapshotError::VersionNotFound)
     );
     assert_eq!(
         provider.read(document + 1, version, 0, &mut buffer),
-        Err(runtime::DocumentError::DocumentNotFound)
+        Err(DocumentSnapshotError::DocumentNotFound)
     );
 }
 
@@ -164,4 +165,69 @@ fn minimum_version_bound_and_duplicate_publish_are_noops() {
 
     provider.remove_document(999);
     assert!(!provider.contains(999, 0));
+}
+
+#[test]
+fn document_service_handler_maps_statuses_and_writes_outputs() {
+    let provider = AppDocumentProvider::new();
+    let rope = editor::Rope::from("héllo");
+    provider.publish(3, 1, &rope);
+
+    let mut length = 0_u64;
+    assert_eq!(
+        DocumentServiceHandler::length(&provider, 3, 1, &mut length),
+        ManjaStatus::OK
+    );
+    assert_eq!(length, 6);
+
+    let mut bytes = [0_u8; 6];
+    let mut written = 0_usize;
+    assert_eq!(
+        DocumentServiceHandler::read(&provider, 3, 1, 0, bytes.as_mut_ptr(), 6, &mut written),
+        ManjaStatus::OK
+    );
+    assert_eq!(written, 6);
+    assert_eq!(&bytes, b"h\xc3\xa9llo");
+
+    assert_eq!(
+        DocumentServiceHandler::length(&provider, 3, 1, std::ptr::null_mut()),
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    assert_eq!(
+        DocumentServiceHandler::read(
+            &provider,
+            3,
+            1,
+            0,
+            bytes.as_mut_ptr(),
+            6,
+            std::ptr::null_mut()
+        ),
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    assert_eq!(
+        DocumentServiceHandler::read(&provider, 3, 1, 0, std::ptr::null_mut(), 4, &mut written),
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    assert_eq!(
+        DocumentServiceHandler::read(&provider, 3, 1, 7, bytes.as_mut_ptr(), 6, &mut written),
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    assert_eq!(
+        DocumentServiceHandler::length(&provider, 3, 2, &mut length),
+        ManjaStatus::NOT_FOUND
+    );
+    assert_eq!(
+        DocumentServiceHandler::length(&provider, 4, 1, &mut length),
+        ManjaStatus::NOT_FOUND
+    );
+    assert_eq!(
+        DocumentServiceHandler::read(&provider, 3, 2, 0, bytes.as_mut_ptr(), 6, &mut written),
+        ManjaStatus::NOT_FOUND
+    );
+    assert_eq!(
+        DocumentServiceHandler::read(&provider, 3, 1, 0, std::ptr::null_mut(), 0, &mut written),
+        ManjaStatus::OK
+    );
+    assert_eq!(written, 0);
 }

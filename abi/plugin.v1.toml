@@ -37,7 +37,7 @@ name = "MINOR"
 c_name = "MANJA_PLUGIN_ABI_MINOR"
 kind = "int"
 rust_type = "u32"
-value = 0
+value = 1
 c_suffix = "u"
 doc = "Minor ABI version. Append-only changes increment this."
 
@@ -258,6 +258,40 @@ params = [
 ]
 
 [[callbacks]]
+name = "ManjaDocumentLengthFn"
+doc = "Returns the byte length of a document version owned by a document service plugin."
+returns = "i32"
+params = [
+    { name = "instance", type = "*mut c_void", context = true },
+    { name = "document", type = "u64" },
+    { name = "version", type = "u64" },
+    { name = "out_length", type = "*mut u64" },
+]
+
+[[callbacks]]
+name = "ManjaDocumentReadFn"
+doc = "Copies bytes from a document version owned by a document service plugin."
+returns = "i32"
+params = [
+    { name = "instance", type = "*mut c_void", context = true },
+    { name = "document", type = "u64" },
+    { name = "version", type = "u64" },
+    { name = "offset", type = "u64" },
+    { name = "buffer", type = "*mut u8" },
+    { name = "capacity", type = "usize" },
+    { name = "out_written", type = "*mut usize" },
+]
+
+[[callbacks]]
+name = "ManjaHostRegisterDocumentServiceFn"
+doc = "Registers the document service. Host copies the vtable."
+returns = "i32"
+params = [
+    { name = "host", type = "*mut c_void", context = true },
+    { name = "service", type = "*const ManjaDocumentServiceV1" },
+]
+
+[[callbacks]]
 name = "ManjaPluginActivateFn"
 doc = "Registers plugin contributions with the host."
 returns = "i32"
@@ -382,6 +416,19 @@ fields = [
 ]
 
 [[structs]]
+name = "ManjaDocumentServiceV1"
+doc = "Document service vtable registered by a document service plugin."
+rust_derives = ["Clone", "Copy"]
+fields = [
+    { name = "struct_size", type = "u32", doc = "Size of this struct in bytes." },
+    { name = "abi_major", type = "u32", doc = "ABI major version." },
+    { name = "abi_minor", type = "u32", doc = "ABI minor version." },
+    { name = "instance", type = "*mut c_void", doc = "Plugin-owned instance passed to every function." },
+    { name = "length", type = "ManjaDocumentLengthFn", doc = "Returns the byte length of a document version." },
+    { name = "read", type = "ManjaDocumentReadFn", doc = "Copies bytes from a document version into the caller's buffer." },
+]
+
+[[structs]]
 name = "ManjaHostApiV1"
 doc = "Host services passed to every plugin during activation."
 rust_derives = ["Clone", "Copy"]
@@ -396,6 +443,7 @@ fields = [
     { name = "find_language", type = "ManjaHostFindLanguageFn", doc = "Returns the host-owned descriptor for a language ID." },
     { name = "document_length", type = "ManjaHostDocumentLengthFn", doc = "Returns the byte length of a document version." },
     { name = "document_read", type = "ManjaHostDocumentReadFn", doc = "Copies bytes from a document version into the caller's buffer." },
+    { name = "register_document_service", type = "ManjaHostRegisterDocumentServiceFn", doc = "Registers the document service. Host copies the vtable." },
 ]
 
 [[structs]]
@@ -503,6 +551,22 @@ require = [
     { field = "destroy_session", rule = "callback" },
 ]
 
+[[rust_structs]]
+name = "DocumentService"
+source = "ManjaDocumentServiceV1"
+doc = "Validated document service vtable with owned instance pointer and callbacks."
+target = "document service"
+derives = ["Clone", "Copy"]
+fields = [
+    { name = "instance", from = "instance", kind = "copy", doc = "Plugin-owned instance passed to every function." },
+    { name = "length", from = "length", kind = "copy", doc = "Returns the byte length of a document version." },
+    { name = "read", from = "read", kind = "copy", doc = "Copies bytes from a document version into the caller's buffer." },
+]
+require = [
+    { field = "length", rule = "callback" },
+    { field = "read", rule = "callback" },
+]
+
 [[interfaces]]
 name = "host"
 struct_name = "ManjaHostApiV1"
@@ -517,6 +581,7 @@ callbacks = [
     { field = "find_language", callback = "ManjaHostFindLanguageFn", method = "find_language", panic = "error", doc = "Looks up a host-owned language descriptor by ID." },
     { field = "document_length", callback = "ManjaHostDocumentLengthFn", method = "document_length", panic = "error", doc = "Returns the byte length of a document version." },
     { field = "document_read", callback = "ManjaHostDocumentReadFn", method = "document_read", panic = "error", doc = "Copies document bytes into the caller's buffer." },
+    { field = "register_document_service", callback = "ManjaHostRegisterDocumentServiceFn", method = "register_document_service", panic = "error", doc = "Registers the plugin document service vtable." },
 ]
 
 [[interfaces]]
@@ -531,4 +596,16 @@ callbacks = [
     { field = "apply_edit", callback = "ManjaSyntaxApplyEditFn", method = "apply_edit", panic = "error", doc = "Applies an incremental edit and reparses the document version." },
     { field = "highlight", callback = "ManjaSyntaxHighlightFn", method = "highlight", panic = "error", doc = "Queries highlights for a visible byte range." },
     { field = "destroy_session", callback = "ManjaSyntaxDestroySessionFn", method = "destroy_session", panic = "ignore", doc = "Releases a plugin-owned syntax session." },
+]
+
+[[interfaces]]
+name = "document_service"
+struct_name = "ManjaDocumentServiceV1"
+context_field = "instance"
+trait_name = "DocumentServiceHandler"
+glue_name = "DocumentServiceGlue"
+doc = "Handler methods backing generated ManjaDocumentServiceV1 trampolines."
+callbacks = [
+    { field = "length", callback = "ManjaDocumentLengthFn", method = "length", panic = "error", doc = "Returns the byte length of a document version." },
+    { field = "read", callback = "ManjaDocumentReadFn", method = "read", panic = "error", doc = "Copies bytes from a document version into the caller's buffer." },
 ]

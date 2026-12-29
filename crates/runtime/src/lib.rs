@@ -1,12 +1,11 @@
 //! C ABI plugin runtime for Manja.
 //!
 //! The runtime discovers and validates plugin manifests, loads dynamic
-//! libraries with `libloading`, validates descriptors, drives plugin
-//! lifecycle, owns language and syntax-service registries, and exposes a safe
-//! Rust API to the application. Plugin libraries are never unloaded.
+//! libraries with `libloading`, hosts in-process plugins through the same
+//! lifecycle, owns language and service registries, and exposes a safe Rust
+//! API to the application. Plugin libraries are never unloaded.
 
 mod consts;
-mod document;
 mod error;
 mod host;
 mod language;
@@ -16,10 +15,13 @@ mod runtime;
 mod syntax;
 mod types;
 
-pub use ::abi::{BracketPairInfo, ManjaPluginDescriptorV1, PluginDescriptor};
-pub use document::{DocumentProvider, InMemoryDocumentProvider};
-pub use error::{DocumentError, RuntimeError};
-pub use host::LogEntry;
+pub use ::abi::{
+    BracketPairInfo, DocumentService, DocumentServiceGlue, DocumentServiceHandler,
+    ManjaDocumentServiceV1, ManjaHostApiV1, ManjaPluginDescriptorV1, ManjaStatus, ManjaString,
+    PluginDescriptor,
+};
+pub use error::RuntimeError;
+pub use host::{HostApi, HostPlugin, LogEntry};
 pub use manifest::{ActivationPolicy, PluginKind, PluginManifest};
 pub use runtime::PluginRuntime;
 pub use syntax::{HighlightBatch, SyntaxService, SyntaxSession};

@@ -11,17 +11,18 @@ use std::sync::PoisonError;
 use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use editor::{Editor, Rope};
-use runtime::{DocumentError, DocumentProvider};
+use runtime::{DocumentServiceHandler, ManjaStatus};
 
 use crate::consts::DEFAULT_MAX_VERSIONS_PER_DOCUMENT;
+use crate::error::DocumentSnapshotError;
 use crate::types::VersionedSnapshot;
 
 #[cfg(test)]
 #[path = "../tests/document.rs"]
 mod tests;
 
-/// Bounded, thread-safe snapshot store implementing the runtime document
-/// provider contract over persistent editor rope clones.
+/// Bounded, thread-safe snapshot store serving the app document service over
+/// persistent editor rope clones.
 pub struct AppDocumentProvider {
     snapshots: RwLock<HashMap<u64, VecDeque<VersionedSnapshot>>>,
     max_versions_per_document: usize,
@@ -93,54 +94,24 @@ impl AppDocumentProvider {
     }
 
     /// Returns the byte length of a retained snapshot.
-    pub fn snapshot_len(&self, document: u64, version: u64) -> Result<u64, DocumentError> {
+    pub fn snapshot_len(&self, document: u64, version: u64) -> Result<u64, DocumentSnapshotError> {
         let rope = self.rope_for(document, version)?;
-        u64::try_from(rope.len()).map_err(|_| DocumentError::InvalidRange)
+        u64::try_from(rope.len()).map_err(|_| DocumentSnapshotError::InvalidRange)
     }
 
-    fn read_snapshots(&self) -> RwLockReadGuard<'_, HashMap<u64, VecDeque<VersionedSnapshot>>> {
-        self.snapshots
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn write_snapshots(&self) -> RwLockWriteGuard<'_, HashMap<u64, VecDeque<VersionedSnapshot>>> {
-        self.snapshots
-            .write()
-            .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn rope_for(&self, document: u64, version: u64) -> Result<Rope, DocumentError> {
-        let guard = self.read_snapshots();
-        let versions = guard
-            .get(&document)
-            .ok_or(DocumentError::DocumentNotFound)?;
-        let snapshot = versions
-            .iter()
-            .find(|entry| entry.version == version)
-            .ok_or(DocumentError::VersionNotFound)?;
-        // Persistent rope clone shares immutable tree structure; no text copy.
-        Ok(snapshot.rope.clone())
-    }
-}
-
-impl DocumentProvider for AppDocumentProvider {
-    fn length(&self, document: u64, version: u64) -> Result<u64, DocumentError> {
-        self.snapshot_len(document, version)
-    }
-
-    fn read(
+    /// Copies bytes starting at `offset` into `buffer`.
+    pub fn read(
         &self,
         document: u64,
         version: u64,
         offset: u64,
         buffer: &mut [u8],
-    ) -> Result<usize, DocumentError> {
+    ) -> Result<usize, DocumentSnapshotError> {
         let rope = self.rope_for(document, version)?;
         let len = rope.len();
-        let offset = usize::try_from(offset).map_err(|_| DocumentError::InvalidRange)?;
+        let offset = usize::try_from(offset).map_err(|_| DocumentSnapshotError::InvalidRange)?;
         if offset > len {
-            return Err(DocumentError::InvalidRange);
+            return Err(DocumentSnapshotError::InvalidRange);
         }
         if buffer.is_empty() || offset == len {
             return Ok(0);
@@ -148,7 +119,7 @@ impl DocumentProvider for AppDocumentProvider {
         let end = offset.saturating_add(buffer.len()).min(len);
         let aligned_start = rope
             .at_or_prev_codepoint_boundary(offset)
-            .ok_or(DocumentError::InvalidRange)?;
+            .ok_or(DocumentSnapshotError::InvalidRange)?;
         let aligned_end = rope.at_or_next_codepoint_boundary(end).unwrap_or(len);
         let mut chunk_start = aligned_start;
         let mut written = 0usize;
@@ -168,11 +139,87 @@ impl DocumentProvider for AppDocumentProvider {
             chunk_start = chunk_end;
         }
         if written != end - offset {
-            return Err(DocumentError::Failure(format!(
+            return Err(DocumentSnapshotError::Failure(format!(
                 "rope read produced {written} of {} requested bytes",
                 end - offset
             )));
         }
         Ok(written)
+    }
+
+    fn read_snapshots(&self) -> RwLockReadGuard<'_, HashMap<u64, VecDeque<VersionedSnapshot>>> {
+        self.snapshots
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn write_snapshots(&self) -> RwLockWriteGuard<'_, HashMap<u64, VecDeque<VersionedSnapshot>>> {
+        self.snapshots
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn rope_for(&self, document: u64, version: u64) -> Result<Rope, DocumentSnapshotError> {
+        let guard = self.read_snapshots();
+        let versions = guard
+            .get(&document)
+            .ok_or(DocumentSnapshotError::DocumentNotFound)?;
+        let snapshot = versions
+            .iter()
+            .find(|entry| entry.version == version)
+            .ok_or(DocumentSnapshotError::VersionNotFound)?;
+        // Persistent rope clone shares immutable tree structure; no text copy.
+        Ok(snapshot.rope.clone())
+    }
+}
+
+impl DocumentServiceHandler for AppDocumentProvider {
+    fn length(&self, document: u64, version: u64, out_length: *mut u64) -> i32 {
+        if out_length.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        match self.snapshot_len(document, version) {
+            Ok(length) => {
+                // SAFETY: out_length was checked non-null above.
+                unsafe { out_length.write(length) };
+                ManjaStatus::OK
+            }
+            Err(error) => error.status(),
+        }
+    }
+
+    fn read(
+        &self,
+        document: u64,
+        version: u64,
+        offset: u64,
+        buffer: *mut u8,
+        capacity: usize,
+        out_written: *mut usize,
+    ) -> i32 {
+        if out_written.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        if capacity > 0 && buffer.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        let destination: &mut [u8] = if capacity == 0 {
+            &mut []
+        } else {
+            // SAFETY: buffer and capacity describe the caller's writable
+            // output buffer for the duration of the call.
+            unsafe { std::slice::from_raw_parts_mut(buffer, capacity) }
+        };
+        match self.read(document, version, offset, destination) {
+            Ok(written) => {
+                if written > capacity {
+                    return ManjaStatus::INTERNAL;
+                }
+                // SAFETY: out_written was checked non-null above.
+                unsafe { out_written.write(written) };
+                ManjaStatus::OK
+            }
+            Err(error) => error.status(),
+        }
     }
 }

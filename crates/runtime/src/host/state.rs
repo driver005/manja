@@ -1,27 +1,24 @@
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, RwLock};
 
-use abi::ManjaStatus;
-
-use crate::document::{DocumentProvider, InMemoryDocumentProvider};
 use crate::language::{LanguageInfo, LanguageRegistry};
 
-use super::{LogEntry, ProviderSlot, ServiceEntry};
+use super::{DocumentServiceEntry, LogEntry, ServiceEntry};
 
 /// Shared host storage accessed by callbacks from any thread.
 pub(crate) struct SharedHostState {
     pub(super) languages: RwLock<LanguageRegistry>,
     pub(super) syntax_service: RwLock<Option<Arc<ServiceEntry>>>,
-    pub(super) provider: RwLock<ProviderSlot>,
+    pub(super) document_service: RwLock<Option<Arc<DocumentServiceEntry>>>,
     pub(super) logs: Mutex<Vec<LogEntry>>,
 }
 
 impl SharedHostState {
-    pub(crate) fn new(documents: Arc<InMemoryDocumentProvider>) -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             languages: RwLock::new(LanguageRegistry::new()),
             syntax_service: RwLock::new(None),
-            provider: RwLock::new(ProviderSlot::InMemory(documents)),
+            document_service: RwLock::new(None),
             logs: Mutex::new(Vec::new()),
         }
     }
@@ -31,37 +28,6 @@ impl SharedHostState {
     pub(crate) fn destroy(self) {
         self.clear_registrations();
         self.clear_logs();
-    }
-
-    pub(crate) fn set_document_provider(&self, provider: Arc<dyn DocumentProvider>) {
-        let mut guard = self
-            .provider
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *guard = ProviderSlot::Custom(provider);
-    }
-
-    pub(crate) fn ensure_in_memory(
-        &self,
-        expected: &Arc<InMemoryDocumentProvider>,
-    ) -> Result<(), i32> {
-        let guard = self
-            .provider
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if guard.is_same_in_memory(expected) {
-            Ok(())
-        } else {
-            Err(ManjaStatus::INVALID_STATE)
-        }
-    }
-
-    pub(crate) fn provider(&self) -> Arc<dyn DocumentProvider> {
-        let guard = self
-            .provider
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.provider()
     }
 
     pub(crate) fn languages(&self) -> Vec<LanguageInfo> {
@@ -122,6 +88,14 @@ impl SharedHostState {
         guard.clone()
     }
 
+    pub(crate) fn document_service(&self) -> Option<Arc<DocumentServiceEntry>> {
+        let guard = self
+            .document_service
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.clone()
+    }
+
     pub(crate) fn cleanup_plugin(&self, plugin_id: &str) {
         {
             let mut languages = self
@@ -129,6 +103,19 @@ impl SharedHostState {
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             languages.retire_owner(plugin_id);
+        }
+        let removed_document_service = {
+            let mut guard = self
+                .document_service
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let matches = guard
+                .as_ref()
+                .is_some_and(|entry| entry.plugin_id == plugin_id);
+            if matches { guard.take() } else { None }
+        };
+        if let Some(entry) = removed_document_service {
+            entry.deactivate();
         }
         let removed_service = {
             let mut guard = self
@@ -152,6 +139,16 @@ impl SharedHostState {
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             languages.retire_all();
+        }
+        let removed_document_service = {
+            let mut guard = self
+                .document_service
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.take()
+        };
+        if let Some(entry) = removed_document_service {
+            entry.deactivate();
         }
         let removed_service = {
             let mut guard = self

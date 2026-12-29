@@ -1,8 +1,11 @@
 //! Crate-wide type definitions.
 
-use abi::{BracketPairInfo, LanguageDescriptor, ManjaHostApiV1};
+use std::sync::Arc;
 
-use crate::host::HostContext;
+use abi::{BracketPairInfo, LanguageDescriptor, ManjaHostApiV1};
+use serde::Deserialize;
+
+use crate::host::{HostContext, HostPlugin};
 use crate::loader::PluginLoader;
 use crate::manifest::PluginManifest;
 
@@ -175,10 +178,25 @@ impl PluginHost {
     }
 }
 
+pub(crate) enum PluginSource {
+    Dynamic(PluginLoader),
+    Host(Arc<dyn HostPlugin>),
+}
+
+impl PluginSource {
+    /// Releases either the dynamic library handle or the host plugin value.
+    pub(crate) fn destroy(self) {
+        match self {
+            Self::Dynamic(loader) => loader.destroy(),
+            Self::Host(plugin) => drop(plugin),
+        }
+    }
+}
+
 pub(crate) struct PluginRecord {
     pub(crate) manifest: PluginManifest,
     // Declared before `host` so unloading happens while the host table is alive.
-    pub(crate) loader: PluginLoader,
+    pub(crate) source: PluginSource,
     pub(crate) host: Box<PluginHost>,
     pub(crate) active: bool,
 }
@@ -187,28 +205,28 @@ impl PluginRecord {
     /// Creates a loaded plugin record.
     pub(crate) fn new(
         manifest: PluginManifest,
-        loader: PluginLoader,
+        source: PluginSource,
         host: Box<PluginHost>,
         active: bool,
     ) -> Self {
         Self {
             manifest,
-            loader,
+            source,
             host,
             active,
         }
     }
 
-    /// Releases the plugin loader, host table, and metadata in load order.
+    /// Releases the plugin source, host table, and metadata in load order.
     pub(crate) fn destroy(self) {
         let Self {
             manifest,
-            loader,
+            source,
             host,
             active,
         } = self;
         manifest.destroy();
-        loader.destroy();
+        source.destroy();
         (*host).destroy();
         let _ = active;
     }
@@ -281,6 +299,8 @@ pub enum PluginKind {
     Syntax,
     Mixed,
     General,
+    /// Supplies documents through the host document service.
+    Document,
 }
 
 /// When the runtime should activate a loaded plugin.
@@ -297,9 +317,72 @@ pub enum ActivationPolicy {
     Explicit,
 }
 
-/// Lexed value in the `[plugin]` table.
-#[derive(Clone, Debug)]
-pub(crate) enum ManifestValue {
-    Text(String),
-    Array(Vec<String>),
+/// Root `plugin.toml` document containing only the `[plugin]` table.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ManifestDocument {
+    pub(crate) plugin: ManifestSection,
+}
+
+impl ManifestDocument {
+    #[allow(dead_code)]
+    pub(crate) fn new(plugin: ManifestSection) -> Self {
+        Self { plugin }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn destroy(self) {
+        self.plugin.destroy();
+    }
+}
+
+/// Typed fields of the `[plugin]` table.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ManifestSection {
+    pub(crate) id: String,
+    pub(crate) version: String,
+    pub(crate) api_version: String,
+    pub(crate) kind: String,
+    pub(crate) entry: String,
+    #[serde(default)]
+    pub(crate) activation: Option<String>,
+    #[serde(default)]
+    pub(crate) dependencies: Vec<String>,
+    #[serde(default)]
+    pub(crate) extensions: Vec<String>,
+}
+
+impl ManifestSection {
+    #[allow(dead_code)]
+    pub(crate) fn new(
+        id: impl Into<String>,
+        version: impl Into<String>,
+        api_version: impl Into<String>,
+        kind: impl Into<String>,
+        entry: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            version: version.into(),
+            api_version: api_version.into(),
+            kind: kind.into(),
+            entry: entry.into(),
+            activation: None,
+            dependencies: Vec::new(),
+            extensions: Vec::new(),
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn destroy(mut self) {
+        self.id.clear();
+        self.version.clear();
+        self.api_version.clear();
+        self.kind.clear();
+        self.entry.clear();
+        self.activation = None;
+        self.dependencies.clear();
+        self.extensions.clear();
+    }
 }

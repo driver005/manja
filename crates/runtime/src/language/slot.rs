@@ -1,13 +1,17 @@
-use super::*;
+use std::mem;
+use std::ptr;
+
+use abi::{ManjaBracketPairV1, ManjaLanguageDescriptorV1, ManjaString, PluginAbi};
+
+use super::LanguageInfo;
 
 /// Host-owned language descriptor with stable inner pointers.
 ///
 /// The owned storage fields never move or mutate after construction. The
 /// `descriptor` field points at them and is returned to plugins by
-/// `find_language`; boxes are kept alive in the registry (or retired storage
-/// on cleanup) for the lifetime of the runtime.
-pub(crate) struct StoredLanguage {
-    pub(crate) owner: String,
+/// `find_language`; slots live in registry-owned storage for the runtime
+/// lifetime so returned pointers stay valid.
+pub(crate) struct LanguageSlot {
     pub(crate) info: LanguageInfo,
     pub(super) extension_views: Vec<ManjaString>,
     pub(super) filename_views: Vec<ManjaString>,
@@ -15,23 +19,25 @@ pub(crate) struct StoredLanguage {
     pub(crate) descriptor: ManjaLanguageDescriptorV1,
 }
 
-unsafe impl Send for StoredLanguage {}
+// SAFETY: every pointer inside LanguageSlot points into immutable,
+// host-owned allocations kept alive with the struct; descriptor is immutable
+// after construction. Access to the registry is synchronized by RwLock.
+unsafe impl Send for LanguageSlot {}
 
-unsafe impl Sync for StoredLanguage {}
+unsafe impl Sync for LanguageSlot {}
 
-impl StoredLanguage {
+impl LanguageSlot {
     pub(crate) unsafe fn from_ffi(
-        owner: &str,
         pointer: *const ManjaLanguageDescriptorV1,
     ) -> Result<Box<Self>, i32> {
         // SAFETY: pointer is a borrowed plugin descriptor valid for this call.
         let language = unsafe { ManjaLanguageDescriptorV1::to_rust(pointer) }
             .map_err(|error| error.status())?;
-        Ok(Self::new(owner, language))
+        Ok(Self::new(language))
     }
 
     /// Builds stable host-owned descriptor storage from a converted language.
-    pub(crate) fn new(owner: &str, language: abi::LanguageDescriptor) -> Box<Self> {
+    pub(crate) fn new(language: abi::LanguageDescriptor) -> Box<Self> {
         let get_grammar = language.get_grammar;
         let info = LanguageInfo::from(language);
         let extension_views = info
@@ -53,7 +59,6 @@ impl StoredLanguage {
             })
             .collect();
         let mut stored = Box::new(Self {
-            owner: owner.to_owned(),
             info,
             extension_views,
             filename_views,
@@ -106,7 +111,6 @@ impl StoredLanguage {
     #[allow(dead_code)]
     pub(crate) fn destroy(self) {
         let Self {
-            owner,
             info,
             extension_views,
             filename_views,
@@ -118,6 +122,5 @@ impl StoredLanguage {
         drop(filename_views);
         drop(extension_views);
         info.destroy();
-        drop(owner);
     }
 }

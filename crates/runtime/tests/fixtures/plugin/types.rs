@@ -18,6 +18,7 @@ pub(super) struct ManjaHostApiV1 {
     pub(super) find_language:  Option<FindLanguageFn>,
     pub(super) document_length:  Option<DocumentLengthFn>,
     pub(super) document_read:  Option<DocumentReadFn>,
+    pub(super) register_document_service:  Option<RegisterServiceFn>,
 }
 
 #[repr(C)]

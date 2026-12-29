@@ -1,47 +1,7 @@
 use std::path::PathBuf;
 
 use abi::ManjaStatus;
-use runtime::{DocumentError, RuntimeError};
-
-#[test]
-fn document_error_status_display_and_conversion() {
-    let cases = [
-        (
-            DocumentError::Unavailable,
-            ManjaStatus::UNSUPPORTED,
-            "document provider unavailable",
-        ),
-        (
-            DocumentError::DocumentNotFound,
-            ManjaStatus::NOT_FOUND,
-            "document not found",
-        ),
-        (
-            DocumentError::VersionNotFound,
-            ManjaStatus::NOT_FOUND,
-            "document version not found",
-        ),
-        (
-            DocumentError::InvalidRange,
-            ManjaStatus::INVALID_ARGUMENT,
-            "document range is invalid",
-        ),
-        (
-            DocumentError::Failure("disk offline".to_owned()),
-            ManjaStatus::INTERNAL,
-            "document provider failure: disk offline",
-        ),
-    ];
-    for (error, status, display) in cases {
-        assert_eq!(error.status(), status);
-        assert_eq!(error.to_string(), display);
-        let converted: RuntimeError = error.clone().into();
-        assert_eq!(converted, RuntimeError::Document(error.clone()));
-        assert_eq!(converted.status(), status);
-        assert_eq!(converted.to_string(), display);
-        let _: &dyn std::error::Error = &error;
-    }
-}
+use runtime::RuntimeError;
 
 #[test]
 fn runtime_error_constructors_and_statuses_cover_all_variants() {

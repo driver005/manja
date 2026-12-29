@@ -12,7 +12,7 @@ crates. No upstream editor source is copied into this repository.
 | `tree-sitter`, `tree-sitter-highlight` | Exact versions locked in `Cargo.lock` | MIT | Parsing, queries, highlighting |
 | Language grammars and queries | Versions/commits recorded in each `plugins/langs/<language>/UPSTREAM.md` | MIT/Apache-2.0/etc. as recorded | Per-language C ABI plugin crates |
 | `clap` | crates.io `=4.6.7` | MIT OR Apache-2.0 | Command-line parsing in `app` and `wrapper`; not linked into plugins |
-| `serde`, `toml` | crates.io exact versions locked in `Cargo.lock` (`serde =1.0.230`, `toml =1.2.3`) | MIT OR Apache-2.0 | Generator-only schema parsing in `wrapper`; not linked into runtime, `abi`, app, or plugins |
+| `serde`, `toml` | crates.io exact versions locked in `Cargo.lock` (`serde =1.0.230`, `toml =1.2.3`) | MIT OR Apache-2.0 | Schema parsing in `wrapper` and `plugin.toml` manifest parsing in `runtime`; not linked into `abi`, app, or plugins |
 
 ## Rules
 

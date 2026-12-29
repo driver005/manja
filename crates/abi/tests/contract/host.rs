@@ -10,9 +10,11 @@ pub(super) struct TestHost {
     pub(super) document: Vec<u8>,
     pub(super) registered_languages: AtomicUsize,
     pub(super) registered_services: AtomicUsize,
+    pub(super) registered_document_services: AtomicUsize,
     pub(super) panic_log: bool,
     pub(super) panic_register_language: bool,
     pub(super) panic_register_syntax_service: bool,
+    pub(super) panic_register_document_service: bool,
     pub(super) panic_find_language: bool,
     pub(super) panic_document_length: bool,
     pub(super) panic_document_read: bool,
@@ -27,9 +29,11 @@ impl TestHost {
             document: b"hello".to_vec(),
             registered_languages: AtomicUsize::new(0),
             registered_services: AtomicUsize::new(0),
+            registered_document_services: AtomicUsize::new(0),
             panic_log: false,
             panic_register_language: false,
             panic_register_syntax_service: false,
+            panic_register_document_service: false,
             panic_find_language: false,
             panic_document_length: false,
             panic_document_read: false,
@@ -68,6 +72,17 @@ impl HostHandler for TestHost {
             return ManjaStatus::INVALID_ARGUMENT;
         }
         self.registered_services.fetch_add(1, Ordering::SeqCst);
+        ManjaStatus::OK
+    }
+    fn register_document_service(&self, service: *const ManjaDocumentServiceV1) -> i32 {
+        if self.panic_register_document_service {
+            panic!("test register_document_service panic");
+        }
+        if service.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        self.registered_document_services
+            .fetch_add(1, Ordering::SeqCst);
         ManjaStatus::OK
     }
     fn find_language(

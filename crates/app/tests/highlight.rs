@@ -2,9 +2,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use editor::{Editor, Mode};
-use runtime::{DocumentProvider as RuntimeDocumentProvider, PluginRuntime};
+use runtime::PluginRuntime;
 
 use crate::document::AppDocumentProvider;
+use crate::documentplugin::DocumentPlugin;
+use crate::error::DocumentSnapshotError;
 
 #[path = "fixture.rs"]
 mod fixture;
@@ -13,6 +15,17 @@ use super::*;
 use fixture::PluginFixture;
 
 static RUNTIME_LOCK: Mutex<()> = Mutex::new(());
+
+fn runtime_with_document_plugin(provider: &Arc<AppDocumentProvider>) -> PluginRuntime {
+    let mut runtime = PluginRuntime::new();
+    runtime
+        .register_host_plugin(
+            DocumentPlugin::manifest(),
+            Arc::new(DocumentPlugin::new(Arc::clone(provider))),
+        )
+        .expect("register document plugin");
+    runtime
+}
 
 struct TempFile {
     path: std::path::PathBuf,
@@ -216,7 +229,7 @@ fn snapshot_publish_evicts_old_versions_and_incremental_edit_stays_correct() {
     assert_eq!(kept_versions.first().copied(), Some(2));
     assert_eq!(
         highlighter.document_provider().snapshot_len(document, 0),
-        Err(runtime::DocumentError::VersionNotFound)
+        Err(DocumentSnapshotError::VersionNotFound)
     );
 
     let line = editor.line(0).expect("line");
@@ -230,9 +243,7 @@ fn missing_syntax_service_falls_back_to_plain_text() {
     let file = TempFile::new("rs", "fn main() {}\n");
     let editor = file.editor();
     let provider = Arc::new(AppDocumentProvider::new());
-    let mut runtime = PluginRuntime::new();
-    let provider_handle: Arc<dyn RuntimeDocumentProvider> = provider.clone();
-    runtime.register_document_provider(provider_handle);
+    let runtime = runtime_with_document_plugin(&provider);
     let mut highlighter =
         SyntaxHighlighter::from_runtime(runtime, provider, None, Some("no service".to_owned()));
     assert!(!highlighter.has_syntax_service());
@@ -443,9 +454,7 @@ fn class_map_indexes_names_in_order() {
 #[test]
 fn missing_service_without_prior_error_reports_unavailable_and_resets_cleanly() {
     let provider = Arc::new(AppDocumentProvider::new());
-    let mut runtime = PluginRuntime::new();
-    let provider_handle: Arc<dyn RuntimeDocumentProvider> = provider.clone();
-    runtime.register_document_provider(provider_handle);
+    let runtime = runtime_with_document_plugin(&provider);
     let mut highlighter = SyntaxHighlighter::from_runtime(runtime, provider, None, None);
     let editor = Editor::new("plain text\n");
     highlighter.prepare(&editor, 0..editor.rope().len());

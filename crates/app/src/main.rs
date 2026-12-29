@@ -5,6 +5,7 @@ mod clipboard;
 mod commands;
 mod consts;
 mod document;
+mod documentplugin;
 mod editorview;
 mod error;
 mod find;

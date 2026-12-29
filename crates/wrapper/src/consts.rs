@@ -17,6 +17,7 @@ pub(crate) const REQUIRED_STRUCTS: &[&str] = &[
     "ManjaHighlightSpanV1",
     "ManjaHighlightSinkV1",
     "ManjaSyntaxServiceV1",
+    "ManjaDocumentServiceV1",
     "ManjaHostApiV1",
     "ManjaPluginDescriptorV1",
 ];

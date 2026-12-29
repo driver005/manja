@@ -32,6 +32,7 @@ fn kind_and_activation_parse_and_render_canonical_values() {
         ("syntax", PluginKind::Syntax),
         ("mixed", PluginKind::Mixed),
         ("general", PluginKind::General),
+        ("document", PluginKind::Document),
     ] {
         assert_eq!(text.parse::<PluginKind>().ok(), Some(kind));
         assert_eq!(kind.to_string(), text);
@@ -155,6 +156,7 @@ fn manifest_api_compatibility_accepts_supported_versions() {
     for api_version in [
         "1",
         "1.0",
+        "1.1",
         "1.0.0",
         "1.0.0-alpha.1",
         "1.0.0+build.5",
@@ -172,8 +174,8 @@ fn manifest_api_compatibility_accepts_supported_versions() {
     for (api_version, expected_subject) in [
         ("2.0", "api_version major"),
         ("0.9.0", "api_version major"),
-        ("1.1", "api_version minor"),
-        ("1.1.0", "api_version minor"),
+        ("1.2", "api_version minor"),
+        ("1.2.0", "api_version minor"),
     ] {
         let text = base_manifest("").replace(
             "api_version = \"1.0\"",
@@ -205,7 +207,7 @@ fn manifest_api_compatibility_accepts_supported_versions() {
         manifest.validate_api_compatibility(),
         Err(RuntimeError::AbiMismatch { .. })
     ));
-    manifest.api_version = "1.1".to_owned();
+    manifest.api_version = "1.2".to_owned();
     assert!(matches!(
         manifest.validate_api_compatibility(),
         Err(RuntimeError::AbiMismatch { .. })
@@ -232,7 +234,7 @@ fn manifest_file_errors_and_parse_str_errors_are_structured() {
     match PluginManifest::from_file(&bad_file) {
         Err(RuntimeError::Manifest { path, message }) => {
             assert_eq!(path, bad_file);
-            assert!(message.contains("missing required key"));
+            assert!(message.contains("missing field"), "{message}");
         }
         other => panic!("unexpected result: {other:?}"),
     }
@@ -384,7 +386,7 @@ fn manifest_file_errors_and_parse_str_errors_are_structured() {
             }
         };
         let message = assert_manifest_error(text, None);
-        assert!(message.contains("missing required key"), "{message}");
+        assert!(message.contains("missing field"), "{message}");
     }
     let minimal = PluginManifest::parse_str(
         "[plugin]\nid = \"aB0_.-\"\nversion = \"1.0.0\"\napi_version = \"1.0\"\nkind = \"general\"\nentry = \"a.so\"\n",

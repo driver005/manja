@@ -160,7 +160,8 @@ static void c_destroy_session(void *instance, ManjaSyntaxSession session_handle)
 
 static int32_t c_activate(const ManjaHostApiV1 *host) {
     if (!host || !host->host || !host->log || !host->register_language ||
-        !host->register_syntax_service || !host->find_language) {
+        !host->register_syntax_service || !host->find_language ||
+        !host->register_document_service) {
         return MANJA_ERR_INVALID_ARGUMENT;
     }
     g_host = host;

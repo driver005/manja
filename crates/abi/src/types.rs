@@ -77,6 +77,26 @@ pub type ManjaHostDocumentReadFn = unsafe extern "C" fn(
     capacity: usize,
     out_written: *mut usize,
 ) -> i32;
+/// Returns the byte length of a document version owned by a document service plugin.
+pub type ManjaDocumentLengthFn = unsafe extern "C" fn(
+    instance: *mut c_void,
+    document: u64,
+    version: u64,
+    out_length: *mut u64,
+) -> i32;
+/// Copies bytes from a document version owned by a document service plugin.
+pub type ManjaDocumentReadFn = unsafe extern "C" fn(
+    instance: *mut c_void,
+    document: u64,
+    version: u64,
+    offset: u64,
+    buffer: *mut u8,
+    capacity: usize,
+    out_written: *mut usize,
+) -> i32;
+/// Registers the document service. Host copies the vtable.
+pub type ManjaHostRegisterDocumentServiceFn =
+    unsafe extern "C" fn(host: *mut c_void, service: *const ManjaDocumentServiceV1) -> i32;
 /// Registers plugin contributions with the host.
 pub type ManjaPluginActivateFn = unsafe extern "C" fn(host: *const ManjaHostApiV1) -> i32;
 /// Releases plugin-owned contributions.
@@ -213,6 +233,23 @@ pub struct ManjaSyntaxServiceV1 {
     /// Releases a plugin-owned syntax session.
     pub destroy_session: Option<ManjaSyntaxDestroySessionFn>,
 }
+/// Document service vtable registered by a document service plugin.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct ManjaDocumentServiceV1 {
+    /// Size of this struct in bytes.
+    pub struct_size: u32,
+    /// ABI major version.
+    pub abi_major: u32,
+    /// ABI minor version.
+    pub abi_minor: u32,
+    /// Plugin-owned instance passed to every function.
+    pub instance: *mut c_void,
+    /// Returns the byte length of a document version.
+    pub length: Option<ManjaDocumentLengthFn>,
+    /// Copies bytes from a document version into the caller's buffer.
+    pub read: Option<ManjaDocumentReadFn>,
+}
 /// Host services passed to every plugin during activation.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -237,6 +274,8 @@ pub struct ManjaHostApiV1 {
     pub document_length: Option<ManjaHostDocumentLengthFn>,
     /// Copies bytes from a document version into the caller's buffer.
     pub document_read: Option<ManjaHostDocumentReadFn>,
+    /// Registers the document service. Host copies the vtable.
+    pub register_document_service: Option<ManjaHostRegisterDocumentServiceFn>,
 }
 /// Descriptor exported by every plugin.
 #[repr(C)]
@@ -362,4 +401,14 @@ pub struct SyntaxService {
     pub highlight: Option<ManjaSyntaxHighlightFn>,
     /// Releases a plugin-owned syntax session.
     pub destroy_session: Option<ManjaSyntaxDestroySessionFn>,
+}
+/// Validated document service vtable with owned instance pointer and callbacks.
+#[derive(Clone, Copy)]
+pub struct DocumentService {
+    /// Plugin-owned instance passed to every function.
+    pub instance: *mut c_void,
+    /// Returns the byte length of a document version.
+    pub length: Option<ManjaDocumentLengthFn>,
+    /// Copies bytes from a document version into the caller's buffer.
+    pub read: Option<ManjaDocumentReadFn>,
 }

@@ -84,7 +84,7 @@ fn descriptor_metadata_matches_language_values() {
 #[test]
 fn descriptor_abi_layout_and_version_match() {
     assert_eq!(PluginAbi::MAJOR, 1);
-    assert_eq!(PluginAbi::MINOR, 0);
+    assert_eq!(PluginAbi::MINOR, 1);
     assert_eq!(PluginAbi::GRAMMAR_ABI_VERSION, 15);
     assert!(PluginAbi::HEADER.contains("MANJA_GRAMMAR_ABI_VERSION 15u"));
     assert_eq!(size_of::<ManjaString>(), 2 * size_of::<usize>());

@@ -35,6 +35,7 @@ fn generated_service_glue_dispatches_and_contains_test_handler_panics() {
         find_language: None,
         document_length: None,
         document_read: None,
+        register_document_service: None,
     };
     let mut handler = GlueTestHandler::new();
     // SAFETY: handler lives for the duration of the test and is not moved.

@@ -2,24 +2,23 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 
 use abi::{ManjaHostApiV1, ManjaStatus};
 
-use crate::document::{DocumentProvider, InMemoryDocumentProvider};
 use crate::error::RuntimeError;
-use crate::host::{HostContext, LogEntry, SharedHostState};
+use crate::host::{HostApi, HostContext, HostPlugin, LogEntry, SharedHostState};
 use crate::language::LanguageInfo;
 use crate::loader::PluginLoader;
 use crate::manifest::{ActivationPolicy, PluginManifest};
 use crate::syntax::SyntaxService;
 
 pub use crate::types::PluginInfo;
-use crate::types::{PluginHost, PluginRecord};
+use crate::types::{PluginHost, PluginRecord, PluginSource};
 
-/// Hosts dynamically loaded C ABI plugins discovered from manifests.
+/// Hosts dynamically loaded and in-process plugins with one registry lifecycle.
 pub struct PluginRuntime {
-    pub(super) shared: std::sync::Arc<SharedHostState>,
-    pub(super) documents: std::sync::Arc<InMemoryDocumentProvider>,
+    pub(super) shared: Arc<SharedHostState>,
     pub(super) plugins: HashMap<String, PluginRecord>,
     pub(super) plugin_order: Vec<String>,
     pub(super) active_order: Vec<String>,
@@ -33,14 +32,12 @@ impl Default for PluginRuntime {
 }
 
 impl PluginRuntime {
-    /// Creates a runtime with an empty in-memory document provider.
+    /// Creates an empty runtime with no plugins or services registered.
     #[must_use]
     pub fn new() -> Self {
-        let documents = std::sync::Arc::new(InMemoryDocumentProvider::new());
-        let shared = std::sync::Arc::new(SharedHostState::new(std::sync::Arc::clone(&documents)));
+        let shared = Arc::new(SharedHostState::new());
         Self {
             shared,
-            documents,
             plugins: HashMap::new(),
             plugin_order: Vec::new(),
             active_order: Vec::new(),
@@ -57,40 +54,6 @@ impl PluginRuntime {
         for record in records {
             record.destroy();
         }
-    }
-
-    /// Creates a runtime with a caller-supplied document provider.
-    #[must_use]
-    pub fn with_document_provider(provider: std::sync::Arc<dyn DocumentProvider>) -> Self {
-        let mut runtime = Self::new();
-        runtime.set_document_provider(provider);
-        runtime
-    }
-
-    /// Replaces the document provider used by host callbacks.
-    pub fn set_document_provider(&mut self, provider: std::sync::Arc<dyn DocumentProvider>) {
-        self.shared.set_document_provider(provider);
-    }
-
-    /// Alias for [`Self::set_document_provider`].
-    pub fn register_document_provider(&mut self, provider: std::sync::Arc<dyn DocumentProvider>) {
-        self.set_document_provider(provider);
-    }
-
-    /// Registers one immutable document version in the default in-memory provider.
-    pub fn register_document(
-        &mut self,
-        document: u64,
-        version: u64,
-        bytes: impl Into<Vec<u8>>,
-    ) -> Result<(), RuntimeError> {
-        self.shared
-            .ensure_in_memory(&self.documents)
-            .map_err(|_| RuntimeError::InvalidState {
-                message: "a custom document provider is installed".to_owned(),
-            })?;
-        self.documents.insert(document, version, bytes);
-        Ok(())
     }
 
     /// Parses a manifest and validates its API version without loading code.
@@ -240,8 +203,41 @@ impl PluginRuntime {
         let host = Box::new(PluginHost::new(context, api));
         let id = manifest.id.clone();
         self.plugin_order.push(id.clone());
-        self.plugins
-            .insert(id, PluginRecord::new(manifest, loader, host, false));
+        self.plugins.insert(
+            id,
+            PluginRecord::new(manifest, PluginSource::Dynamic(loader), host, false),
+        );
+        Ok(())
+    }
+
+    /// Registers an in-process host plugin through the standard plugin
+    /// registry and lifecycle flow.
+    pub fn register_host_plugin(
+        &mut self,
+        manifest: PluginManifest,
+        plugin: Arc<dyn HostPlugin>,
+    ) -> Result<(), RuntimeError> {
+        if self.shut_down {
+            return Err(RuntimeError::InvalidState {
+                message: "runtime is shut down".to_owned(),
+            });
+        }
+        manifest.validate_fields()?;
+        manifest.validate_api_compatibility()?;
+        if self.plugins.contains_key(&manifest.id) {
+            return Err(RuntimeError::DuplicatePlugin {
+                id: manifest.id.clone(),
+            });
+        }
+        let context = HostContext::new(manifest.id.clone(), &self.shared);
+        let api = HostContext::api_for(&context);
+        let host = Box::new(PluginHost::new(context, api));
+        let id = manifest.id.clone();
+        self.plugin_order.push(id.clone());
+        self.plugins.insert(
+            id,
+            PluginRecord::new(manifest, PluginSource::Host(plugin), host, false),
+        );
         Ok(())
     }
 
@@ -294,26 +290,37 @@ impl PluginRuntime {
                 return Err(error);
             }
         }
-        let (activate, host_pointer) = {
+        let status = {
             let Some(record) = self.plugins.get(plugin_id) else {
                 stack.pop();
                 return Err(RuntimeError::UnknownPlugin {
                     id: plugin_id.to_owned(),
                 });
             };
-            let Some(activate) = record.loader.descriptor().descriptor.activate else {
-                stack.pop();
-                return Err(RuntimeError::invalid_descriptor(
-                    Some(plugin_id),
-                    "activate",
-                    "activate function pointer must not be null",
-                ));
-            };
-            (activate, &record.host.api as *const ManjaHostApiV1)
+            match &record.source {
+                PluginSource::Dynamic(loader) => {
+                    let Some(activate) = loader.descriptor().descriptor.activate else {
+                        stack.pop();
+                        return Err(RuntimeError::invalid_descriptor(
+                            Some(plugin_id),
+                            "activate",
+                            "activate function pointer must not be null",
+                        ));
+                    };
+                    let host_pointer = &record.host.api as *const ManjaHostApiV1;
+                    // SAFETY: plugin descriptor was validated; host API lives in
+                    // a boxed allocation for the plugin lifetime.
+                    unsafe { activate(host_pointer) }
+                }
+                PluginSource::Host(plugin) => {
+                    let plugin = Arc::clone(plugin);
+                    let host = HostApi::new(&record.host.api);
+                    let status = plugin.activate(&host);
+                    host.destroy();
+                    status
+                }
+            }
         };
-        // SAFETY: plugin descriptor was validated; host API lives in a boxed
-        // allocation for the plugin lifetime.
-        let status = unsafe { activate(host_pointer) };
         stack.pop();
         if status != ManjaStatus::OK {
             self.shared.cleanup_plugin(plugin_id);
@@ -437,19 +444,30 @@ impl PluginRuntime {
                 message: format!("plugin {plugin_id} is required by active plugin {dependent}"),
             });
         }
-        let deactivate = self
-            .plugins
-            .get(plugin_id)
-            .and_then(|entry| entry.loader.descriptor().descriptor.deactivate);
-        let failure_status = deactivate.and_then(|function| {
-            // SAFETY: plugin descriptor was validated and plugin libs stay loaded.
-            let status = unsafe { function() };
-            if status == ManjaStatus::OK {
-                None
-            } else {
-                Some(status)
+        let failure_status = match self.plugins.get(plugin_id).map(|entry| &entry.source) {
+            Some(PluginSource::Dynamic(loader)) => loader
+                .descriptor()
+                .descriptor
+                .deactivate
+                .and_then(|function| {
+                    // SAFETY: plugin descriptor was validated and plugin libs stay loaded.
+                    let status = unsafe { function() };
+                    if status == ManjaStatus::OK {
+                        None
+                    } else {
+                        Some(status)
+                    }
+                }),
+            Some(PluginSource::Host(plugin)) => {
+                let status = plugin.deactivate();
+                if status == ManjaStatus::OK {
+                    None
+                } else {
+                    Some(status)
+                }
             }
-        });
+            None => None,
+        };
         self.shared.cleanup_plugin(plugin_id);
         if let Some(entry) = self.plugins.get_mut(plugin_id) {
             entry.active = false;
@@ -465,7 +483,7 @@ impl PluginRuntime {
     }
 
     /// Deactivates active plugins in reverse activation order and clears
-    /// language and syntax-service registrations.
+    /// language, syntax-service, and document-service registrations.
     pub fn shutdown(&mut self) -> Result<(), RuntimeError> {
         if self.shut_down {
             return Ok(());

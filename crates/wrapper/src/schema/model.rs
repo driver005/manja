@@ -1142,7 +1142,11 @@ impl Schema {
                 "missing required alias `ManjaSyntaxSession`",
             ));
         }
-        for required in ["HostHandler", "SyntaxServiceHandler"] {
+        for required in [
+            "HostHandler",
+            "SyntaxServiceHandler",
+            "DocumentServiceHandler",
+        ] {
             if !self
                 .interfaces
                 .iter()
@@ -1337,7 +1341,11 @@ impl Schema {
                 }
             }
         }
-        for required in ["ManjaHostApiV1", "ManjaSyntaxServiceV1"] {
+        for required in [
+            "ManjaHostApiV1",
+            "ManjaSyntaxServiceV1",
+            "ManjaDocumentServiceV1",
+        ] {
             if !covered_structs.contains(required) {
                 return Err(GeneratorError::schema(format!(
                     "missing interface for `{required}`"

@@ -1,9 +1,10 @@
 use std::fs;
+use std::sync::Arc;
 
 use abi::ManjaStatus;
 use runtime::{PluginKind, PluginRuntime, RuntimeError, SyntaxEdit};
 
-use support::{TestWorkspace, event_messages};
+use support::{TestDocumentService, TestWorkspace, event_messages, register_document_plugin};
 
 mod support;
 
@@ -180,12 +181,13 @@ fn dynamic_c_plugin_registers_services_and_runs_from_workers() {
     );
 
     let mut runtime = PluginRuntime::new();
+    let documents = Arc::new(TestDocumentService::new());
+    documents.insert(42, 1, b"hello".to_vec());
+    documents.insert(42, 2, b"hello world".to_vec());
+    register_document_plugin(&mut runtime, "doc.host", documents);
     runtime
-        .register_document(42, 1, b"hello".to_vec())
-        .expect("register version 1");
-    runtime
-        .register_document(42, 2, b"hello world".to_vec())
-        .expect("register version 2");
+        .activate("doc.host")
+        .expect("activate document service plugin");
     let manifest = runtime
         .discover_manifest(&manifest_path)
         .expect("manifest discovery");
@@ -287,9 +289,12 @@ fn dynamic_rust_cdylib_plugin_registers_language_and_reads_documents() {
     );
 
     let mut runtime = PluginRuntime::new();
+    let documents = Arc::new(TestDocumentService::new());
+    documents.insert(99, 4, b"hello".to_vec());
+    register_document_plugin(&mut runtime, "doc.host", documents);
     runtime
-        .register_document(99, 4, b"hello".to_vec())
-        .expect("register document");
+        .activate("doc.host")
+        .expect("activate document service plugin");
     runtime
         .load_manifest(&manifest_path)
         .expect("load Rust plugin");

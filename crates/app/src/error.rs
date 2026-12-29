@@ -2,9 +2,51 @@
 
 use std::fmt;
 
+use runtime::ManjaStatus;
+
 #[cfg(test)]
 #[path = "../tests/error.rs"]
 mod tests;
+
+/// Failure looking up or reading an app-owned document snapshot.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DocumentSnapshotError {
+    /// The document identifier is unknown.
+    DocumentNotFound,
+    /// The document exists, but the requested version does not.
+    VersionNotFound,
+    /// The requested offset or range is outside the snapshot.
+    InvalidRange,
+    /// Snapshot storage failed while producing bytes.
+    Failure(String),
+}
+
+impl DocumentSnapshotError {
+    /// Converts the snapshot error into the matching C ABI status code.
+    #[must_use]
+    pub fn status(&self) -> i32 {
+        match self {
+            Self::DocumentNotFound | Self::VersionNotFound => ManjaStatus::NOT_FOUND,
+            Self::InvalidRange => ManjaStatus::INVALID_ARGUMENT,
+            Self::Failure(_) => ManjaStatus::INTERNAL,
+        }
+    }
+}
+
+impl fmt::Display for DocumentSnapshotError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::DocumentNotFound => formatter.write_str("document snapshot not found"),
+            Self::VersionNotFound => formatter.write_str("document snapshot version not found"),
+            Self::InvalidRange => formatter.write_str("document snapshot range is invalid"),
+            Self::Failure(message) => {
+                write!(formatter, "document snapshot failure: {message}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for DocumentSnapshotError {}
 
 /// Error returned for malformed command-line options.
 #[derive(Clone, Debug, Eq, PartialEq)]

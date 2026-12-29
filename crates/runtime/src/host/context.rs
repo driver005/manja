@@ -1,13 +1,13 @@
 use std::sync::{Arc, OnceLock, Weak};
 
 use abi::{
-    AbiConvert, HostGlue, HostHandler, ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaStatus,
-    ManjaString, ManjaSyntaxServiceV1,
+    AbiConvert, HostGlue, HostHandler, ManjaDocumentServiceV1, ManjaHostApiV1,
+    ManjaLanguageDescriptorV1, ManjaStatus, ManjaString, ManjaSyntaxServiceV1,
 };
 
-use crate::language::StoredLanguage;
+use crate::language::LanguageSlot;
 
-use super::{LogEntry, ServiceEntry, SharedHostState};
+use super::{DocumentServiceEntry, LogEntry, ServiceEntry, SharedHostState};
 
 /// Per-plugin host context stored behind the C ABI `host` pointer.
 pub(crate) struct HostContext {
@@ -81,15 +81,15 @@ impl HostHandler for HostContext {
             return ManjaStatus::INVALID_STATE;
         };
         // SAFETY: descriptor is borrowed for this callback.
-        let stored = match unsafe { StoredLanguage::from_ffi(&self.plugin_id, language) } {
-            Ok(stored) => stored,
+        let slot = match unsafe { LanguageSlot::from_ffi(language) } {
+            Ok(slot) => slot,
             Err(status) => return status,
         };
         let mut registry = shared
             .languages
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match registry.register(stored) {
+        match registry.register(slot, &self.plugin_id) {
             Ok(()) => ManjaStatus::OK,
             Err(status) => status,
         }
@@ -122,6 +122,29 @@ impl HostHandler for HostContext {
             vtable,
         ));
         *guard = Some(entry);
+        ManjaStatus::OK
+    }
+
+    fn register_document_service(&self, service: *const ManjaDocumentServiceV1) -> i32 {
+        let Some(shared) = self.shared_upgrade() else {
+            return ManjaStatus::INVALID_STATE;
+        };
+        // SAFETY: service vtable is borrowed for this callback.
+        let vtable = match unsafe { ManjaDocumentServiceV1::to_rust(service) } {
+            Ok(vtable) => vtable,
+            Err(error) => return error.status(),
+        };
+        let mut guard = shared
+            .document_service
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.is_some() {
+            return ManjaStatus::ALREADY_EXISTS;
+        }
+        *guard = Some(Arc::new(DocumentServiceEntry::new(
+            self.plugin_id.clone(),
+            vtable,
+        )));
         ManjaStatus::OK
     }
 
@@ -165,15 +188,10 @@ impl HostHandler for HostContext {
         let Some(shared) = self.shared_upgrade() else {
             return ManjaStatus::INVALID_STATE;
         };
-        let provider = shared.provider();
-        match provider.length(document, version) {
-            Ok(length) => {
-                // SAFETY: out_length was checked non-null.
-                unsafe { out_length.write(length) };
-                ManjaStatus::OK
-            }
-            Err(error) => error.status(),
-        }
+        let Some(entry) = shared.document_service() else {
+            return ManjaStatus::INVALID_STATE;
+        };
+        entry.length(document, version, out_length)
     }
 
     fn document_read(
@@ -194,24 +212,22 @@ impl HostHandler for HostContext {
         let Some(shared) = self.shared_upgrade() else {
             return ManjaStatus::INVALID_STATE;
         };
-        let provider = shared.provider();
-        let destination: &mut [u8] = if capacity == 0 {
-            &mut []
-        } else {
-            // SAFETY: buffer and capacity describe the caller's writable
-            // output buffer for the duration of the call.
-            unsafe { std::slice::from_raw_parts_mut(buffer, capacity) }
+        let Some(entry) = shared.document_service() else {
+            return ManjaStatus::INVALID_STATE;
         };
-        match provider.read(document, version, offset, destination) {
-            Ok(written) => {
-                if written > capacity {
-                    return ManjaStatus::INTERNAL;
-                }
-                // SAFETY: out_written was checked non-null.
-                unsafe { out_written.write(written) };
-                ManjaStatus::OK
-            }
-            Err(error) => error.status(),
+        // SAFETY: out_written was checked non-null.
+        unsafe { out_written.write(0) };
+        let status = entry.read(document, version, offset, buffer, capacity, out_written);
+        if status != ManjaStatus::OK {
+            return status;
         }
+        // SAFETY: out_written was checked non-null and initialized above.
+        let written = unsafe { *out_written };
+        if written > capacity {
+            // SAFETY: out_written was checked non-null.
+            unsafe { out_written.write(0) };
+            return ManjaStatus::INTERNAL;
+        }
+        ManjaStatus::OK
     }
 }

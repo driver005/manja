@@ -5,48 +5,6 @@ use std::path::PathBuf;
 
 use abi::ManjaStatus;
 
-/// Error returned by document providers and mapped onto the C ABI.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum DocumentError {
-    /// No document provider is configured.
-    Unavailable,
-    /// The document identifier is unknown.
-    DocumentNotFound,
-    /// The document exists, but the requested version does not.
-    VersionNotFound,
-    /// The requested offset or range is outside the document.
-    InvalidRange,
-    /// Provider-specific failure.
-    Failure(String),
-}
-
-impl DocumentError {
-    /// Converts a provider error into the matching C ABI status code.
-    #[must_use]
-    pub fn status(&self) -> i32 {
-        match self {
-            Self::Unavailable => ManjaStatus::UNSUPPORTED,
-            Self::DocumentNotFound | Self::VersionNotFound => ManjaStatus::NOT_FOUND,
-            Self::InvalidRange => ManjaStatus::INVALID_ARGUMENT,
-            Self::Failure(_) => ManjaStatus::INTERNAL,
-        }
-    }
-}
-
-impl fmt::Display for DocumentError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unavailable => formatter.write_str("document provider unavailable"),
-            Self::DocumentNotFound => formatter.write_str("document not found"),
-            Self::VersionNotFound => formatter.write_str("document version not found"),
-            Self::InvalidRange => formatter.write_str("document range is invalid"),
-            Self::Failure(message) => write!(formatter, "document provider failure: {message}"),
-        }
-    }
-}
-
-impl std::error::Error for DocumentError {}
-
 /// Rich error type for host-facing runtime operations.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RuntimeError {
@@ -118,7 +76,6 @@ pub enum RuntimeError {
     InvalidArgument {
         message: String,
     },
-    Document(DocumentError),
     /// A plugin call returned a non-OK status code.
     PluginStatus {
         plugin: String,
@@ -177,7 +134,6 @@ impl RuntimeError {
             Self::ActivationFailed { status, .. }
             | Self::DeactivationFailed { status, .. }
             | Self::PluginStatus { status, .. } => *status,
-            Self::Document(error) => error.status(),
             Self::LibraryLoad { .. } | Self::Internal { .. } => ManjaStatus::INTERNAL,
         }
     }
@@ -254,7 +210,6 @@ impl fmt::Display for RuntimeError {
             }
             Self::InvalidState { message } => write!(formatter, "invalid state: {message}"),
             Self::InvalidArgument { message } => write!(formatter, "invalid argument: {message}"),
-            Self::Document(error) => write!(formatter, "{error}"),
             Self::PluginStatus {
                 plugin,
                 operation,
@@ -269,9 +224,3 @@ impl fmt::Display for RuntimeError {
 }
 
 impl std::error::Error for RuntimeError {}
-
-impl From<DocumentError> for RuntimeError {
-    fn from(value: DocumentError) -> Self {
-        Self::Document(value)
-    }
-}

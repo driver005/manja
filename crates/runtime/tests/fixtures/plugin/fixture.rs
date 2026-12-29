@@ -28,6 +28,9 @@ impl RustFixture {
         let Some(document_read) = api.document_read else {
             return -1;
         };
+        if api.register_document_service.is_none() {
+            return -1;
+        }
         unsafe {
             log(
                 api.host,
@@ -38,7 +41,7 @@ impl RustFixture {
         let language = ManjaLanguageDescriptorV1 {
             struct_size: mem::size_of::<ManjaLanguageDescriptorV1>() as u32,
             abi_major: 1,
-            abi_minor: 0,
+            abi_minor: 1,
             id: ManjaString::from_bytes(b"rust_fixture"),
             display_name: ManjaString::from_bytes(b"Rust Fixture"),
             extensions: EXTENSIONS.as_ptr(),

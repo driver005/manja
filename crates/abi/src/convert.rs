@@ -685,3 +685,96 @@ impl SyntaxService {
         Ok(())
     }
 }
+impl ManjaDocumentServiceV1 {
+    /// Copies and validates a borrowed [`ManjaDocumentServiceV1`] descriptor into owned storage.
+    ///
+    /// # Safety
+    /// `pointer` must be null or point to a readable descriptor that remains valid for the duration of this call.
+    pub unsafe fn to_rust(pointer: *const Self) -> Result<DocumentService, AbiError> {
+        let source = unsafe { Self::copy_validated(pointer)? };
+        let instance = unsafe { source.copy_instance() }?;
+        let length = unsafe { source.copy_length() }?;
+        let read = unsafe { source.copy_read() }?;
+        let value = DocumentService {
+            instance,
+            length,
+            read,
+        };
+        value.validate()?;
+        value.require()?;
+        Ok(value)
+    }
+    unsafe fn copy_validated(pointer: *const Self) -> Result<Self, AbiError> {
+        if pointer.is_null() {
+            return Err(AbiError::Invalid {
+                plugin: None,
+                field: "descriptor",
+                message: format!("{} pointer must not be null", "document service"),
+                status: ManjaStatus::INVALID_ARGUMENT,
+            });
+        }
+        let header = unsafe { &*pointer };
+        let struct_size = header.struct_size;
+        let abi_major = header.abi_major;
+        let abi_minor = header.abi_minor;
+        let expected = std::mem::size_of::<Self>() as u32;
+        if struct_size != expected {
+            return Err(AbiError::Size {
+                target: "document service",
+                expected,
+                found: struct_size,
+            });
+        }
+        if abi_major != PluginAbi::MAJOR {
+            return Err(AbiError::Major {
+                target: "document service",
+                expected: PluginAbi::MAJOR,
+                found: abi_major,
+            });
+        }
+        if abi_minor > PluginAbi::MINOR {
+            return Err(AbiError::Minor {
+                target: "document service",
+                expected: PluginAbi::MINOR,
+                found: abi_minor,
+            });
+        }
+        Ok(unsafe { std::ptr::read(pointer) })
+    }
+    /// Copies source field `instance` into owned `instance` storage.
+    unsafe fn copy_instance(&self) -> Result<*mut c_void, AbiError> {
+        Ok(self.instance)
+    }
+    /// Copies source field `length` into owned `length` storage.
+    unsafe fn copy_length(&self) -> Result<Option<ManjaDocumentLengthFn>, AbiError> {
+        Ok(self.length)
+    }
+    /// Copies source field `read` into owned `read` storage.
+    unsafe fn copy_read(&self) -> Result<Option<ManjaDocumentReadFn>, AbiError> {
+        Ok(self.read)
+    }
+}
+impl DocumentService {
+    /// Validates copied field values of this descriptor.
+    pub fn validate(&self) -> Result<(), AbiError> {
+        Ok(())
+    }
+    /// Checks required callbacks of this descriptor.
+    pub fn require(&self) -> Result<(), AbiError> {
+        if self.length.is_none() {
+            return Err(AbiConvert::invalid(
+                "length",
+                "length function pointer must not be null",
+                ManjaStatus::INVALID_ARGUMENT,
+            ));
+        }
+        if self.read.is_none() {
+            return Err(AbiConvert::invalid(
+                "read",
+                "read function pointer must not be null",
+                ManjaStatus::INVALID_ARGUMENT,
+            ));
+        }
+        Ok(())
+    }
+}

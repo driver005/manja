@@ -32,6 +32,7 @@ fn generated_c_header_emits_guard_docs_refs_and_order() {
     assert!(header.contains("#ifdef __cplusplus\nextern \"C\" {"));
     assert!(header.contains("/* Major ABI version. Incompatible changes increment this. */"));
     assert!(header.contains("#define MANJA_PLUGIN_ABI_MAJOR 1u"));
+    assert!(header.contains("#define MANJA_PLUGIN_ABI_MINOR 1u"));
     assert!(header.contains("#define MANJA_PLUGIN_ENTRY_SYMBOL \"manja_plugin_descriptor_v1\""));
     assert!(header.contains("#define MANJA_GRAMMAR_ABI_VERSION 15u"));
     assert!(header.contains("typedef uint64_t ManjaSyntaxSession;"));
@@ -39,12 +40,41 @@ fn generated_c_header_emits_guard_docs_refs_and_order() {
     assert!(header.contains(
         "typedef int32_t (*ManjaHighlightEmitFn)(void *user_data, const ManjaHighlightSpanV1 *spans, size_t span_count, const ManjaString *names, size_t name_count);"
     ));
+    assert!(header.contains(
+        "typedef int32_t (*ManjaDocumentLengthFn)(void *instance, uint64_t document, uint64_t version, uint64_t *out_length);"
+    ));
+    assert!(header.contains(
+        "typedef int32_t (*ManjaDocumentReadFn)(void *instance, uint64_t document, uint64_t version, uint64_t offset, uint8_t *buffer, size_t capacity, size_t *out_written);"
+    ));
+    assert!(header.contains(
+        "typedef int32_t (*ManjaHostRegisterDocumentServiceFn)(void *host, const ManjaDocumentServiceV1 *service);"
+    ));
     assert!(header.contains("typedef struct ManjaString ManjaString;"));
     assert!(header.contains("/* Pointer to borrowed bytes. */"));
     assert!(header.contains("    const char *data;"));
     assert!(header.contains("    size_t len;"));
     assert!(header.contains("struct ManjaLanguageDescriptorV1 {"));
     assert!(header.contains("    const ManjaString *extensions;"));
+    assert!(header.contains("struct ManjaDocumentServiceV1 {"));
+    let document_length_pos = header
+        .find("    ManjaDocumentLengthFn length;")
+        .expect("document service length field");
+    let document_read_pos = header
+        .find("    ManjaDocumentReadFn read;")
+        .expect("document service read field");
+    assert!(document_length_pos < document_read_pos);
+    let host_read_pos = header
+        .find("    ManjaHostDocumentReadFn document_read;")
+        .expect("host document_read field");
+    let register_document_service_pos = header
+        .find("    ManjaHostRegisterDocumentServiceFn register_document_service;")
+        .expect("host register_document_service field");
+    assert!(host_read_pos < register_document_service_pos);
+    let host_struct_end = header
+        .find("    ManjaHostRegisterDocumentServiceFn register_document_service;")
+        .expect("host register_document_service field")
+        + "    ManjaHostRegisterDocumentServiceFn register_document_service;".len();
+    assert!(header[host_struct_end..].contains("};"));
     assert!(header.contains("#define MANJA_ERR_INTERNAL (-8)"));
     assert!(header.contains("#define MANJA_ERR_PLUGIN (-9)"));
     assert!(header.contains("#ifdef __cplusplus\n}\n#endif"));
@@ -126,13 +156,20 @@ fn generated_c_header_is_c11_clean_and_builds_c_plugin_fixture() {
         r#"#include "manja/plugin.h"
 #include <stddef.h>
 _Static_assert(MANJA_PLUGIN_ABI_MAJOR == 1u, "major");
-_Static_assert(MANJA_PLUGIN_ABI_MINOR == 0u, "minor");
+_Static_assert(MANJA_PLUGIN_ABI_MINOR == 1u, "minor");
 _Static_assert(MANJA_GRAMMAR_ABI_VERSION == 15u, "grammar");
 _Static_assert(MANJA_OK == 0, "ok");
 _Static_assert(MANJA_ERR_INTERNAL == -8, "internal");
 _Static_assert(sizeof(ManjaString) == 2u * sizeof(size_t), "string size");
 _Static_assert(offsetof(ManjaLanguageDescriptorV1, get_grammar) <
                sizeof(ManjaLanguageDescriptorV1), "get_grammar offset");
+_Static_assert(offsetof(ManjaDocumentServiceV1, length) <
+               offsetof(ManjaDocumentServiceV1, read), "document service callbacks");
+_Static_assert(offsetof(ManjaDocumentServiceV1, read) <
+               sizeof(ManjaDocumentServiceV1), "document service read offset");
+_Static_assert(offsetof(ManjaHostApiV1, document_read) <
+               offsetof(ManjaHostApiV1, register_document_service),
+               "register_document_service appended after document_read");
 int main(void) { return 0; }
 "#,
     );

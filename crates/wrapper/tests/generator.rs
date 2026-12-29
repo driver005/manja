@@ -70,6 +70,8 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(types.contains("pub struct PluginDescriptor"));
     assert!(types.contains("pub struct LanguageDescriptor"));
     assert!(types.contains("pub struct SyntaxService"));
+    assert!(types.contains("pub struct DocumentService"));
+    assert!(types.contains("pub struct ManjaDocumentServiceV1"));
     assert!(types.contains("pub enum AbiError"));
     assert!(types.contains("pub type ManjaSyntaxSession"));
     assert!(types.contains("pub type ManjaPluginDescriptorFn"));
@@ -91,6 +93,7 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(consts.contains("pub const MAX_STRING_BYTES: usize = 16 * 1024 * 1024;"));
     assert!(consts.contains("pub const MAX_ARRAY_ITEMS: usize = 65_536;"));
     assert!(consts.contains("pub const MAJOR: u32 = 1;"));
+    assert!(consts.contains("pub const MINOR: u32 = 1;"));
     assert!(consts.contains("include_str!("));
     assert!(
         !consts.contains("pub struct "),
@@ -143,11 +146,17 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(glue.contains("pub trait HostHandler"));
     assert!(glue.contains("pub struct HostGlue<H>"));
     assert!(glue.contains("pub trait SyntaxServiceHandler"));
+    assert!(glue.contains("pub trait DocumentServiceHandler"));
     assert!(glue.contains("mod syntaxglue;"));
+    assert!(glue.contains("mod documentserviceglue;"));
     let syntax_glue = first
         .get("crates/abi/src/syntaxglue.rs")
         .expect("generated syntax glue module present");
     assert!(syntax_glue.contains("pub struct SyntaxServiceGlue<H>"));
+    let document_glue = first
+        .get("crates/abi/src/documentserviceglue.rs")
+        .expect("generated document service glue module present");
+    assert!(document_glue.contains("pub struct DocumentServiceGlue<H>"));
     assert!(!first.contains_key("crates/abi/src/glue/syntax.rs"));
 
     let tests = first
@@ -160,7 +169,15 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(tests.contains("ManjaString::from_text"));
     assert!(!first.contains_key("crates/abi/src/tests.rs"));
     assert!(!first.contains_key("crates/abi/tests/contract/types.rs"));
-    for module in ["callbacks", "source", "host", "syntax", "traits", "convert"] {
+    for module in [
+        "callbacks",
+        "source",
+        "host",
+        "syntax",
+        "document",
+        "traits",
+        "convert",
+    ] {
         let path = format!("crates/abi/tests/contract/{module}.rs");
         assert!(first.contains_key(&path), "missing generated helper {path}");
     }

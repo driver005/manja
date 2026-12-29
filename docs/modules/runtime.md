@@ -84,18 +84,20 @@ manifest, and syntax parsing logic stay hand-written.
 id = "demo.language"
 version = "1.2.3"
 api_version = "1.0"
-kind = "language"          # language | syntax | mixed | general
+kind = "language"          # language | syntax | mixed | general | document
 entry = "libdemo.so"       # relative to manifest directory or absolute
 activation = "explicit"    # eager | lazy | explicit (default explicit)
 dependencies = ["core"]    # optional, default []
 extensions = ["demo"]      # optional plugin-specific tags
 ```
 
-`api_version` accepts `major`, `major.minor`, or semver and must be compatible
-with host API 1.0 (same major, minor no newer than host). `PluginManifest`
-parses and validates without loading code; `PluginRuntime::discover_manifest`
-does the same and rejects API mismatches before any library is loaded.
-Manifest ID/version must match the descriptor exported by the library.
+Manifests are parsed as TOML via `serde` + `toml` into typed structures with
+unknown fields rejected. `api_version` accepts `major`, `major.minor`, or
+semver and must be compatible with the host ABI (same major, minor no newer
+than host). `PluginManifest` parses and validates without loading code;
+`PluginRuntime::discover_manifest` does the same and rejects API mismatches
+before any library is loaded. Manifest ID/version must match the descriptor
+exported by the library.
 
 ## Lifecycle
 
@@ -105,29 +107,30 @@ Manifest ID/version must match the descriptor exported by the library.
    `plugins/syntax/plugin.toml` and `plugins/langs/<language>/plugin.toml`).
    Loading parses the manifest,
    checks API compatibility, loads the cdylib, validates the descriptor, checks
-   duplicate plugin IDs, and registers the plugin inactive. It does not
-   auto-activate.
+   duplicate plugin IDs, and registers the plugin inactive. In-process host
+   plugins register through `register_host_plugin(manifest, Arc<dyn HostPlugin>)`
+   into the same registry and lifecycle. Loading does not auto-activate.
 2. Activate explicitly with `activate(id)`, or `activate_eager()` for plugins
    whose manifest says `eager`, or `activate_all()` in registration order.
    Dependencies activate first in declaration order; missing dependencies,
    cycles, and duplicate IDs return structured `RuntimeError` values. `lazy`
    and `explicit` plugins stay inactive until requested or needed by a
    dependent. `activation_order(id)` previews dependency order.
-3. During `activate`, plugins may call `register_language` any number of times
-   and may register one syntax service. Activation failure removes all
-   contributions registered by that plugin.
+3. During `activate`, plugins may call `register_language` any number of times,
+   register one syntax service, and register one document service. Activation
+   failure removes all contributions registered by that plugin.
 4. `deactivate(id)` rejects deactivating a plugin with active dependents; on
-   success it invokes the callback, removes that plugin's languages and syntax
-   service, and clears active state.
+   success it deactivates the plugin, removes that plugin's languages, syntax
+   service, and document service, and clears active state.
 5. `shutdown()` deactivates active plugins in reverse activation order, clears
    all registrations, and is idempotent. `Drop` calls `shutdown`.
 
-No explicit plugin unload or hot reload API exists. Each `PluginRecord` owns a
-`PluginLoader` holding the loaded `libloading::Library` plus validated plugin
-descriptor metadata; all ABI descriptor validation/copying goes through that
-one loader. Descriptor pointers, callbacks, and grammar pointers remain valid
-while the runtime owns the record. Failed loads and validation drop the library
-and leave no partial registration.
+No explicit plugin unload or hot reload API exists. A `PluginRecord` owns
+either a `PluginLoader` with the loaded `libloading::Library` and validated
+descriptor metadata, or an in-process `Arc<dyn HostPlugin>`; both use the same
+registration, activation ordering, cleanup, and shutdown flow. Descriptor
+pointers, callbacks, and grammar pointers remain valid while the runtime owns
+the record. Failed loads and validation leave no partial registration.
 
 ## Host callbacks and registries
 
@@ -137,47 +140,40 @@ stored in `HostContext`; no free functions implement host behavior.
 - `log`: appends `LogEntry { level, plugin_id, message }`.
 - `register_language`: validates and copies the descriptor, descriptor strings,
   arrays, brackets, queries, and grammar function pointer; rejects duplicate
-  language IDs with `MANJA_ERR_ALREADY_EXISTS`. Returned `find_language`
-  pointers stay valid while the runtime lives because language entries live in
-  boxed allocations (removed entries are retired, not freed).
+  language IDs with `MANJA_ERR_ALREADY_EXISTS`. The registry stores all
+  languages in one append-only `Vec<Box<LanguageSlot>>` plus active/by-plugin
+  index maps; retired slots stay allocated so returned `find_language`
+  pointers remain valid for the runtime lifetime.
 - `register_syntax_service`: validates/copies the vtable; only one service is
   allowed, a second registration returns `MANJA_ERR_ALREADY_EXISTS`.
+- `register_document_service`: validates/copies the document service vtable;
+  only one document service is allowed.
 - `find_language`: returns the host-owned descriptor pointer by language ID.
-- `document_length` / `document_read`: delegate to the active
-  `DocumentProvider`; provider errors map to ABI status codes
-  (`NOT_FOUND`, `INVALID_ARGUMENT`, `UNSUPPORTED`, `INTERNAL`).
+- `document_length` / `document_read`: delegate to the registered document
+  service plugin; errors map to ABI status codes (`INVALID_STATE` when absent,
+  `NOT_FOUND`, `INVALID_ARGUMENT`, `INTERNAL`).
 
 Registries support lookup by ID, file extension (case-insensitive, leading dot
 optional), and path (exact filename first, then extension). `LanguageInfo`
 returns owned metadata to safe callers.
 
-## Document provider contract
+## Document service plugin
 
-```rust
-pub trait DocumentProvider: Send + Sync {
-    fn length(&self, document: u64, version: u64) -> Result<u64, DocumentError>;
-    fn read(
-        &self,
-        document: u64,
-        version: u64,
-        offset: u64,
-        buffer: &mut [u8],
-    ) -> Result<usize, DocumentError>;
-}
-```
+Document access is a plugin service, not a host-special provider API. The C
+ABI defines `ManjaDocumentServiceV1` with plugin-owned `instance` plus
+`length` and `read` callbacks, registered through
+`host->register_document_service`. The host validates and copies the vtable,
+keeps it for the plugin's active lifetime, and routes
+`document_length`/`document_read` callbacks to it. `(document, version)`
+selects an immutable version; `read` copies up to `capacity` bytes from
+`offset`, may return a short read at end-of-document, and rejects over-reporting
+or invalid ranges.
 
-The runtime does not need to own a second document copy: implement this trait
-over the editor's authoritative rope/snapshots. `(document, version)` selects
-an immutable version. `read` copies up to `buffer.len()` bytes from `offset` and
-may return a short read at end-of-document. Unknown document/version returns
-`DocumentNotFound`/`VersionNotFound`; offsets past the end return
-`InvalidRange`. Providers may be called concurrently from syntax worker threads
-and must synchronize internally.
-
-`PluginRuntime::new()` installs `InMemoryDocumentProvider`, accessible via
-`register_document(document, version, bytes)`; `set_document_provider` (alias
-`register_document_provider`) installs a custom provider and makes the
-in-memory convenience registration return `InvalidState`.
+In-process host plugins implement the `HostPlugin` trait and receive a `HostApi`
+whose `register_document_service` method installs the generated
+`ManjaDocumentServiceV1` table. They are registered with
+`PluginRuntime::register_host_plugin` and use the same manifest, activation,
+dependency, cleanup, and shutdown lifecycle as dynamic plugins.
 
 ## Safe app API
 
@@ -185,12 +181,12 @@ in-memory convenience registration return `InvalidState`.
 
 - manifests: `discover_manifest`, `load_manifest`, `load_plugins_dir`,
   `PluginManifest`
-- lifecycle: `activate`, `activate_eager`, `activate_all`, `activation_order`,
-  `deactivate`, `shutdown`
+- lifecycle: `register_host_plugin`, `activate`, `activate_eager`,
+  `activate_all`, `activation_order`, `deactivate`, `shutdown`
 - queries: `plugins`, `plugin`, `languages`, `find_language`,
   `find_language_by_id`, `find_language_by_extension`, `find_language_by_path`
 - host services: `syntax_service`, `require_syntax_service`, `logs`,
-  `clear_logs`, document provider/document registration
+  `clear_logs`
 - syntax wrapper: `SyntaxService::create_session` returns a `SyntaxSession`
   bound to the document; `apply_edit(SyntaxEdit)` sends a delta;
   `highlight(version, byte_range)` invokes the plugin's C sink through an
@@ -208,33 +204,34 @@ dependency on `syntax`, language plugin crates, `abi`, or the generator-only
 - `main` parses the required `--plugins <dir>` startup option and threads the
   user-supplied plugin directory to the shell/highlighter.
 - `SyntaxHighlighter` owns a `PluginRuntime` and an `Arc<AppDocumentProvider>`,
-  registers the provider with `register_document_provider`, calls
-  `load_plugins_dir(plugin_dir)` and `activate_all()`, and keeps the safe
-  `SyntaxService`. The runtime lives for the shell lifetime and shuts down on
-  drop. The checked-in `plugins/` tree contains `syntax/` plus the language
-  plugins grouped under `plugins/langs/<language>/`, each with its own
-  `plugin.toml` manifest.
-- `AppDocumentProvider` implements `DocumentProvider` over bounded immutable
-  persistent `editor::Rope` snapshots keyed by `(document id, version)`. It
-  serves length and arbitrary byte-range reads from syntax workers without
-  storing full text strings.
+  registers `DocumentPlugin` via `register_host_plugin`, explicitly activates
+  `document.app`, calls `load_plugins_dir(plugin_dir)` and `activate_all()`,
+  and keeps the safe `SyntaxService`. The runtime lives for the shell lifetime
+  and shuts down on drop. The checked-in `plugins/` tree contains `syntax/`
+  plus the language plugins grouped under `plugins/langs/<language>/`, each
+  with its own `plugin.toml` manifest.
+- `AppDocumentProvider` owns bounded immutable persistent `editor::Rope`
+  snapshots keyed by `(document id, version)` and implements the generated
+  `DocumentServiceHandler`; `DocumentPlugin` exposes it as the host
+  `document.app` document service plugin. It never stores full text strings.
 - Highlighting uses `SyntaxSession::highlight(version, range)` and maps
   `HighlightBatch` names to app `TokenClass` values. Missing services,
   activation failures, and plugin errors clear spans and render plain text.
 
 ## Threading
 
-Host state uses `RwLock`/`Mutex` and `Arc`; document providers are
-`Send + Sync`. Syntax plugins may call `document_length`/`document_read` from
-worker threads; the runtime clones the provider handle under a short lock and
-does not hold registry locks during provider calls. A syntax service may be
+Host state uses `RwLock`/`Mutex` and `Arc`; document service handlers are
+`Send + Sync` and referenced by stable pointers owned by the plugin record.
+Syntax plugins may call `document_length`/`document_read` from worker threads;
+the runtime clones the active document service guard under a short lock and
+does not hold registry locks during callback calls. A syntax service may be
 called from multiple threads; the plugin must synchronize its own instance
 state. A `SyntaxSession` owns its handle and is not shared.
 
 ## Failure model
 
-- Manifest parse/validation: `RuntimeError::Manifest` (bad TOML subset, missing
-  or unknown keys, invalid IDs/versions/kinds).
+- Manifest parse/validation: `RuntimeError::Manifest` (invalid TOML, missing
+  or unknown keys/tables, invalid IDs/versions/kinds).
 - API/ABI mismatch: `RuntimeError::AbiMismatch` with subject, expected, found
   values; covers API version, descriptor/struct sizes, ABI major/minor,
   grammar ABI range.

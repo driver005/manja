@@ -53,6 +53,7 @@ fn generated_rust_library_contains_helpers_macros_and_no_test_module() {
         .expect("generated consts present");
     assert!(consts.contains("use crate::{ManjaStatus, ManjaString, PluginAbi};"));
     assert!(consts.contains("pub const MAJOR: u32 = 1;"));
+    assert!(consts.contains("pub const MINOR: u32 = 1;"));
     assert!(consts.contains("pub const ENTRY_SYMBOL: &'static [u8]"));
     assert!(consts.contains("pub const HEADER: &'static str = include_str!("));
     assert!(consts.contains("impl ManjaStatus"));
@@ -72,6 +73,8 @@ fn generated_rust_library_contains_helpers_macros_and_no_test_module() {
     assert!(types.contains("pub struct PluginDescriptor"));
     assert!(types.contains("pub struct LanguageDescriptor"));
     assert!(types.contains("pub struct SyntaxService"));
+    assert!(types.contains("pub struct DocumentService"));
+    assert!(types.contains("pub struct ManjaDocumentServiceV1"));
     assert!(types.contains("pub enum AbiError"));
     assert!(types.contains("Invalid {"));
     assert!(types.contains("Size {"));
@@ -104,6 +107,7 @@ fn generated_conversion_module_splits_copy_helpers_validate_and_require() {
         "impl ManjaPluginDescriptorV1",
         "impl ManjaLanguageDescriptorV1",
         "impl ManjaSyntaxServiceV1",
+        "impl ManjaDocumentServiceV1",
         "impl ManjaBracketPairV1",
         "pub unsafe fn to_rust",
         "unsafe fn copy_validated(pointer: *const Self)",
@@ -114,6 +118,7 @@ fn generated_conversion_module_splits_copy_helpers_validate_and_require() {
         "impl PluginDescriptor",
         "impl LanguageDescriptor",
         "impl SyntaxService",
+        "impl DocumentService",
         "impl BracketPairInfo",
         "pub fn validate(&self) -> Result<(), AbiError>",
         "pub fn require(&self) -> Result<(), AbiError>",
@@ -127,15 +132,15 @@ fn generated_conversion_module_splits_copy_helpers_validate_and_require() {
     assert!(!convert.contains("fn require_activate"));
     assert!(!convert.contains("fn validate_plugin"));
     let to_rust_count = convert.matches("pub unsafe fn to_rust").count();
-    assert_eq!(to_rust_count, 4);
+    assert_eq!(to_rust_count, 5);
     let validate_count = convert
         .matches("pub fn validate(&self) -> Result<(), AbiError>")
         .count();
-    assert_eq!(validate_count, 4);
+    assert_eq!(validate_count, 5);
     let require_count = convert
         .matches("pub fn require(&self) -> Result<(), AbiError>")
         .count();
-    assert_eq!(require_count, 4);
+    assert_eq!(require_count, 5);
 }
 
 #[test]
@@ -149,10 +154,14 @@ fn generated_glue_emits_traits_trampolines_and_panic_policies() {
     let syntax = rendered
         .get("crates/abi/src/syntaxglue.rs")
         .expect("generated syntax glue present");
+    let document = rendered
+        .get("crates/abi/src/documentserviceglue.rs")
+        .expect("generated document service glue present");
 
     assert!(glue.contains("pub trait HostHandler"));
     assert!(glue.contains("fn log(&self, level: i32, message: ManjaString);"));
     assert!(glue.contains("pub trait SyntaxServiceHandler"));
+    assert!(glue.contains("pub trait DocumentServiceHandler"));
     assert!(glue.contains("pub struct HostGlue<H>"));
     assert!(
         glue.contains("pub struct SyntaxServiceGlue<H>")
@@ -160,6 +169,8 @@ fn generated_glue_emits_traits_trampolines_and_panic_policies() {
     );
     assert!(glue.contains("pub use syntaxglue::*;"));
     assert!(glue.contains("#[path = \"syntaxglue.rs\"]"));
+    assert!(glue.contains("pub use documentserviceglue::*;"));
+    assert!(glue.contains("#[path = \"documentserviceglue.rs\"]"));
 
     for callback in [
         "trampoline_log",
@@ -168,6 +179,7 @@ fn generated_glue_emits_traits_trampolines_and_panic_policies() {
         "trampoline_find_language",
         "trampoline_document_length",
         "trampoline_document_read",
+        "trampoline_register_document_service",
     ] {
         assert!(glue.contains(callback), "glue missing {callback}");
     }
@@ -178,6 +190,12 @@ fn generated_glue_emits_traits_trampolines_and_panic_policies() {
         "trampoline_destroy_session",
     ] {
         assert!(syntax.contains(callback), "syntax glue missing {callback}");
+    }
+    for callback in ["trampoline_length", "trampoline_read"] {
+        assert!(
+            document.contains(callback),
+            "document glue missing {callback}"
+        );
     }
 
     assert!(glue.contains("if host.is_null()"));
@@ -203,6 +221,12 @@ fn generated_glue_emits_traits_trampolines_and_panic_policies() {
     assert!(syntax.contains("pub unsafe fn build(context: *mut c_void)"));
     assert!(syntax.contains("pub unsafe fn with_handler(handler: *mut H)"));
     assert!(syntax.contains("instance: context"));
+    assert!(document.contains("if instance.is_null()"));
+    assert!(document.contains("return ManjaStatus::INVALID_ARGUMENT;"));
+    assert!(document.contains("Err(_) => ManjaStatus::INTERNAL"));
+    assert!(document.contains("pub unsafe fn build(context: *mut c_void)"));
+    assert!(document.contains("pub unsafe fn with_handler(handler: *mut H)"));
+    assert!(document.contains("instance: context"));
 }
 
 #[test]
@@ -230,6 +254,7 @@ fn generated_tests_live_under_tests_and_cover_abi_capabilities() {
         "fn manja_plugin_descriptor_empty_and_new_initialize_fields()",
         "fn host_glue_dispatches_all_callbacks_and_contains_panics()",
         "fn syntax_service_glue_dispatches_all_callbacks_and_contains_panics()",
+        "fn document_service_glue_dispatches_all_callbacks_and_contains_panics()",
         "fn export_plugin_descriptor_macro_forwards_symbol()",
     ] {
         assert!(tests.contains(test), "generated test missing {test}");
@@ -251,6 +276,8 @@ fn generated_tests_live_under_tests_and_cover_abi_capabilities() {
         "fn language_to_rust_copy_errors_cover_strings_arrays_and_grammar()",
         "fn syntax_service_to_rust_copies_callbacks_and_validates_requirements()",
         "fn syntax_service_to_rust_header_and_require_errors()",
+        "fn document_service_to_rust_copies_callbacks_and_validates_requirements()",
+        "fn document_service_to_rust_header_and_require_errors()",
     ] {
         assert!(convert_tests.contains(test), "convert test missing {test}");
     }
@@ -265,6 +292,7 @@ fn generated_tests_live_under_tests_and_cover_abi_capabilities() {
         "panic_find_language",
         "panic_document_length",
         "panic_document_read",
+        "panic_register_document_service",
     ] {
         assert!(
             host.contains(panic_flag),
@@ -283,6 +311,15 @@ fn generated_tests_live_under_tests_and_cover_abi_capabilities() {
         assert!(
             syntax.contains(panic_flag),
             "syntax helper missing {panic_flag}"
+        );
+    }
+    let document = rendered
+        .get("crates/abi/tests/contract/document.rs")
+        .expect("generated document helper present");
+    for panic_flag in ["panic_length", "panic_read"] {
+        assert!(
+            document.contains(panic_flag),
+            "document helper missing {panic_flag}"
         );
     }
     let traits = rendered

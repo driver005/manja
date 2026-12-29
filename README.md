@@ -97,9 +97,10 @@ first-party crate. See `docs/architecture.md` for boundaries and
   A configurable table in `crates/app/src/keymap.rs` maps keys to
   `editor::Command` where possible.
 - Syntax coloring is wired through `SyntaxHighlighter` and the C-ABI plugin
-  runtime: the app loads manifests and `cdylib`s from `--plugins <dir>`,
-  activates the syntax service, and serves bounded immutable editor rope
-  snapshots to the plugin through `AppDocumentProvider`. Visible lines are
+  runtime: the app registers its editor snapshot provider as the host
+  `document.app` document plugin, loads manifests and `cdylib`s from
+  `--plugins <dir>`, activates the services, and serves bounded immutable
+  editor rope snapshots through host callbacks. Visible lines are
   highlighted from the runtime `HighlightBatch`, with capture names mapped to
   semantic token classes and app-owned theme colors. Single safe edit deltas
   use incremental session updates; other revisions reopen the session and

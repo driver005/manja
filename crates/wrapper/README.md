@@ -13,9 +13,11 @@ at `abi/plugin.v1.toml` and renders:
   conversion, generated `copy_*` field helpers, single `validate()` and
   `require()` methods per owned descriptor type, and `AbiConvert`/`AbiError`
   helpers
-- `crates/abi/src/glue.rs` and `crates/abi/src/syntaxglue.rs` (generated
-  `HostHandler`/`HostGlue` and `SyntaxServiceHandler`/`SyntaxServiceGlue`
-  trampolines; one behavior-bearing struct per file)
+- `crates/abi/src/glue.rs`, `crates/abi/src/syntaxglue.rs`, and
+  `crates/abi/src/documentserviceglue.rs` (generated `HostHandler`/`HostGlue`,
+  `SyntaxServiceHandler`/`SyntaxServiceGlue`, and
+  `DocumentServiceHandler`/`DocumentServiceGlue` trampolines; one
+  behavior-bearing struct per file)
 - `crates/abi/tests/contract.rs` and helper modules under
   `crates/abi/tests/contract/` (integration tests for layout, derives,
   constants, header coupling, string/descriptor helpers, conversion,

@@ -47,6 +47,7 @@ impl MockHost {
             find_language: None,
             document_length: None,
             document_read: None,
+            register_document_service: None,
         }
     }
 }

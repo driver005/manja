@@ -4,6 +4,8 @@
 mod callbacks;
 #[path = "contract/convert.rs"]
 mod convert;
+#[path = "contract/document.rs"]
+mod document;
 #[path = "contract/host.rs"]
 mod host;
 #[path = "contract/source.rs"]
@@ -14,6 +16,7 @@ mod syntax;
 mod traits;
 use abi::*;
 use callbacks::DescriptorCallbacks;
+use document::TestDocument;
 use host::TestHost;
 use source::DescriptorSource;
 use std::mem::{offset_of, size_of};
@@ -30,8 +33,8 @@ fn abi_constants_and_header_match_schema() {
     assert_eq!(MAX_ARRAY_ITEMS, 65_536);
     assert_eq!(PluginAbi::MAJOR, 1);
     assert!(PluginAbi::HEADER.contains("#define MANJA_PLUGIN_ABI_MAJOR 1u"));
-    assert_eq!(PluginAbi::MINOR, 0);
-    assert!(PluginAbi::HEADER.contains("#define MANJA_PLUGIN_ABI_MINOR 0u"));
+    assert_eq!(PluginAbi::MINOR, 1);
+    assert!(PluginAbi::HEADER.contains("#define MANJA_PLUGIN_ABI_MINOR 1u"));
     assert_eq!(PluginAbi::ENTRY_SYMBOL, b"manja_plugin_descriptor_v1\0");
     assert!(
         PluginAbi::HEADER
@@ -211,6 +214,24 @@ fn generated_struct_layouts_preserve_field_order() {
             < offset_of!(ManjaSyntaxServiceV1, destroy_session)
     );
     assert!(offset_of!(ManjaSyntaxServiceV1, destroy_session) < size_of::<ManjaSyntaxServiceV1>());
+    assert_eq!(offset_of!(ManjaDocumentServiceV1, struct_size), 0);
+    assert!(
+        offset_of!(ManjaDocumentServiceV1, struct_size)
+            < offset_of!(ManjaDocumentServiceV1, abi_major)
+    );
+    assert!(
+        offset_of!(ManjaDocumentServiceV1, abi_major)
+            < offset_of!(ManjaDocumentServiceV1, abi_minor)
+    );
+    assert!(
+        offset_of!(ManjaDocumentServiceV1, abi_minor)
+            < offset_of!(ManjaDocumentServiceV1, instance)
+    );
+    assert!(
+        offset_of!(ManjaDocumentServiceV1, instance) < offset_of!(ManjaDocumentServiceV1, length)
+    );
+    assert!(offset_of!(ManjaDocumentServiceV1, length) < offset_of!(ManjaDocumentServiceV1, read));
+    assert!(offset_of!(ManjaDocumentServiceV1, read) < size_of::<ManjaDocumentServiceV1>());
     assert_eq!(offset_of!(ManjaHostApiV1, struct_size), 0);
     assert!(offset_of!(ManjaHostApiV1, struct_size) < offset_of!(ManjaHostApiV1, abi_major));
     assert!(offset_of!(ManjaHostApiV1, abi_major) < offset_of!(ManjaHostApiV1, abi_minor));
@@ -231,7 +252,11 @@ fn generated_struct_layouts_preserve_field_order() {
     assert!(
         offset_of!(ManjaHostApiV1, document_length) < offset_of!(ManjaHostApiV1, document_read)
     );
-    assert!(offset_of!(ManjaHostApiV1, document_read) < size_of::<ManjaHostApiV1>());
+    assert!(
+        offset_of!(ManjaHostApiV1, document_read)
+            < offset_of!(ManjaHostApiV1, register_document_service)
+    );
+    assert!(offset_of!(ManjaHostApiV1, register_document_service) < size_of::<ManjaHostApiV1>());
     assert_eq!(offset_of!(ManjaPluginDescriptorV1, struct_size), 0);
     assert!(
         offset_of!(ManjaPluginDescriptorV1, struct_size)
@@ -287,6 +312,8 @@ fn generated_struct_derives_match_schema() {
     DeriveChecks::copy::<ManjaHighlightSinkV1>();
     DeriveChecks::clone::<ManjaSyntaxServiceV1>();
     DeriveChecks::copy::<ManjaSyntaxServiceV1>();
+    DeriveChecks::clone::<ManjaDocumentServiceV1>();
+    DeriveChecks::copy::<ManjaDocumentServiceV1>();
     DeriveChecks::clone::<ManjaHostApiV1>();
     DeriveChecks::copy::<ManjaHostApiV1>();
     DeriveChecks::clone::<ManjaPluginDescriptorV1>();
@@ -475,6 +502,7 @@ fn host_glue_dispatches_all_callbacks_and_contains_panics() {
     assert!(api.find_language.is_some());
     assert!(api.document_length.is_some());
     assert!(api.document_read.is_some());
+    assert!(api.register_document_service.is_some());
     let built = unsafe { HostGlue::<TestHost>::build(pointer.cast::<std::ffi::c_void>()) };
     assert_eq!(built.host, api.host);
     assert!(built.log.is_some());
@@ -520,6 +548,27 @@ fn host_glue_dispatches_all_callbacks_and_contains_panics() {
         ManjaStatus::INVALID_ARGUMENT
     );
     assert_eq!(host.registered_services.load(Ordering::SeqCst), 1);
+    let document_service_value = ManjaDocumentServiceV1 {
+        struct_size: size_of::<ManjaDocumentServiceV1>() as u32,
+        abi_major: PluginAbi::MAJOR,
+        abi_minor: PluginAbi::MINOR,
+        instance: std::ptr::null_mut(),
+        length: None,
+        read: None,
+    };
+    let register_document_service = api
+        .register_document_service
+        .expect("register_document_service callback");
+    assert_eq!(
+        unsafe { register_document_service(api.host, &document_service_value) },
+        ManjaStatus::OK
+    );
+    assert_eq!(host.registered_document_services.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        unsafe { register_document_service(api.host, std::ptr::null()) },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    assert_eq!(host.registered_document_services.load(Ordering::SeqCst), 1);
     let find_language = api.find_language.expect("find_language callback");
     let expected_language = &host.language as *const ManjaLanguageDescriptorV1;
     let mut found: *const ManjaLanguageDescriptorV1 = std::ptr::null();
@@ -609,6 +658,10 @@ fn host_glue_dispatches_all_callbacks_and_contains_panics() {
         ManjaStatus::INVALID_ARGUMENT
     );
     assert_eq!(
+        unsafe { register_document_service(std::ptr::null_mut(), &document_service_value) },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    assert_eq!(
         unsafe {
             find_language(
                 std::ptr::null_mut(),
@@ -659,6 +712,12 @@ fn host_glue_dispatches_all_callbacks_and_contains_panics() {
         ManjaStatus::INTERNAL
     );
     host.panic_register_syntax_service = false;
+    host.panic_register_document_service = true;
+    assert_eq!(
+        unsafe { register_document_service(api.host, &document_service_value) },
+        ManjaStatus::INTERNAL
+    );
+    host.panic_register_document_service = false;
     host.panic_find_language = true;
     assert_eq!(
         unsafe { find_language(api.host, ManjaString::from_text("test"), &mut found,) },
@@ -722,6 +781,7 @@ fn syntax_service_glue_dispatches_all_callbacks_and_contains_panics() {
         find_language: None,
         document_length: None,
         document_read: None,
+        register_document_service: None,
     };
     let create_session = service.create_session.expect("create_session callback");
     let mut session = 0_u64;
@@ -849,6 +909,103 @@ fn syntax_service_glue_dispatches_all_callbacks_and_contains_panics() {
     assert_eq!(syntax.apply_calls.load(Ordering::SeqCst), 2);
     assert_eq!(syntax.highlight_calls.load(Ordering::SeqCst), 2);
     assert_eq!(syntax.destroy_calls.load(Ordering::SeqCst), 2);
+}
+#[test]
+fn document_service_glue_dispatches_all_callbacks_and_contains_panics() {
+    let mut document = TestDocument::new();
+    let pointer = document.handler_pointer();
+    let service = unsafe { DocumentServiceGlue::<TestDocument>::with_handler(pointer) };
+    assert_eq!(
+        service.struct_size as usize,
+        size_of::<ManjaDocumentServiceV1>()
+    );
+    assert_eq!(service.abi_major, PluginAbi::MAJOR);
+    assert_eq!(service.abi_minor, PluginAbi::MINOR);
+    assert_eq!(service.instance, pointer.cast::<std::ffi::c_void>());
+    assert!(service.length.is_some());
+    assert!(service.read.is_some());
+    let built =
+        unsafe { DocumentServiceGlue::<TestDocument>::build(pointer.cast::<std::ffi::c_void>()) };
+    assert_eq!(built.instance, service.instance);
+    assert!(built.length.is_some());
+    let length = service.length.expect("length callback");
+    let mut total = 0_u64;
+    assert_eq!(
+        unsafe { length(service.instance, 1, 2, &mut total) },
+        ManjaStatus::OK
+    );
+    assert_eq!(total, 5);
+    let read = service.read.expect("read callback");
+    let mut buffer = [0_u8; 3];
+    let mut written = 0_usize;
+    assert_eq!(
+        unsafe {
+            read(
+                service.instance,
+                1,
+                2,
+                1,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+                &mut written,
+            )
+        },
+        ManjaStatus::OK
+    );
+    assert_eq!(written, 3);
+    assert_eq!(&buffer, b"ell");
+    assert_eq!(document.length_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(document.read_calls.load(Ordering::SeqCst), 1);
+    let mut null_total = 0_u64;
+    assert_eq!(
+        unsafe { length(std::ptr::null_mut(), 1, 2, &mut null_total) },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    let mut null_buffer = [0_u8; 3];
+    let mut null_written = 0_usize;
+    assert_eq!(
+        unsafe {
+            read(
+                std::ptr::null_mut(),
+                1,
+                2,
+                0,
+                null_buffer.as_mut_ptr(),
+                null_buffer.len(),
+                &mut null_written,
+            )
+        },
+        ManjaStatus::INVALID_ARGUMENT
+    );
+    assert_eq!(document.length_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(document.read_calls.load(Ordering::SeqCst), 1);
+    document.panic_length = true;
+    let mut total = 0_u64;
+    assert_eq!(
+        unsafe { length(service.instance, 1, 2, &mut total) },
+        ManjaStatus::INTERNAL
+    );
+    document.panic_length = false;
+    document.panic_read = true;
+    let mut buffer = [0_u8; 3];
+    let mut written = 0_usize;
+    assert_eq!(
+        unsafe {
+            read(
+                service.instance,
+                1,
+                2,
+                0,
+                buffer.as_mut_ptr(),
+                buffer.len(),
+                &mut written,
+            )
+        },
+        ManjaStatus::INTERNAL
+    );
+    document.panic_read = false;
+    assert_eq!(document.length_calls.load(Ordering::SeqCst), 2);
+    assert_eq!(document.read_calls.load(Ordering::SeqCst), 2);
 }
 abi::export_plugin_descriptor!(DescriptorSource::descriptor);
 #[test]

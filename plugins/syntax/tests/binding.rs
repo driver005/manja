@@ -3,7 +3,7 @@ use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::ptr;
 
-use abi::{HostGlue, HostHandler, ManjaSyntaxServiceV1};
+use abi::{HostGlue, HostHandler, ManjaDocumentServiceV1, ManjaSyntaxServiceV1};
 
 struct TestLanguage {
     id: String,
@@ -152,6 +152,10 @@ impl HostHandler for TestHost {
         let mut state = self.state();
         state.register_calls += 1;
         state.register_status.unwrap_or(ManjaStatus::OK)
+    }
+
+    fn register_document_service(&self, _service: *const ManjaDocumentServiceV1) -> i32 {
+        ManjaStatus::OK
     }
 
     fn find_language(
@@ -332,6 +336,7 @@ fn host_binding_validates_raw_tables_and_statuses() {
         find_language: None,
         document_length: None,
         document_read: None,
+        register_document_service: None,
     };
     let binding = HostBinding { api: empty_api };
     assert!(!binding.can_register_syntax_service());

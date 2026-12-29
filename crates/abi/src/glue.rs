@@ -7,6 +7,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 #[path = "syntaxglue.rs"]
 mod syntaxglue;
 pub use syntaxglue::*;
+#[path = "documentserviceglue.rs"]
+mod documentserviceglue;
+pub use documentserviceglue::*;
 /// Handler methods backing generated ManjaHostApiV1 trampolines.
 pub trait HostHandler {
     /// Writes one diagnostic/log line.
@@ -33,6 +36,8 @@ pub trait HostHandler {
         capacity: usize,
         out_written: *mut usize,
     ) -> i32;
+    /// Registers the plugin document service vtable.
+    fn register_document_service(&self, service: *const ManjaDocumentServiceV1) -> i32;
 }
 /// Handler methods backing generated ManjaSyntaxServiceV1 trampolines.
 pub trait SyntaxServiceHandler {
@@ -64,6 +69,21 @@ pub trait SyntaxServiceHandler {
     /// Releases a plugin-owned syntax session.
     fn destroy_session(&self, session: ManjaSyntaxSession);
 }
+/// Handler methods backing generated ManjaDocumentServiceV1 trampolines.
+pub trait DocumentServiceHandler {
+    /// Returns the byte length of a document version.
+    fn length(&self, document: u64, version: u64, out_length: *mut u64) -> i32;
+    /// Copies bytes from a document version into the caller's buffer.
+    fn read(
+        &self,
+        document: u64,
+        version: u64,
+        offset: u64,
+        buffer: *mut u8,
+        capacity: usize,
+        out_written: *mut usize,
+    ) -> i32;
+}
 /// Generated glue builder for [`ManjaHostApiV1`] callbacks.
 pub struct HostGlue<H> {
     _handler: PhantomData<fn() -> H>,
@@ -89,6 +109,7 @@ impl<H: HostHandler> HostGlue<H> {
             find_language: Some(Self::trampoline_find_language),
             document_length: Some(Self::trampoline_document_length),
             document_read: Some(Self::trampoline_document_read),
+            register_document_service: Some(Self::trampoline_register_document_service),
         }
     }
     /// Builds a filled [`ManjaHostApiV1`] from a pointer to an `H` handler.
@@ -183,6 +204,21 @@ impl<H: HostHandler> HostGlue<H> {
         let handler = unsafe { &*host.cast::<H>() };
         match catch_unwind(AssertUnwindSafe(|| {
             handler.document_read(document, version, offset, buffer, capacity, out_written)
+        })) {
+            Ok(status) => status,
+            Err(_) => ManjaStatus::INTERNAL,
+        }
+    }
+    unsafe extern "C" fn trampoline_register_document_service(
+        host: *mut c_void,
+        service: *const ManjaDocumentServiceV1,
+    ) -> i32 {
+        if host.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        let handler = unsafe { &*host.cast::<H>() };
+        match catch_unwind(AssertUnwindSafe(|| {
+            handler.register_document_service(service)
         })) {
             Ok(status) => status,
             Err(_) => ManjaStatus::INTERNAL,

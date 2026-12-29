@@ -70,7 +70,7 @@ static GRAMMAR_MARKER: u8 = 15;
 static PLUGIN_DESCRIPTOR: ManjaPluginDescriptorV1 = ManjaPluginDescriptorV1 {
     struct_size: mem::size_of::<ManjaPluginDescriptorV1>() as u32,
     abi_major: 1,
-    abi_minor: 0,
+    abi_minor: 1,
     plugin_id: ManjaString::from_bytes(b"rust_fixture"),
     version: ManjaString::from_bytes(b"1.0.0"),
     activate: Some(RustFixture::activate),

@@ -13,6 +13,10 @@
 - No plugin unloading or hot reload. Plugin libraries stay loaded for the
   process lifetime.
 - No GPUI, Floem, or tree-sitter Rust types cross the C ABI.
+- Everything the runtime exposes is a plugin/service plugin. Document
+  providers, syntax services, languages, and future services use the same
+  manifest, descriptor, activation, host-callback registration, and cleanup
+  flow. Do not add host-special document provider registries or APIs.
 - Crate names have no project prefix: `app`, `editor`, `syntax`, `wrapper`, `runtime`;
   language plugins use `<language>`.
 - Keep one struct per file for behavior-bearing types.

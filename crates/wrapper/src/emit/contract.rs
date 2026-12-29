@@ -33,6 +33,7 @@ impl<'a> ContractEmitter<'a> {
         let source_path = self.module_attr(&root_path, "source");
         let host_path = self.module_attr(&root_path, "host");
         let syntax_path = self.module_attr(&root_path, "syntax");
+        let document_path = self.module_attr(&root_path, "document");
         let traits_path = self.module_attr(&root_path, "traits");
         let convert_path = self.module_attr(&root_path, "convert");
         let imports = quote! {
@@ -44,6 +45,8 @@ impl<'a> ContractEmitter<'a> {
             mod host;
             #[path = #syntax_path]
             mod syntax;
+            #[path = #document_path]
+            mod document;
             #[path = #traits_path]
             mod traits;
             #[path = #convert_path]
@@ -54,6 +57,7 @@ impl<'a> ContractEmitter<'a> {
 
             use abi::*;
             use callbacks::DescriptorCallbacks;
+            use document::TestDocument;
             use host::TestHost;
             use source::DescriptorSource;
             use syntax::TestSyntax;
@@ -83,6 +87,7 @@ impl<'a> ContractEmitter<'a> {
             ("source", self.descriptor_source_tokens()),
             ("host", self.test_host_tokens()),
             ("syntax", self.test_syntax_tokens()),
+            ("document", self.test_document_tokens()),
             ("traits", self.derive_checks_tokens()),
             ("convert", self.conversion_tests_tokens()),
         ] {
@@ -476,6 +481,7 @@ impl<'a> ContractEmitter<'a> {
             assert!(api.find_language.is_some());
             assert!(api.document_length.is_some());
             assert!(api.document_read.is_some());
+            assert!(api.register_document_service.is_some());
 
             // SAFETY: host lives for the duration of the test and is not moved.
             let built = unsafe { HostGlue::<TestHost>::build(pointer.cast::<std::ffi::c_void>()) };
@@ -531,6 +537,30 @@ impl<'a> ContractEmitter<'a> {
                 ManjaStatus::INVALID_ARGUMENT
             );
             assert_eq!(host.registered_services.load(Ordering::SeqCst), 1);
+
+            let document_service_value = ManjaDocumentServiceV1 {
+                struct_size: size_of::<ManjaDocumentServiceV1>() as u32,
+                abi_major: PluginAbi::MAJOR,
+                abi_minor: PluginAbi::MINOR,
+                instance: std::ptr::null_mut(),
+                length: None,
+                read: None,
+            };
+            let register_document_service = api
+                .register_document_service
+                .expect("register_document_service callback");
+            // SAFETY: api.host is live and service_value is borrowed for this call.
+            assert_eq!(
+                unsafe { register_document_service(api.host, &document_service_value) },
+                ManjaStatus::OK
+            );
+            assert_eq!(host.registered_document_services.load(Ordering::SeqCst), 1);
+            // SAFETY: null vtable is explicitly rejected by the handler.
+            assert_eq!(
+                unsafe { register_document_service(api.host, std::ptr::null()) },
+                ManjaStatus::INVALID_ARGUMENT
+            );
+            assert_eq!(host.registered_document_services.load(Ordering::SeqCst), 1);
 
             let find_language = api.find_language.expect("find_language callback");
             let expected_language = &host.language as *const ManjaLanguageDescriptorV1;
@@ -645,6 +675,10 @@ impl<'a> ContractEmitter<'a> {
                 ManjaStatus::INVALID_ARGUMENT
             );
             assert_eq!(
+                unsafe { register_document_service(std::ptr::null_mut(), &document_service_value) },
+                ManjaStatus::INVALID_ARGUMENT
+            );
+            assert_eq!(
                 unsafe {
                     find_language(
                         std::ptr::null_mut(),
@@ -702,6 +736,14 @@ impl<'a> ContractEmitter<'a> {
                 ManjaStatus::INTERNAL
             );
             host.panic_register_syntax_service = false;
+
+            host.panic_register_document_service = true;
+            // SAFETY: api.host is live and service_value is borrowed for this call.
+            assert_eq!(
+                unsafe { register_document_service(api.host, &document_service_value) },
+                ManjaStatus::INTERNAL
+            );
+            host.panic_register_document_service = false;
 
             host.panic_find_language = true;
             // SAFETY: api.host is live and found is writable for this call.
@@ -782,6 +824,7 @@ impl<'a> ContractEmitter<'a> {
                 find_language: None,
                 document_length: None,
                 document_read: None,
+                register_document_service: None,
             };
             let create_session = service.create_session.expect("create_session callback");
             let mut session = 0_u64;
@@ -940,6 +983,119 @@ impl<'a> ContractEmitter<'a> {
             assert_eq!(syntax.destroy_calls.load(Ordering::SeqCst), 2);
         }
 
+        # [test]
+        fn document_service_glue_dispatches_all_callbacks_and_contains_panics() {
+            let mut document = TestDocument::new();
+            let pointer = document.handler_pointer();
+            // SAFETY: document lives for the duration of the test and is not moved.
+            let service =
+                unsafe { DocumentServiceGlue::<TestDocument>::with_handler(pointer) };
+            assert_eq!(
+                service.struct_size as usize,
+                size_of::<ManjaDocumentServiceV1>()
+            );
+            assert_eq!(service.abi_major, PluginAbi::MAJOR);
+            assert_eq!(service.abi_minor, PluginAbi::MINOR);
+            assert_eq!(service.instance, pointer.cast::<std::ffi::c_void>());
+            assert!(service.length.is_some());
+            assert!(service.read.is_some());
+
+            // SAFETY: document lives for the duration of the test and is not moved.
+            let built = unsafe {
+                DocumentServiceGlue::<TestDocument>::build(pointer.cast::<std::ffi::c_void>())
+            };
+            assert_eq!(built.instance, service.instance);
+            assert!(built.length.is_some());
+
+            let length = service.length.expect("length callback");
+            let mut total = 0_u64;
+            // SAFETY: service.instance points to the live TestDocument above.
+            assert_eq!(
+                unsafe { length(service.instance, 1, 2, &mut total) },
+                ManjaStatus::OK
+            );
+            assert_eq!(total, 5);
+
+            let read = service.read.expect("read callback");
+            let mut buffer = [0_u8; 3];
+            let mut written = 0_usize;
+            // SAFETY: service.instance is live and buffer is writable for this call.
+            assert_eq!(
+                unsafe {
+                    read(
+                        service.instance,
+                        1,
+                        2,
+                        1,
+                        buffer.as_mut_ptr(),
+                        buffer.len(),
+                        &mut written,
+                    )
+                },
+                ManjaStatus::OK
+            );
+            assert_eq!(written, 3);
+            assert_eq!(&buffer, b"ell");
+            assert_eq!(document.length_calls.load(Ordering::SeqCst), 1);
+            assert_eq!(document.read_calls.load(Ordering::SeqCst), 1);
+
+            let mut null_total = 0_u64;
+            // SAFETY: null context is explicitly rejected by i32 trampolines.
+            assert_eq!(
+                unsafe { length(std::ptr::null_mut(), 1, 2, &mut null_total) },
+                ManjaStatus::INVALID_ARGUMENT
+            );
+            let mut null_buffer = [0_u8; 3];
+            let mut null_written = 0_usize;
+            assert_eq!(
+                unsafe {
+                    read(
+                        std::ptr::null_mut(),
+                        1,
+                        2,
+                        0,
+                        null_buffer.as_mut_ptr(),
+                        null_buffer.len(),
+                        &mut null_written,
+                    )
+                },
+                ManjaStatus::INVALID_ARGUMENT
+            );
+            assert_eq!(document.length_calls.load(Ordering::SeqCst), 1);
+            assert_eq!(document.read_calls.load(Ordering::SeqCst), 1);
+
+            document.panic_length = true;
+            let mut total = 0_u64;
+            // SAFETY: service.instance points to the live TestDocument above.
+            assert_eq!(
+                unsafe { length(service.instance, 1, 2, &mut total) },
+                ManjaStatus::INTERNAL
+            );
+            document.panic_length = false;
+
+            document.panic_read = true;
+            let mut buffer = [0_u8; 3];
+            let mut written = 0_usize;
+            // SAFETY: service.instance is live and buffer is writable for this call.
+            assert_eq!(
+                unsafe {
+                    read(
+                        service.instance,
+                        1,
+                        2,
+                        0,
+                        buffer.as_mut_ptr(),
+                        buffer.len(),
+                        &mut written,
+                    )
+                },
+                ManjaStatus::INTERNAL
+            );
+            document.panic_read = false;
+            assert_eq!(document.length_calls.load(Ordering::SeqCst), 2);
+            assert_eq!(document.read_calls.load(Ordering::SeqCst), 2);
+        }
+
         abi::export_plugin_descriptor!(DescriptorSource::descriptor);
 
         # [test]
@@ -974,9 +1130,11 @@ impl<'a> ContractEmitter<'a> {
             pub(super) document: Vec<u8>,
             pub(super) registered_languages: AtomicUsize,
             pub(super) registered_services: AtomicUsize,
+            pub(super) registered_document_services: AtomicUsize,
             pub(super) panic_log: bool,
             pub(super) panic_register_language: bool,
             pub(super) panic_register_syntax_service: bool,
+            pub(super) panic_register_document_service: bool,
             pub(super) panic_find_language: bool,
             pub(super) panic_document_length: bool,
             pub(super) panic_document_read: bool,
@@ -992,9 +1150,11 @@ impl<'a> ContractEmitter<'a> {
                     document: b"hello".to_vec(),
                     registered_languages: AtomicUsize::new(0),
                     registered_services: AtomicUsize::new(0),
+                    registered_document_services: AtomicUsize::new(0),
                     panic_log: false,
                     panic_register_language: false,
                     panic_register_syntax_service: false,
+                    panic_register_document_service: false,
                     panic_find_language: false,
                     panic_document_length: false,
                     panic_document_read: false,
@@ -1037,6 +1197,20 @@ impl<'a> ContractEmitter<'a> {
                     return ManjaStatus::INVALID_ARGUMENT;
                 }
                 self.registered_services.fetch_add(1, Ordering::SeqCst);
+                ManjaStatus::OK
+            }
+
+            fn register_document_service(
+                &self,
+                service: *const ManjaDocumentServiceV1,
+            ) -> i32 {
+                if self.panic_register_document_service {
+                    panic!("test register_document_service panic");
+                }
+                if service.is_null() {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                self.registered_document_services.fetch_add(1, Ordering::SeqCst);
                 ManjaStatus::OK
             }
 
@@ -1229,6 +1403,89 @@ impl<'a> ContractEmitter<'a> {
         }
     }
 
+    fn test_document_tokens(&self) -> TokenStream {
+        let struct_keyword = syn::token::Struct::default();
+        quote! {
+            #[allow(unused_imports)]
+            use super::*;
+            use std::sync::atomic::{AtomicUsize, Ordering};
+        pub(super) #struct_keyword TestDocument {
+            pub(super) length_calls: AtomicUsize,
+            pub(super) read_calls: AtomicUsize,
+            pub(super) panic_length: bool,
+            pub(super) panic_read: bool,
+        }
+
+        impl TestDocument {
+            pub(super) fn new() -> Self {
+                Self {
+                    length_calls: AtomicUsize::new(0),
+                    read_calls: AtomicUsize::new(0),
+                    panic_length: false,
+                    panic_read: false,
+                }
+            }
+
+            pub(super) fn handler_pointer(&mut self) -> *mut Self {
+                self as *mut Self
+            }
+        }
+
+        impl DocumentServiceHandler for TestDocument {
+            fn length(&self, document: u64, version: u64, out_length: *mut u64) -> i32 {
+                self.length_calls.fetch_add(1, Ordering::SeqCst);
+                if self.panic_length {
+                    panic!("test document length panic");
+                }
+                if out_length.is_null() || document != 1 || version != 2 {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                // SAFETY: out_length is non-null and writable for this callback.
+                unsafe { out_length.write(5) };
+                ManjaStatus::OK
+            }
+
+            fn read(
+                &self,
+                document: u64,
+                version: u64,
+                offset: u64,
+                buffer: *mut u8,
+                capacity: usize,
+                out_written: *mut usize,
+            ) -> i32 {
+                self.read_calls.fetch_add(1, Ordering::SeqCst);
+                if self.panic_read {
+                    panic!("test document read panic");
+                }
+                if out_written.is_null()
+                    || (capacity > 0 && buffer.is_null())
+                    || document != 1
+                    || version != 2
+                {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                let source = b"hello";
+                let Ok(offset) = usize::try_from(offset) else {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                };
+                if offset > source.len() {
+                    return ManjaStatus::INVALID_ARGUMENT;
+                }
+                let available = &source[offset..];
+                let count = available.len().min(capacity);
+                if count > 0 {
+                    // SAFETY: buffer is valid for capacity bytes per the ABI contract.
+                    unsafe { std::ptr::copy_nonoverlapping(available.as_ptr(), buffer, count) };
+                }
+                // SAFETY: out_written is non-null and writable for this callback.
+                unsafe { out_written.write(count) };
+                ManjaStatus::OK
+            }
+        }
+        }
+    }
+
     fn descriptor_callbacks_tokens(&self) -> TokenStream {
         let struct_keyword = syn::token::Struct::default();
         quote! {
@@ -1374,6 +1631,27 @@ impl<'a> ContractEmitter<'a> {
                 ) {
                 }
 
+                pub(super) unsafe extern "C" fn document_length(
+                    _instance: *mut c_void,
+                    _document: u64,
+                    _version: u64,
+                    _out_length: *mut u64,
+                ) -> i32 {
+                    ManjaStatus::OK
+                }
+
+                pub(super) unsafe extern "C" fn document_read(
+                    _instance: *mut c_void,
+                    _document: u64,
+                    _version: u64,
+                    _offset: u64,
+                    _buffer: *mut u8,
+                    _capacity: usize,
+                    _out_written: *mut usize,
+                ) -> i32 {
+                    ManjaStatus::OK
+                }
+
                 pub(super) fn plugin_descriptor() -> ManjaPluginDescriptorV1 {
                     ManjaPluginDescriptorV1::new(
                         ManjaString::from_text("demo.plugin"),
@@ -1431,6 +1709,17 @@ impl<'a> ContractEmitter<'a> {
                         apply_edit: Some(Self::apply_edit),
                         highlight: Some(Self::highlight),
                         destroy_session: Some(Self::destroy_session),
+                    }
+                }
+
+                pub(super) fn document_service(instance: *mut c_void) -> ManjaDocumentServiceV1 {
+                    ManjaDocumentServiceV1 {
+                        struct_size: std::mem::size_of::<ManjaDocumentServiceV1>() as u32,
+                        abi_major: PluginAbi::MAJOR,
+                        abi_minor: PluginAbi::MINOR,
+                        instance,
+                        length: Some(Self::document_length),
+                        read: Some(Self::document_read),
                     }
                 }
 
@@ -2442,6 +2731,136 @@ impl<'a> ContractEmitter<'a> {
                         plugin: None,
                         field: "destroy_session",
                         message: "destroy_session function pointer must not be null".to_owned(),
+                        status: ManjaStatus::INVALID_ARGUMENT,
+                    }
+                );
+            }
+
+            # [test]
+            fn document_service_to_rust_copies_callbacks_and_validates_requirements() {
+                let marker = 9_u8;
+                let instance = std::ptr::from_ref(&marker).cast_mut().cast::<c_void>();
+                let descriptor = ConvertFixtures::document_service(instance);
+                let owned = unsafe {
+                    ManjaDocumentServiceV1::to_rust(std::ptr::from_ref(&descriptor))
+                }
+                .expect("document service");
+                assert_eq!(owned.instance, instance);
+                assert!(owned.length.is_some());
+                assert!(owned.read.is_some());
+                owned.validate().expect("document validate");
+                owned.require().expect("document require");
+
+                let mut missing_length = owned;
+                missing_length.length = None;
+                assert_eq!(
+                    missing_length.require().expect_abi_error("missing length fails"),
+                    AbiError::Invalid {
+                        plugin: None,
+                        field: "length",
+                        message: "length function pointer must not be null".to_owned(),
+                        status: ManjaStatus::INVALID_ARGUMENT,
+                    }
+                );
+
+                let mut missing_read = owned;
+                missing_read.read = None;
+                assert_eq!(
+                    missing_read.require().expect_abi_error("missing read fails"),
+                    AbiError::Invalid {
+                        plugin: None,
+                        field: "read",
+                        message: "read function pointer must not be null".to_owned(),
+                        status: ManjaStatus::INVALID_ARGUMENT,
+                    }
+                );
+            }
+
+            # [test]
+            fn document_service_to_rust_header_and_require_errors() {
+                let expected_size = std::mem::size_of::<ManjaDocumentServiceV1>() as u32;
+                assert_eq!(
+                    unsafe { ManjaDocumentServiceV1::to_rust(std::ptr::null()) }.expect_abi_error("null document service fails"),
+                    AbiError::Invalid {
+                        plugin: None,
+                        field: "descriptor",
+                        message: "document service pointer must not be null".to_owned(),
+                        status: ManjaStatus::INVALID_ARGUMENT,
+                    }
+                );
+
+                let mut descriptor = ConvertFixtures::document_service(std::ptr::null_mut());
+                descriptor.struct_size -= 4;
+                let size_error = unsafe {
+                    ManjaDocumentServiceV1::to_rust(std::ptr::from_ref(&descriptor))
+                }
+                .expect_abi_error("size mismatch fails");
+                assert_eq!(size_error.status(), ManjaStatus::ABI_MISMATCH);
+                assert_eq!(
+                    size_error,
+                    AbiError::Size {
+                        target: "document service",
+                        expected: expected_size,
+                        found: expected_size - 4,
+                    }
+                );
+
+                let mut descriptor = ConvertFixtures::document_service(std::ptr::null_mut());
+                descriptor.abi_major = PluginAbi::MAJOR + 1;
+                let major_error = unsafe {
+                    ManjaDocumentServiceV1::to_rust(std::ptr::from_ref(&descriptor))
+                }
+                .expect_abi_error("major mismatch fails");
+                assert_eq!(major_error.status(), ManjaStatus::ABI_MISMATCH);
+                assert_eq!(
+                    major_error,
+                    AbiError::Major {
+                        target: "document service",
+                        expected: PluginAbi::MAJOR,
+                        found: PluginAbi::MAJOR + 1,
+                    }
+                );
+
+                let mut descriptor = ConvertFixtures::document_service(std::ptr::null_mut());
+                descriptor.abi_minor = PluginAbi::MINOR + 1;
+                let minor_error = unsafe {
+                    ManjaDocumentServiceV1::to_rust(std::ptr::from_ref(&descriptor))
+                }
+                .expect_abi_error("minor mismatch fails");
+                assert_eq!(minor_error.status(), ManjaStatus::ABI_MISMATCH);
+                assert_eq!(
+                    minor_error,
+                    AbiError::Minor {
+                        target: "document service",
+                        expected: PluginAbi::MINOR,
+                        found: PluginAbi::MINOR + 1,
+                    }
+                );
+
+                let mut descriptor = ConvertFixtures::document_service(std::ptr::null_mut());
+                descriptor.length = None;
+                assert_eq!(
+                    unsafe {
+                        ManjaDocumentServiceV1::to_rust(std::ptr::from_ref(&descriptor))
+                    }.expect_abi_error("missing length fails"),
+                    AbiError::Invalid {
+                        plugin: None,
+                        field: "length",
+                        message: "length function pointer must not be null".to_owned(),
+                        status: ManjaStatus::INVALID_ARGUMENT,
+                    }
+                );
+
+                let mut descriptor = ConvertFixtures::document_service(std::ptr::null_mut());
+                descriptor.read = None;
+                assert_eq!(
+                    unsafe {
+                        ManjaDocumentServiceV1::to_rust(std::ptr::from_ref(&descriptor))
+                    }.expect_abi_error("missing read fails"),
+                    AbiError::Invalid {
+                        plugin: None,
+                        field: "read",
+                        message: "read function pointer must not be null".to_owned(),
                         status: ManjaStatus::INVALID_ARGUMENT,
                     }
                 );

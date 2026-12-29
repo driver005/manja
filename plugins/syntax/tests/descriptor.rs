@@ -25,6 +25,7 @@ impl HostFixture {
                 find_language: Some(Self::find_language),
                 document_length: Some(Self::document_length),
                 document_read: Some(Self::document_read),
+                register_document_service: None,
             },
         }
     }

@@ -6,6 +6,8 @@ use crate::keymap::{BindingMode, BindingSpec, KeyBehavior};
 
 /// Default number of recent versions retained per document.
 pub(crate) const DEFAULT_MAX_VERSIONS_PER_DOCUMENT: usize = 8;
+/// Plugin identifier of the app-owned document service plugin.
+pub(crate) const DOCUMENT_PLUGIN_ID: &str = "document.app";
 /// Monospace font family for editor and gutter text.
 pub(crate) const EDITOR_FONT_FAMILY: &str = "monospace";
 /// Editor font size in logical pixels.

@@ -5,7 +5,7 @@ impl PluginAbi {
     /// Major ABI version. Incompatible changes increment this.
     pub const MAJOR: u32 = 1;
     /// Minor ABI version. Append-only changes increment this.
-    pub const MINOR: u32 = 0;
+    pub const MINOR: u32 = 1;
     /// Exported symbol every dynamic plugin provides.
     pub const ENTRY_SYMBOL: &'static [u8] = b"manja_plugin_descriptor_v1\0";
     /// Tree-sitter language ABI accepted by the host.

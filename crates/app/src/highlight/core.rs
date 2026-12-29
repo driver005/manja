@@ -5,11 +5,12 @@ use std::sync::Arc;
 
 use editor::{Editor, Version};
 use runtime::{
-    DocumentProvider as RuntimeDocumentProvider, HighlightBatch, PluginRuntime, RuntimeError,
-    SyntaxEdit, SyntaxService, SyntaxSession,
+    HighlightBatch, PluginRuntime, RuntimeError, SyntaxEdit, SyntaxService, SyntaxSession,
 };
 
+use crate::consts::DOCUMENT_PLUGIN_ID;
 use crate::document::AppDocumentProvider;
+use crate::documentplugin::DocumentPlugin;
 use crate::highlight::span::TokenSpan;
 use crate::highlight::{HighlightProvider, TokenClass};
 
@@ -38,21 +39,28 @@ impl SyntaxHighlighter {
     pub fn new(plugin_dir: impl AsRef<Path>) -> Self {
         let provider = Arc::new(AppDocumentProvider::new());
         let mut runtime = PluginRuntime::new();
-        let provider_handle: Arc<dyn RuntimeDocumentProvider> = provider.clone();
-        runtime.register_document_provider(provider_handle);
-
         let mut last_error = None;
-        let service = match Self::load_plugins(&mut runtime, plugin_dir.as_ref()) {
-            Ok(()) => match runtime.syntax_service() {
-                Some(service) => Some(service),
-                None => {
-                    last_error = Some(String::from("syntax service is not registered"));
+        let registration = runtime.register_host_plugin(
+            DocumentPlugin::manifest(),
+            Arc::new(DocumentPlugin::new(Arc::clone(&provider))),
+        );
+        let service = match registration {
+            Ok(()) => match Self::load_plugins(&mut runtime, plugin_dir.as_ref()) {
+                Ok(()) => match runtime.syntax_service() {
+                    Some(service) => Some(service),
+                    None => {
+                        last_error = Some(String::from("syntax service is not registered"));
+                        None
+                    }
+                },
+                Err(error) => {
+                    last_error = Some(error.to_string());
+                    let _ = runtime.shutdown();
                     None
                 }
             },
             Err(error) => {
                 last_error = Some(error.to_string());
-                let _ = runtime.shutdown();
                 None
             }
         };
@@ -65,6 +73,7 @@ impl SyntaxHighlighter {
         plugin_dir: &Path,
     ) -> Result<(), RuntimeError> {
         runtime.load_plugins_dir(plugin_dir)?;
+        runtime.activate(DOCUMENT_PLUGIN_ID)?;
         runtime.activate_all()
     }
 

@@ -1,7 +1,9 @@
+use std::sync::Arc;
+
 use abi::ManjaStatus;
 use runtime::{ActivationPolicy, PluginKind, PluginRuntime, RuntimeError};
 
-use support::{TestWorkspace, event_messages};
+use support::{TestDocumentService, TestWorkspace, event_messages, register_document_plugin};
 
 mod support;
 
@@ -574,9 +576,12 @@ fn shutdown_clears_registrations_and_blocks_operations_until_drop() {
         &[],
     );
     let mut runtime = PluginRuntime::new();
+    let documents = Arc::new(TestDocumentService::new());
+    documents.insert(1, 1, b"hello".to_vec());
+    register_document_plugin(&mut runtime, "doc.host", documents);
     runtime
-        .register_document(1, 1, b"hello".to_vec())
-        .expect("register doc");
+        .activate("doc.host")
+        .expect("activate document service plugin");
     runtime.load_manifest(&manifest).expect("load syntax");
     runtime.activate_eager().expect("activate eager");
     let service = runtime.syntax_service().expect("service");

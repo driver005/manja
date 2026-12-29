@@ -62,6 +62,25 @@ impl ConvertFixtures {
         _session: ManjaSyntaxSession,
     ) {
     }
+    pub(super) unsafe extern "C" fn document_length(
+        _instance: *mut c_void,
+        _document: u64,
+        _version: u64,
+        _out_length: *mut u64,
+    ) -> i32 {
+        ManjaStatus::OK
+    }
+    pub(super) unsafe extern "C" fn document_read(
+        _instance: *mut c_void,
+        _document: u64,
+        _version: u64,
+        _offset: u64,
+        _buffer: *mut u8,
+        _capacity: usize,
+        _out_written: *mut usize,
+    ) -> i32 {
+        ManjaStatus::OK
+    }
     pub(super) fn plugin_descriptor() -> ManjaPluginDescriptorV1 {
         ManjaPluginDescriptorV1::new(
             ManjaString::from_text("demo.plugin"),
@@ -117,6 +136,16 @@ impl ConvertFixtures {
             apply_edit: Some(Self::apply_edit),
             highlight: Some(Self::highlight),
             destroy_session: Some(Self::destroy_session),
+        }
+    }
+    pub(super) fn document_service(instance: *mut c_void) -> ManjaDocumentServiceV1 {
+        ManjaDocumentServiceV1 {
+            struct_size: std::mem::size_of::<ManjaDocumentServiceV1>() as u32,
+            abi_major: PluginAbi::MAJOR,
+            abi_minor: PluginAbi::MINOR,
+            instance,
+            length: Some(Self::document_length),
+            read: Some(Self::document_read),
         }
     }
     pub(super) fn valid_language() -> LanguageDescriptor {
@@ -1020,6 +1049,122 @@ fn syntax_service_to_rust_header_and_require_errors() {
             plugin: None,
             field: "destroy_session",
             message: "destroy_session function pointer must not be null".to_owned(),
+            status: ManjaStatus::INVALID_ARGUMENT,
+        }
+    );
+}
+#[test]
+fn document_service_to_rust_copies_callbacks_and_validates_requirements() {
+    let marker = 9_u8;
+    let instance = std::ptr::from_ref(&marker).cast_mut().cast::<c_void>();
+    let descriptor = ConvertFixtures::document_service(instance);
+    let owned = unsafe { ManjaDocumentServiceV1::to_rust(std::ptr::from_ref(&descriptor)) }
+        .expect("document service");
+    assert_eq!(owned.instance, instance);
+    assert!(owned.length.is_some());
+    assert!(owned.read.is_some());
+    owned.validate().expect("document validate");
+    owned.require().expect("document require");
+    let mut missing_length = owned;
+    missing_length.length = None;
+    assert_eq!(
+        missing_length
+            .require()
+            .expect_abi_error("missing length fails"),
+        AbiError::Invalid {
+            plugin: None,
+            field: "length",
+            message: "length function pointer must not be null".to_owned(),
+            status: ManjaStatus::INVALID_ARGUMENT,
+        }
+    );
+    let mut missing_read = owned;
+    missing_read.read = None;
+    assert_eq!(
+        missing_read
+            .require()
+            .expect_abi_error("missing read fails"),
+        AbiError::Invalid {
+            plugin: None,
+            field: "read",
+            message: "read function pointer must not be null".to_owned(),
+            status: ManjaStatus::INVALID_ARGUMENT,
+        }
+    );
+}
+#[test]
+fn document_service_to_rust_header_and_require_errors() {
+    let expected_size = std::mem::size_of::<ManjaDocumentServiceV1>() as u32;
+    assert_eq!(
+        unsafe { ManjaDocumentServiceV1::to_rust(std::ptr::null()) }
+            .expect_abi_error("null document service fails"),
+        AbiError::Invalid {
+            plugin: None,
+            field: "descriptor",
+            message: "document service pointer must not be null".to_owned(),
+            status: ManjaStatus::INVALID_ARGUMENT,
+        }
+    );
+    let mut descriptor = ConvertFixtures::document_service(std::ptr::null_mut());
+    descriptor.struct_size -= 4;
+    let size_error = unsafe { ManjaDocumentServiceV1::to_rust(std::ptr::from_ref(&descriptor)) }
+        .expect_abi_error("size mismatch fails");
+    assert_eq!(size_error.status(), ManjaStatus::ABI_MISMATCH);
+    assert_eq!(
+        size_error,
+        AbiError::Size {
+            target: "document service",
+            expected: expected_size,
+            found: expected_size - 4,
+        }
+    );
+    let mut descriptor = ConvertFixtures::document_service(std::ptr::null_mut());
+    descriptor.abi_major = PluginAbi::MAJOR + 1;
+    let major_error = unsafe { ManjaDocumentServiceV1::to_rust(std::ptr::from_ref(&descriptor)) }
+        .expect_abi_error("major mismatch fails");
+    assert_eq!(major_error.status(), ManjaStatus::ABI_MISMATCH);
+    assert_eq!(
+        major_error,
+        AbiError::Major {
+            target: "document service",
+            expected: PluginAbi::MAJOR,
+            found: PluginAbi::MAJOR + 1,
+        }
+    );
+    let mut descriptor = ConvertFixtures::document_service(std::ptr::null_mut());
+    descriptor.abi_minor = PluginAbi::MINOR + 1;
+    let minor_error = unsafe { ManjaDocumentServiceV1::to_rust(std::ptr::from_ref(&descriptor)) }
+        .expect_abi_error("minor mismatch fails");
+    assert_eq!(minor_error.status(), ManjaStatus::ABI_MISMATCH);
+    assert_eq!(
+        minor_error,
+        AbiError::Minor {
+            target: "document service",
+            expected: PluginAbi::MINOR,
+            found: PluginAbi::MINOR + 1,
+        }
+    );
+    let mut descriptor = ConvertFixtures::document_service(std::ptr::null_mut());
+    descriptor.length = None;
+    assert_eq!(
+        unsafe { ManjaDocumentServiceV1::to_rust(std::ptr::from_ref(&descriptor)) }
+            .expect_abi_error("missing length fails"),
+        AbiError::Invalid {
+            plugin: None,
+            field: "length",
+            message: "length function pointer must not be null".to_owned(),
+            status: ManjaStatus::INVALID_ARGUMENT,
+        }
+    );
+    let mut descriptor = ConvertFixtures::document_service(std::ptr::null_mut());
+    descriptor.read = None;
+    assert_eq!(
+        unsafe { ManjaDocumentServiceV1::to_rust(std::ptr::from_ref(&descriptor)) }
+            .expect_abi_error("missing read fails"),
+        AbiError::Invalid {
+            plugin: None,
+            field: "read",
+            message: "read function pointer must not be null".to_owned(),
             status: ManjaStatus::INVALID_ARGUMENT,
         }
     );

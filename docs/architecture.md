@@ -63,7 +63,8 @@ user input
   -> app publishes immutable rope snapshot (doc id, version) in
      AppDocumentProvider (bounded per-document eviction)
   -> runtime SyntaxSession::highlight(version, visible range)
-     <- plugin reads document bytes through host callbacks
+     <- plugin reads document bytes through host callbacks routed to the
+        app-hosted document.app document service plugin
   -> runtime HighlightBatch names/spans
   -> app maps names to TokenClass and line-local TokenSpans
   -> app paints only visible display rows
@@ -82,9 +83,10 @@ carry the version they were built from; stale results are discarded.
   synchronous visible-range path on the UI thread first; moving parse/highlight
   work to a worker is a follow-up.
 - `AppDocumentProvider` is `Send + Sync` and supports arbitrary valid byte-range
-  reads (including mid-UTF-8 offsets) from worker threads. The runtime clones
-  the provider handle under a short lock and never holds registry locks during
-  provider calls.
+  reads (including mid-UTF-8 offsets) from worker threads. It is exposed through
+  the host `document.app` plugin as a generated document service; the runtime
+  clones the active service handle under a short lock and never holds registry
+  locks during callback calls.
 - File I/O must not block the UI thread once the editor view is integrated.
   Current file open/save in `app` still calls the synchronous
   `editor` file API on the UI thread; moving it to a worker is a
@@ -98,12 +100,12 @@ carry the version they were built from; stale results are discarded.
   process-global syntax plugin has a single active runtime. Dropping the shell
   drops the highlighter, which shuts the runtime down cleanly.
 - `SyntaxHighlighter` owns `PluginRuntime` and `Arc<AppDocumentProvider>`,
-  loads manifests from the user-supplied `--plugins <dir>` directory with
-  `PluginRuntime::load_plugins_dir`, activates all plugins, registers the
-  document provider, and obtains a safe `runtime::SyntaxService`. Loading,
-  activation, missing-service, and plugin-call failures degrade to plain text
-  without crashing; the last error is surfaced in the status bar when startup
-  fails.
+  registers the app `DocumentPlugin` through `register_host_plugin`, activates
+  the document service, loads manifests from the user-supplied `--plugins <dir>`
+  directory with `PluginRuntime::load_plugins_dir`, activates remaining plugins,
+  and obtains a safe `runtime::SyntaxService`. Loading, activation,
+  missing-service, and plugin-call failures degrade to plain text without
+  crashing; the last error is surfaced in the status bar when startup fails.
 - On `prepare`, the highlighter publishes the current editor snapshot, detects
   the language with `PluginRuntime::find_language_by_path`, and creates or
   reopens a `runtime::SyntaxSession` on document, language, or version changes.

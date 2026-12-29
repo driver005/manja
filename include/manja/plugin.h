@@ -13,7 +13,7 @@ extern "C" {
 #define MANJA_PLUGIN_ABI_MAJOR 1u
 
 /* Minor ABI version. Append-only changes increment this. */
-#define MANJA_PLUGIN_ABI_MINOR 0u
+#define MANJA_PLUGIN_ABI_MINOR 1u
 
 /* Exported symbol every dynamic plugin provides. */
 #define MANJA_PLUGIN_ENTRY_SYMBOL "manja_plugin_descriptor_v1"
@@ -40,6 +40,7 @@ typedef struct ManjaEditDeltaV1 ManjaEditDeltaV1;
 typedef struct ManjaHighlightSpanV1 ManjaHighlightSpanV1;
 typedef struct ManjaHighlightSinkV1 ManjaHighlightSinkV1;
 typedef struct ManjaSyntaxServiceV1 ManjaSyntaxServiceV1;
+typedef struct ManjaDocumentServiceV1 ManjaDocumentServiceV1;
 typedef struct ManjaHostApiV1 ManjaHostApiV1;
 typedef struct ManjaPluginDescriptorV1 ManjaPluginDescriptorV1;
 
@@ -81,6 +82,15 @@ typedef int32_t (*ManjaHostDocumentLengthFn)(void *host, uint64_t document, uint
 
 /* Copies bytes from a document version into the caller's buffer. */
 typedef int32_t (*ManjaHostDocumentReadFn)(void *host, uint64_t document, uint64_t version, uint64_t offset, uint8_t *buffer, size_t capacity, size_t *out_written);
+
+/* Returns the byte length of a document version owned by a document service plugin. */
+typedef int32_t (*ManjaDocumentLengthFn)(void *instance, uint64_t document, uint64_t version, uint64_t *out_length);
+
+/* Copies bytes from a document version owned by a document service plugin. */
+typedef int32_t (*ManjaDocumentReadFn)(void *instance, uint64_t document, uint64_t version, uint64_t offset, uint8_t *buffer, size_t capacity, size_t *out_written);
+
+/* Registers the document service. Host copies the vtable. */
+typedef int32_t (*ManjaHostRegisterDocumentServiceFn)(void *host, const ManjaDocumentServiceV1 *service);
 
 /* Registers plugin contributions with the host. */
 typedef int32_t (*ManjaPluginActivateFn)(const ManjaHostApiV1 *host);
@@ -213,6 +223,22 @@ struct ManjaSyntaxServiceV1 {
     ManjaSyntaxDestroySessionFn destroy_session;
 };
 
+/* Document service vtable registered by a document service plugin. */
+struct ManjaDocumentServiceV1 {
+    /* Size of this struct in bytes. */
+    uint32_t struct_size;
+    /* ABI major version. */
+    uint32_t abi_major;
+    /* ABI minor version. */
+    uint32_t abi_minor;
+    /* Plugin-owned instance passed to every function. */
+    void *instance;
+    /* Returns the byte length of a document version. */
+    ManjaDocumentLengthFn length;
+    /* Copies bytes from a document version into the caller's buffer. */
+    ManjaDocumentReadFn read;
+};
+
 /* Host services passed to every plugin during activation. */
 struct ManjaHostApiV1 {
     /* Size of this struct in bytes. */
@@ -235,6 +261,8 @@ struct ManjaHostApiV1 {
     ManjaHostDocumentLengthFn document_length;
     /* Copies bytes from a document version into the caller's buffer. */
     ManjaHostDocumentReadFn document_read;
+    /* Registers the document service. Host copies the vtable. */
+    ManjaHostRegisterDocumentServiceFn register_document_service;
 };
 
 /* Descriptor exported by every plugin. */

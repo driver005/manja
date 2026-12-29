@@ -1,8 +1,12 @@
 use std::ffi::c_void;
 use std::mem::size_of;
+use std::path::Path;
 use std::ptr;
 
-use ::abi::{BracketPairInfo, ManjaStatus};
+use ::abi::{
+    BracketPairInfo, ManjaBracketPairV1, ManjaLanguageDescriptorV1, ManjaStatus, ManjaString,
+    PluginAbi,
+};
 
 use super::*;
 
@@ -43,8 +47,8 @@ fn language_descriptor(
     }
 }
 
-fn stored(id: &str, owner: &str, extensions: &[&str], filenames: &[&str]) -> Box<StoredLanguage> {
-    StoredLanguage::new(owner, language_descriptor(id, extensions, filenames, true))
+fn slot(id: &str, extensions: &[&str], filenames: &[&str]) -> Box<LanguageSlot> {
+    LanguageSlot::new(language_descriptor(id, extensions, filenames, true))
 }
 
 fn assert_send_sync<T: Send + Sync>() {}
@@ -55,13 +59,13 @@ fn language_registry_register_order_infos_and_duplicates() {
     assert!(registry.entries_in_order().next().is_none());
     assert!(registry.infos().is_empty());
     registry
-        .register(stored("one", "owner_a", &["rs"], &["OneFile"]))
+        .register(slot("one", &["rs"], &["OneFile"]), "owner_a")
         .expect("register one");
     registry
-        .register(stored("two", "owner_b", &["py"], &[]))
+        .register(slot("two", &["py"], &[]), "owner_b")
         .expect("register two");
     assert_eq!(
-        registry.register(stored("one", "owner_c", &["x"], &[])),
+        registry.register(slot("one", &["x"], &[]), "owner_c"),
         Err(ManjaStatus::ALREADY_EXISTS)
     );
     assert_eq!(
@@ -77,19 +81,22 @@ fn language_registry_register_order_infos_and_duplicates() {
     assert_eq!(infos.len(), 2);
     assert_eq!(infos[0].id, "one");
     assert_eq!(infos[1].id, "two");
-    assert_eq!(registry.entries.len(), 2);
-    assert_eq!(registry.order, vec!["one", "two"]);
-    assert!(registry.retired.is_empty());
+    assert_eq!(registry.slots.len(), 2);
+    assert_eq!(registry.active.get("one"), Some(&0));
+    assert_eq!(registry.active.get("two"), Some(&1));
+    assert_eq!(registry.order, vec![0, 1]);
+    assert_eq!(registry.by_plugin.get("owner_a"), Some(&vec![0]));
+    assert_eq!(registry.by_plugin.get("owner_b"), Some(&vec![1]));
 }
 
 #[test]
 fn language_registry_finds_extensions_and_paths() {
     let mut registry = LanguageRegistry::new();
     registry
-        .register(stored("one", "owner_a", &["rs", "rust"], &["OneFile"]))
+        .register(slot("one", &["rs", "rust"], &["OneFile"]), "owner_a")
         .expect("register one");
     registry
-        .register(stored("two", "owner_b", &["py"], &["file.py"]))
+        .register(slot("two", &["py"], &["file.py"]), "owner_b")
         .expect("register two");
 
     assert_eq!(registry.find_by_extension("rs").expect("rs").info.id, "one");
@@ -146,16 +153,16 @@ fn language_registry_finds_extensions_and_paths() {
 }
 
 #[test]
-fn language_registry_retires_owners_and_all() {
+fn language_registry_retires_owners_and_all_without_dropping_slots() {
     let mut registry = LanguageRegistry::new();
     registry
-        .register(stored("a1", "a", &["a1"], &[]))
+        .register(slot("a1", &["a1"], &[]), "a")
         .expect("a1");
     registry
-        .register(stored("b1", "b", &["b1"], &[]))
+        .register(slot("b1", &["b1"], &[]), "b")
         .expect("b1");
     registry
-        .register(stored("a2", "a", &["a2"], &[]))
+        .register(slot("a2", &["a2"], &[]), "a")
         .expect("a2");
     registry.retire_owner("unknown");
     assert_eq!(
@@ -165,7 +172,7 @@ fn language_registry_retires_owners_and_all() {
             .collect::<Vec<_>>(),
         vec!["a1", "b1", "a2"]
     );
-    assert!(registry.retired.is_empty());
+    assert_eq!(registry.slots.len(), 3);
 
     registry.retire_owner("a");
     assert_eq!(
@@ -178,12 +185,13 @@ fn language_registry_retires_owners_and_all() {
     assert!(registry.get("a1").is_none());
     assert!(registry.get("a2").is_none());
     assert_eq!(registry.get("b1").expect("b1").info.id, "b1");
-    assert_eq!(registry.retired.len(), 2);
-    assert!(registry.retired.iter().any(|entry| entry.info.id == "a1"));
-    assert!(registry.retired.iter().any(|entry| entry.info.id == "a2"));
+    assert_eq!(registry.order, vec![1]);
+    assert_eq!(registry.by_plugin.get("a"), None);
+    assert_eq!(registry.by_plugin.get("b"), Some(&vec![1]));
+    assert_eq!(registry.slots.len(), 3);
 
     registry
-        .register(stored("a1", "a", &["a1"], &[]))
+        .register(slot("a1", &["a1"], &[]), "a")
         .expect("reregister a1");
     assert_eq!(
         registry
@@ -192,22 +200,92 @@ fn language_registry_retires_owners_and_all() {
             .collect::<Vec<_>>(),
         vec!["b1", "a1"]
     );
+    assert_eq!(registry.active.get("a1"), Some(&3));
+    assert_eq!(registry.by_plugin.get("a"), Some(&vec![3]));
+    assert_eq!(registry.slots.len(), 4);
+
     registry.retire_all();
     assert!(registry.entries_in_order().next().is_none());
     assert!(registry.get("b1").is_none());
     assert!(registry.get("a1").is_none());
-    assert_eq!(registry.retired.len(), 4);
+    assert!(registry.active.is_empty());
+    assert!(registry.by_plugin.is_empty());
+    assert!(registry.order.is_empty());
+    assert_eq!(registry.slots.len(), 4);
 }
 
 #[test]
-fn stored_language_builds_stable_owned_descriptor() {
-    assert_send_sync::<StoredLanguage>();
-    let stored = stored("rich", "owner", &["rs", "rust"], &["RichFile"]);
-    assert_eq!(stored.owner, "owner");
+fn language_registry_slot_pointers_stay_stable_across_growth_and_retirement() {
+    let mut registry = LanguageRegistry::new();
+    registry
+        .register(slot("stable", &["st"], &["StableFile"]), "owner")
+        .expect("register stable");
+    let stable_pointer = registry
+        .get("stable")
+        .expect("stable slot")
+        .descriptor_pointer();
+    // SAFETY: pointer refers to host-owned slot storage kept by the registry.
+    let stable_id_pointer = unsafe { (*stable_pointer).id.data };
+    for index in 0..64 {
+        let id = format!("extra_{index}");
+        registry
+            .register(slot(&id, &["ext"], &[]), "owner")
+            .expect("register extra");
+    }
+    assert_eq!(registry.slots.len(), 65);
+    assert_eq!(
+        registry
+            .get("stable")
+            .expect("stable slot")
+            .descriptor_pointer(),
+        stable_pointer
+    );
+    // SAFETY: descriptor and borrowed string bytes remain owned by the slot.
+    unsafe {
+        assert_eq!((*stable_pointer).id.as_bytes(), b"stable");
+        assert_eq!((*stable_pointer).id.data, stable_id_pointer);
+    }
+
+    registry.retire_owner("owner");
+    assert!(registry.get("stable").is_none());
+    assert!(registry.order.is_empty());
+    assert_eq!(registry.slots.len(), 65);
+    // SAFETY: retired slots stay allocated until registry destroy.
+    unsafe {
+        assert_eq!((*stable_pointer).id.as_bytes(), b"stable");
+    }
+
+    registry
+        .register(slot("stable", &["st"], &[]), "owner")
+        .expect("register replacement");
+    let replacement_pointer = registry
+        .get("stable")
+        .expect("replacement")
+        .descriptor_pointer();
+    assert_ne!(replacement_pointer, stable_pointer);
+    // SAFETY: old and replacement slots both remain allocated.
+    unsafe {
+        assert_eq!((*stable_pointer).id.as_bytes(), b"stable");
+        assert_eq!((*replacement_pointer).id.as_bytes(), b"stable");
+    }
+
+    registry.retire_all();
+    // SAFETY: clear/retire_all leaves slot storage alive until destroy.
+    unsafe {
+        assert_eq!((*stable_pointer).id.as_bytes(), b"stable");
+        assert_eq!((*replacement_pointer).id.as_bytes(), b"stable");
+    }
+    registry.destroy();
+}
+
+#[test]
+fn language_slot_builds_stable_owned_descriptor() {
+    assert_send_sync::<LanguageSlot>();
+    let stored = slot("rich", &["rs", "rust"], &["RichFile"]);
     assert_eq!(stored.info.id, "rich");
     let pointer = stored.descriptor_pointer();
     assert_eq!(pointer, ptr::from_ref(&stored.descriptor));
-    // SAFETY: descriptor lives inside the live boxed stored language.
+    // SAFETY: descriptor lives inside the live boxed language slot.
     let descriptor = unsafe { &*pointer };
     assert_eq!(
         descriptor.struct_size as usize,
@@ -251,8 +329,8 @@ fn stored_language_builds_stable_owned_descriptor() {
 
     let mut empty_descriptor = language_descriptor("empty", &[], &[], false);
     empty_descriptor.brackets.clear();
-    let empty = StoredLanguage::new("empty_owner", empty_descriptor);
-    // SAFETY: descriptor lives inside the live boxed stored language.
+    let empty = LanguageSlot::new(empty_descriptor);
+    // SAFETY: descriptor lives inside the live boxed language slot.
     let descriptor = unsafe { &*empty.descriptor_pointer() };
     assert!(descriptor.extensions.is_null());
     assert_eq!(descriptor.extension_count, 0);
@@ -264,7 +342,7 @@ fn stored_language_builds_stable_owned_descriptor() {
 }
 
 #[test]
-fn stored_language_from_ffi_validates_descriptor() {
+fn language_slot_from_ffi_validates_descriptor() {
     let mut descriptor = ManjaLanguageDescriptorV1::empty();
     let id = ManjaString::from_text("ffi_lang");
     let display = ManjaString::from_text("FFI Lang");
@@ -290,8 +368,7 @@ fn stored_language_from_ffi_validates_descriptor() {
     descriptor.get_grammar = Some(TestGrammar::get_grammar);
 
     // SAFETY: descriptor and arrays live for the call.
-    let stored = unsafe { StoredLanguage::from_ffi("ffi_owner", &descriptor) }.expect("stored");
-    assert_eq!(stored.owner, "ffi_owner");
+    let stored = unsafe { LanguageSlot::from_ffi(&descriptor) }.expect("stored");
     assert_eq!(stored.info.id, "ffi_lang");
     assert_eq!(stored.info.display_name, "FFI Lang");
     assert_eq!(stored.info.extensions, vec!["ffi"]);
@@ -303,49 +380,49 @@ fn stored_language_from_ffi_validates_descriptor() {
 
     // SAFETY: null pointer is rejected.
     assert_eq!(
-        unsafe { StoredLanguage::from_ffi("owner", ptr::null()) }.err(),
+        unsafe { LanguageSlot::from_ffi(ptr::null()) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let mut bad_size = descriptor;
     bad_size.struct_size -= 4;
     // SAFETY: malformed descriptor is rejected.
     assert_eq!(
-        unsafe { StoredLanguage::from_ffi("owner", &bad_size) }.err(),
+        unsafe { LanguageSlot::from_ffi(&bad_size) }.err(),
         Some(ManjaStatus::ABI_MISMATCH)
     );
     let mut bad_major = descriptor;
     bad_major.abi_major = PluginAbi::MAJOR + 1;
     // SAFETY: incompatible ABI major is rejected.
     assert_eq!(
-        unsafe { StoredLanguage::from_ffi("owner", &bad_major) }.err(),
+        unsafe { LanguageSlot::from_ffi(&bad_major) }.err(),
         Some(ManjaStatus::ABI_MISMATCH)
     );
     let mut bad_minor = descriptor;
     bad_minor.abi_minor = PluginAbi::MINOR + 1;
     // SAFETY: newer ABI minor is rejected.
     assert_eq!(
-        unsafe { StoredLanguage::from_ffi("owner", &bad_minor) }.err(),
+        unsafe { LanguageSlot::from_ffi(&bad_minor) }.err(),
         Some(ManjaStatus::ABI_MISMATCH)
     );
     let mut bad_id = descriptor;
     bad_id.id = ManjaString::empty();
     // SAFETY: invalid language id is rejected.
     assert_eq!(
-        unsafe { StoredLanguage::from_ffi("owner", &bad_id) }.err(),
+        unsafe { LanguageSlot::from_ffi(&bad_id) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let mut bad_grammar = descriptor;
     bad_grammar.grammar_abi_version = 12;
     // SAFETY: unsupported grammar ABI is rejected.
     assert_eq!(
-        unsafe { StoredLanguage::from_ffi("owner", &bad_grammar) }.err(),
+        unsafe { LanguageSlot::from_ffi(&bad_grammar) }.err(),
         Some(ManjaStatus::ABI_MISMATCH)
     );
     let mut no_grammar = descriptor;
     no_grammar.get_grammar = None;
     // SAFETY: missing grammar callback is rejected.
     assert_eq!(
-        unsafe { StoredLanguage::from_ffi("owner", &no_grammar) }.err(),
+        unsafe { LanguageSlot::from_ffi(&no_grammar) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
 }

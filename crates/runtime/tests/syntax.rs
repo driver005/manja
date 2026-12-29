@@ -1,87 +1,14 @@
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::Ordering;
 
 use abi::ManjaStatus;
-use runtime::{
-    DocumentError, DocumentProvider, HighlightBatch, HighlightSpan, InMemoryDocumentProvider,
-    PluginRuntime, RuntimeError, SyntaxEdit,
-};
+use runtime::{HighlightBatch, HighlightSpan, PluginRuntime, RuntimeError, SyntaxEdit};
+
+use support::{TestDocumentService, register_document_plugin};
 
 use support::TestWorkspace;
 
 mod support;
-
-struct CountingProvider {
-    inner: InMemoryDocumentProvider,
-    length_calls: AtomicI32,
-    read_calls: AtomicI32,
-}
-
-impl CountingProvider {
-    fn new() -> Self {
-        Self {
-            inner: InMemoryDocumentProvider::new(),
-            length_calls: AtomicI32::new(0),
-            read_calls: AtomicI32::new(0),
-        }
-    }
-}
-
-impl DocumentProvider for CountingProvider {
-    fn length(&self, document: u64, version: u64) -> Result<u64, DocumentError> {
-        self.length_calls.fetch_add(1, Ordering::SeqCst);
-        self.inner.length(document, version)
-    }
-
-    fn read(
-        &self,
-        document: u64,
-        version: u64,
-        offset: u64,
-        buffer: &mut [u8],
-    ) -> Result<usize, DocumentError> {
-        self.read_calls.fetch_add(1, Ordering::SeqCst);
-        self.inner.read(document, version, offset, buffer)
-    }
-}
-
-struct ErrorProvider {
-    inner: InMemoryDocumentProvider,
-    length_error: Option<DocumentError>,
-    read_error: Option<DocumentError>,
-}
-
-impl ErrorProvider {
-    fn new() -> Self {
-        Self {
-            inner: InMemoryDocumentProvider::new(),
-            length_error: None,
-            read_error: None,
-        }
-    }
-}
-
-impl DocumentProvider for ErrorProvider {
-    fn length(&self, document: u64, version: u64) -> Result<u64, DocumentError> {
-        if let Some(error) = &self.length_error {
-            return Err(error.clone());
-        }
-        self.inner.length(document, version)
-    }
-
-    fn read(
-        &self,
-        document: u64,
-        version: u64,
-        offset: u64,
-        buffer: &mut [u8],
-    ) -> Result<usize, DocumentError> {
-        if let Some(error) = &self.read_error {
-            return Err(error.clone());
-        }
-        self.inner.read(document, version, offset, buffer)
-    }
-}
 
 fn syntax_workspace(name: &str) -> (TestWorkspace, std::path::PathBuf) {
     let workspace = TestWorkspace::new(name);
@@ -96,6 +23,13 @@ fn syntax_workspace(name: &str) -> (TestWorkspace, std::path::PathBuf) {
         &[],
     );
     (workspace, manifest)
+}
+
+fn activate_document_service(runtime: &mut PluginRuntime, service: &Arc<TestDocumentService>) {
+    register_document_plugin(runtime, "doc.host", Arc::clone(service));
+    runtime
+        .activate("doc.host")
+        .expect("activate document host plugin");
 }
 
 #[test]
@@ -133,12 +67,10 @@ fn syntax_edit_new_and_highlight_batch_helpers() {
 fn fake_syntax_plugin_safe_wrapper_and_document_errors() {
     let (_workspace, manifest) = syntax_workspace("fake_syntax");
     let mut runtime = PluginRuntime::new();
-    runtime
-        .register_document(7, 1, b"hello world".to_vec())
-        .expect("register version 1");
-    runtime
-        .register_document(7, 2, b"hello brave world".to_vec())
-        .expect("register version 2");
+    let documents = Arc::new(TestDocumentService::new());
+    documents.insert(7, 1, b"hello world".to_vec());
+    documents.insert(7, 2, b"hello brave world".to_vec());
+    activate_document_service(&mut runtime, &documents);
     runtime.load_manifest(&manifest).expect("load fake syntax");
     runtime
         .activate("fake_syntax")
@@ -282,15 +214,12 @@ fn require_syntax_service_returns_error_until_registered() {
 }
 
 #[test]
-fn custom_document_provider_is_used_from_callbacks() {
-    let (_workspace, manifest) = syntax_workspace("custom_provider");
-    let provider = Arc::new(CountingProvider::new());
-    provider.inner.insert(11, 3, b"custom document".to_vec());
-    let mut runtime = PluginRuntime::with_document_provider(provider.clone());
-    assert!(matches!(
-        runtime.register_document(11, 4, b"x".to_vec()),
-        Err(RuntimeError::InvalidState { .. })
-    ));
+fn syntax_plugin_reads_documents_through_document_service_plugin() {
+    let (_workspace, manifest) = syntax_workspace("document_service_syntax");
+    let documents = Arc::new(TestDocumentService::new());
+    documents.insert(11, 3, b"custom document".to_vec());
+    let mut runtime = PluginRuntime::new();
+    activate_document_service(&mut runtime, &documents);
     runtime.load_manifest(&manifest).expect("load fake syntax");
     runtime
         .activate("fake_syntax")
@@ -298,21 +227,22 @@ fn custom_document_provider_is_used_from_callbacks() {
     let service = runtime.syntax_service().expect("service");
     let mut session = service
         .create_session("fake", 11, 3)
-        .expect("create session with custom provider");
+        .expect("create session through document service");
     let batch = session.highlight(3, 0..6).expect("highlight custom");
     assert_eq!(batch.spans.len(), 1);
     drop(session);
-    assert!(provider.length_calls.load(Ordering::SeqCst) >= 1);
-    assert!(provider.read_calls.load(Ordering::SeqCst) >= 1);
+    assert!(documents.length_calls.load(Ordering::SeqCst) >= 1);
+    assert!(documents.read_calls.load(Ordering::SeqCst) >= 1);
+    runtime.shutdown().expect("shutdown");
 }
 
 #[test]
-fn custom_provider_errors_map_to_statuses_from_plugin_callbacks() {
-    let (_workspace, manifest) = syntax_workspace("provider_errors");
-
-    let provider = Arc::new(ErrorProvider::new());
-    provider.inner.insert(5, 1, b"hello".to_vec());
-    let mut runtime = PluginRuntime::with_document_provider(provider.clone());
+fn document_service_errors_and_cleanup_flow_through_syntax_callbacks() {
+    let (_workspace, manifest) = syntax_workspace("document_service_errors");
+    let documents = Arc::new(TestDocumentService::new());
+    documents.insert(5, 1, b"hello".to_vec());
+    let mut runtime = PluginRuntime::new();
+    activate_document_service(&mut runtime, &documents);
     runtime.load_manifest(&manifest).expect("load");
     runtime.activate("fake_syntax").expect("activate");
     let service = runtime.syntax_service().expect("service");
@@ -320,7 +250,7 @@ fn custom_provider_errors_map_to_statuses_from_plugin_callbacks() {
     let mut session = service
         .create_session("fake", 5, 1)
         .expect("session for read error tests");
-    provider.inner.remove_document(5);
+    documents.remove_document(5);
     let error = session
         .highlight(1, 0..2)
         .expect_err("missing document on read");
@@ -328,43 +258,37 @@ fn custom_provider_errors_map_to_statuses_from_plugin_callbacks() {
         error,
         RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::NOT_FOUND
     ));
-    provider.inner.insert(5, 1, b"hello".to_vec());
+    documents.insert(5, 1, b"hello".to_vec());
 
-    let provider = Arc::new(ErrorProvider {
-        inner: InMemoryDocumentProvider::new(),
-        length_error: Some(DocumentError::Unavailable),
-        read_error: None,
-    });
-    runtime.set_document_provider(provider);
+    documents.set_length_error(Some(ManjaStatus::UNSUPPORTED));
     let error = service
         .create_session("fake", 5, 1)
-        .expect_err("unavailable provider on length");
+        .expect_err("unsupported document length");
     assert!(matches!(
         error,
         RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::UNSUPPORTED
     ));
 
-    let provider = Arc::new(ErrorProvider {
-        inner: InMemoryDocumentProvider::new(),
-        length_error: Some(DocumentError::InvalidRange),
-        read_error: None,
-    });
-    runtime.register_document_provider(provider);
+    documents.set_length_error(Some(ManjaStatus::INVALID_ARGUMENT));
     let error = service
         .create_session("fake", 5, 1)
-        .expect_err("invalid range provider on length");
+        .expect_err("invalid document length range");
     assert!(matches!(
         error,
         RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::INVALID_ARGUMENT
     ));
 
-    let provider = Arc::new(ErrorProvider {
-        inner: InMemoryDocumentProvider::new(),
-        length_error: None,
-        read_error: Some(DocumentError::Failure("offline".to_owned())),
-    });
-    provider.inner.insert(5, 1, b"hello".to_vec());
-    runtime.set_document_provider(provider);
+    documents.set_length_error(Some(12345));
+    let error = service
+        .create_session("fake", 5, 1)
+        .expect_err("foreign status maps to internal");
+    assert!(matches!(
+        error,
+        RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::INTERNAL
+    ));
+
+    documents.set_length_error(None);
+    documents.set_read_error(Some(ManjaStatus::INTERNAL));
     let mut session = service
         .create_session("fake", 5, 1)
         .expect("session for read failure");
@@ -372,6 +296,25 @@ fn custom_provider_errors_map_to_statuses_from_plugin_callbacks() {
     assert!(matches!(
         error,
         RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::INTERNAL
+    ));
+    documents.set_read_error(None);
+
+    runtime
+        .deactivate("doc.host")
+        .expect("deactivate document service plugin");
+    let error = service
+        .create_session("fake", 5, 1)
+        .expect_err("no document service returns invalid state");
+    assert!(matches!(
+        error,
+        RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::INVALID_STATE
+    ));
+    let error = session
+        .highlight(1, 0..2)
+        .expect_err("no document service on read returns invalid state");
+    assert!(matches!(
+        error,
+        RuntimeError::PluginStatus { status, .. } if status == ManjaStatus::INVALID_STATE
     ));
     runtime.shutdown().expect("shutdown");
 }
