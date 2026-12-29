@@ -1,22 +1,14 @@
-use std::ffi::{c_char, c_void};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::ptr;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
 
-use abi::{
-    ManjaBracketPairV1, ManjaEditDeltaV1, ManjaHighlightSinkV1, ManjaHighlightSpanV1,
-    ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaPluginDescriptorV1, ManjaStatus, ManjaString,
-    ManjaSyntaxServiceV1, ManjaSyntaxSession, PluginAbi,
-};
+use abi::{ManjaStatus, PluginAbi};
 use runtime::{
     ActivationPolicy, DocumentError, DocumentProvider, GrammarAbi, HighlightBatch,
     InMemoryDocumentProvider, PluginKind, PluginManifest, PluginRuntime, RuntimeError, SyntaxEdit,
 };
-
-static GRAMMAR_MARKER: u8 = 15;
 
 struct TestWorkspace {
     dir: PathBuf,
@@ -86,6 +78,12 @@ impl TestWorkspace {
         output_path
     }
 
+    fn compile_record(&self, output: &str, id: &str, number: u8) -> PathBuf {
+        let number_flag = format!("-DRECORD_N={number}");
+        let id_flag = format!("-DPLUGIN_ID=\"{id}\"");
+        self.compile_c("record.c", output, &[&number_flag, &id_flag])
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn write_manifest(
         &self,
@@ -106,6 +104,9 @@ impl TestWorkspace {
             "[plugin]\nid = \"{id}\"\nversion = \"{version}\"\napi_version = \"1.0\"\nkind = \"{kind}\"\nentry = \"{entry}\"\nactivation = \"{activation}\"\ndependencies = [{deps}]\nextensions = [\"fixture\"]\n"
         );
         let path = self.dir.join(name);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("create manifest directory");
+        }
         fs::write(&path, text).expect("write manifest");
         path
     }
@@ -117,12 +118,16 @@ impl Drop for TestWorkspace {
     }
 }
 
-static DUPLICATE_SERVICE_STATUS: AtomicI32 = AtomicI32::new(0);
-
-static PROBE_STATUSES: LazyLock<Mutex<Vec<i32>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-
-static ORDER_EVENTS: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-
+fn event_messages(runtime: &PluginRuntime) -> Vec<String> {
+    runtime
+        .logs()
+        .into_iter()
+        .filter(|entry| {
+            entry.message.starts_with("activate-") || entry.message.starts_with("deactivate-")
+        })
+        .map(|entry| entry.message)
+        .collect()
+}
 #[test]
 fn manifest_parsing_and_api_compatibility_without_loading_code() {
     let workspace = TestWorkspace::new("manifest");
@@ -205,17 +210,23 @@ extensions = ["demo", "dm"]
 }
 
 #[test]
-fn builtin_registration_activation_language_copy_and_lookup() {
-    let mut runtime = PluginRuntime::new();
-    let descriptor = TestPlugins::descriptor(
+fn language_registration_activation_copy_and_lookup() {
+    let workspace = TestWorkspace::new("language_plugin");
+    workspace.compile_c("language.c", "liblanguage.so", &[]);
+    let manifest_path = workspace.write_manifest(
+        "plugin.toml",
         "lang_plugin",
         "1.0.0",
-        Some(LanguagePlugin::activate),
-        Some(LanguagePlugin::deactivate),
+        "general",
+        "liblanguage.so",
+        "explicit",
+        &[],
     );
-    runtime
-        .register_builtin(descriptor)
-        .expect("register builtin");
+    let mut runtime = PluginRuntime::new();
+    let loaded = runtime
+        .load_manifest(&manifest_path)
+        .expect("load language plugin");
+    assert_eq!(loaded, "lang_plugin");
     assert!(!runtime.plugin("lang_plugin").expect("plugin").active);
     assert!(runtime.languages().is_empty());
 
@@ -300,98 +311,113 @@ fn builtin_registration_activation_language_copy_and_lookup() {
     assert!(runtime.languages().is_empty());
     assert!(runtime.syntax_service().is_none());
 }
-
 #[test]
 fn descriptor_rejections_are_structured() {
+    let workspace = TestWorkspace::new("descriptor_rejections");
+    let abi_cases = [
+        ("bad_size", "-DBAD_STRUCT_SIZE", "struct_size"),
+        ("bad_major", "-DBAD_MAJOR", "abi_major"),
+        ("bad_minor", "-DBAD_MINOR", "abi_minor"),
+    ];
+    for (name, flag, expected_subject) in abi_cases {
+        let output = format!("lib{name}.so");
+        workspace.compile_c("badabi.c", &output, &[flag]);
+        let manifest = workspace.write_manifest(
+            &format!("{name}.toml"),
+            "bad_abi",
+            "1.0.0",
+            "general",
+            &output,
+            "explicit",
+            &[],
+        );
+        let mut runtime = PluginRuntime::new();
+        let error = runtime
+            .load_manifest(&manifest)
+            .expect_err("invalid ABI descriptor must fail");
+        assert!(
+            matches!(error, RuntimeError::AbiMismatch { ref subject, .. } if subject.contains(expected_subject)),
+            "unexpected error: {error:?}"
+        );
+        assert!(runtime.plugins().is_empty());
+    }
+
+    let descriptor_cases = [
+        ("bad_id_empty", "-DBAD_ID_EMPTY", "plugin_id"),
+        ("bad_id_utf8", "-DBAD_ID_UTF8", "plugin_id"),
+        ("bad_version", "-DBAD_VERSION", "version"),
+        ("bad_no_activate", "-DBAD_NO_ACTIVATE", "activate"),
+    ];
+    for (name, flag, expected_field) in descriptor_cases {
+        let output = format!("lib{name}.so");
+        workspace.compile_c("badabi.c", &output, &[flag]);
+        let manifest = workspace.write_manifest(
+            &format!("{name}.toml"),
+            "bad_abi",
+            "1.0.0",
+            "general",
+            &output,
+            "explicit",
+            &[],
+        );
+        let mut runtime = PluginRuntime::new();
+        let error = runtime
+            .load_manifest(&manifest)
+            .expect_err("invalid descriptor field must fail");
+        assert!(
+            matches!(error, RuntimeError::InvalidDescriptor { ref field, .. } if field == expected_field),
+            "unexpected error: {error:?}"
+        );
+        assert!(runtime.plugins().is_empty());
+    }
+
+    workspace.compile_record("libdup.so", "dup", 9);
+    let dup_manifest = workspace.write_manifest(
+        "dup.toml",
+        "dup",
+        "1.0.0",
+        "general",
+        "libdup.so",
+        "explicit",
+        &[],
+    );
     let mut runtime = PluginRuntime::new();
-    let activate =
-        Some(RecordingPlugin::<9>::activate as unsafe extern "C" fn(*const ManjaHostApiV1) -> i32);
-
-    let mut wrong_size = TestPlugins::descriptor("bad_size", "1.0.0", activate, None);
-    wrong_size.struct_size -= 4;
+    runtime
+        .load_manifest(&dup_manifest)
+        .expect("load duplicate candidate");
     assert!(matches!(
-        runtime.register_builtin(wrong_size),
-        Err(RuntimeError::AbiMismatch { subject, .. }) if subject.contains("struct_size")
-    ));
-
-    let mut wrong_major = TestPlugins::descriptor("bad_major", "1.0.0", activate, None);
-    wrong_major.abi_major = 2;
-    assert!(matches!(
-        runtime.register_builtin(wrong_major),
-        Err(RuntimeError::AbiMismatch { subject, .. }) if subject.contains("abi_major")
-    ));
-
-    let mut wrong_minor = TestPlugins::descriptor("bad_minor", "1.0.0", activate, None);
-    wrong_minor.abi_minor = 1;
-    assert!(matches!(
-        runtime.register_builtin(wrong_minor),
-        Err(RuntimeError::AbiMismatch { subject, .. }) if subject.contains("abi_minor")
-    ));
-
-    let mut empty_id = TestPlugins::descriptor("bad", "1.0.0", activate, None);
-    empty_id.plugin_id = ManjaString::empty();
-    assert!(matches!(
-        runtime.register_builtin(empty_id),
-        Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "plugin_id"
-    ));
-
-    let mut invalid_utf8 = TestPlugins::descriptor("bad", "1.0.0", activate, None);
-    invalid_utf8.plugin_id = ManjaString::from_bytes(&[0xff, 0xfe]);
-    assert!(matches!(
-        runtime.register_builtin(invalid_utf8),
-        Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "plugin_id"
-    ));
-
-    let invalid_version = TestPlugins::descriptor("bad_version", "1.0", activate, None);
-    assert!(matches!(
-        runtime.register_builtin(invalid_version),
-        Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "version"
-    ));
-
-    let missing_activate = TestPlugins::descriptor("no_activate", "1.0.0", None, None);
-    assert!(matches!(
-        runtime.register_builtin(missing_activate),
-        Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "activate"
-    ));
-
-    assert!(runtime.plugins().is_empty());
-    let valid = TestPlugins::descriptor("dup", "1.0.0", activate, None);
-    runtime.register_builtin(valid).expect("register dup");
-    assert!(matches!(
-        runtime.register_builtin(valid),
+        runtime.load_manifest(&dup_manifest),
         Err(RuntimeError::DuplicatePlugin { id }) if id == "dup"
     ));
-
-    let manifest = PluginManifest::for_builtin(
-        "mismatch",
-        "1.0.0",
-        PluginKind::General,
-        ActivationPolicy::Explicit,
-        Vec::new(),
-        Vec::new(),
-    )
-    .expect("manifest");
-    let mismatched_descriptor = TestPlugins::descriptor("other", "1.0.0", activate, None);
-    assert!(matches!(
-        runtime.register_builtin_with_manifest(manifest, mismatched_descriptor),
-        Err(RuntimeError::ManifestMismatch { field, .. }) if field == "id"
-    ));
+    assert_eq!(runtime.plugins().len(), 1);
 }
-
 #[test]
 fn duplicate_language_service_and_language_descriptor_validation() {
-    let mut runtime = PluginRuntime::new();
-    let probe = TestPlugins::descriptor(
+    let workspace = TestWorkspace::new("probe_plugin");
+    workspace.compile_c("probe.c", "libprobe.so", &[]);
+    let probe_manifest = workspace.write_manifest(
+        "probe.toml",
         "probe_plugin",
         "1.0.0",
-        Some(ProbePlugin::activate),
-        Some(ProbePlugin::deactivate),
+        "language",
+        "libprobe.so",
+        "explicit",
+        &[],
     );
+    let mut runtime = PluginRuntime::new();
     runtime
-        .register_builtin(probe)
-        .expect("register probe plugin");
+        .load_manifest(&probe_manifest)
+        .expect("load probe plugin");
     runtime.activate("probe_plugin").expect("activate probe");
-    let statuses = PROBE_STATUSES.lock().expect("probe statuses").clone();
+    let probe_log = runtime
+        .logs()
+        .into_iter()
+        .find(|entry| entry.message.starts_with("probe-statuses:"))
+        .expect("probe status log");
+    let statuses: Vec<i32> = probe_log.message["probe-statuses:".len()..]
+        .split(',')
+        .map(|value| value.parse::<i32>().expect("probe status"))
+        .collect();
     assert_eq!(
         statuses,
         vec![
@@ -410,22 +436,26 @@ fn duplicate_language_service_and_language_descriptor_validation() {
         "probe"
     );
 
-    let duplicate_service = TestPlugins::descriptor(
+    workspace.compile_c("syntax.c", "libdup_service.so", &["-DDUPLICATE_SERVICE"]);
+    let duplicate_manifest = workspace.write_manifest(
+        "dup_service.toml",
         "dup_service",
         "1.0.0",
-        Some(DuplicateServicePlugin::activate),
-        Some(DuplicateServicePlugin::deactivate),
+        "syntax",
+        "libdup_service.so",
+        "explicit",
+        &[],
     );
     runtime
-        .register_builtin(duplicate_service)
-        .expect("register duplicate service plugin");
+        .load_manifest(&duplicate_manifest)
+        .expect("load duplicate service plugin");
     runtime
         .activate("dup_service")
         .expect("duplicate service rejected, activation continues");
-    assert_eq!(
-        DUPLICATE_SERVICE_STATUS.load(Ordering::SeqCst),
-        ManjaStatus::ALREADY_EXISTS
-    );
+    assert!(runtime.logs().iter().any(|entry| {
+        entry.plugin_id.as_deref() == Some("dup_service")
+            && entry.message == format!("duplicate service status {}", ManjaStatus::ALREADY_EXISTS)
+    }));
     let service = runtime.syntax_service().expect("syntax service");
     assert_eq!(service.plugin_id(), "dup_service");
     assert!(service.is_available());
@@ -437,19 +467,23 @@ fn duplicate_language_service_and_language_descriptor_validation() {
         Err(RuntimeError::InvalidState { .. })
     ));
 }
-
 #[test]
 fn activation_failure_cleans_partial_registrations() {
-    let mut runtime = PluginRuntime::new();
-    let descriptor = TestPlugins::descriptor(
+    let workspace = TestWorkspace::new("failing_plugin");
+    workspace.compile_c("fail.c", "libfail.so", &[]);
+    let manifest = workspace.write_manifest(
+        "fail.toml",
         "fail_plugin",
         "1.0.0",
-        Some(FailingPlugin::activate),
-        Some(FailingPlugin::deactivate),
+        "language",
+        "libfail.so",
+        "explicit",
+        &[],
     );
+    let mut runtime = PluginRuntime::new();
     runtime
-        .register_builtin(descriptor)
-        .expect("register failing plugin");
+        .load_manifest(&manifest)
+        .expect("load failing plugin");
     let error = runtime
         .activate("fail_plugin")
         .expect_err("activation must fail");
@@ -462,55 +496,75 @@ fn activation_failure_cleans_partial_registrations() {
     assert!(runtime.find_language("orphan").is_none());
     assert!(runtime.languages().is_empty());
 }
-
 #[test]
 fn dependency_order_cycles_missing_deps_and_reverse_deactivation() {
-    let mut runtime = PluginRuntime::new();
-    let deps_a: [&str; 0] = [];
-    BuiltinFixture::register_order_plugin(
-        &mut runtime,
-        "a",
-        ActivationPolicy::Eager,
-        &deps_a,
-        TestPlugins::descriptor(
-            "a",
-            "1.0.0",
-            Some(RecordingPlugin::<1>::activate),
-            Some(RecordingPlugin::<1>::deactivate),
-        ),
-    );
-    BuiltinFixture::register_order_plugin(
-        &mut runtime,
+    let workspace = TestWorkspace::new("ordering_plugins");
+    workspace.compile_record("liba.so", "a", 1);
+    workspace.compile_record("libb.so", "b", 2);
+    workspace.compile_record("libc.so", "c", 3);
+    workspace.compile_record("libx.so", "x", 4);
+    workspace.compile_record("liby.so", "y", 5);
+    workspace.compile_record("libm.so", "m", 6);
+    let manifest_a =
+        workspace.write_manifest("a.toml", "a", "1.0.0", "general", "liba.so", "eager", &[]);
+    let manifest_b = workspace.write_manifest(
+        "b.toml",
         "b",
-        ActivationPolicy::Eager,
+        "1.0.0",
+        "general",
+        "libb.so",
+        "eager",
         &["a"],
-        TestPlugins::descriptor(
-            "b",
-            "1.0.0",
-            Some(RecordingPlugin::<2>::activate),
-            Some(RecordingPlugin::<2>::deactivate),
-        ),
     );
-    BuiltinFixture::register_order_plugin(
-        &mut runtime,
+    let manifest_c = workspace.write_manifest(
+        "c.toml",
         "c",
-        ActivationPolicy::Eager,
+        "1.0.0",
+        "general",
+        "libc.so",
+        "eager",
         &["b"],
-        TestPlugins::descriptor(
-            "c",
-            "1.0.0",
-            Some(RecordingPlugin::<3>::activate),
-            Some(RecordingPlugin::<3>::deactivate),
-        ),
     );
+    let manifest_x = workspace.write_manifest(
+        "x.toml",
+        "x",
+        "1.0.0",
+        "general",
+        "libx.so",
+        "explicit",
+        &["y"],
+    );
+    let manifest_y = workspace.write_manifest(
+        "y.toml",
+        "y",
+        "1.0.0",
+        "general",
+        "liby.so",
+        "explicit",
+        &["x"],
+    );
+    let manifest_m = workspace.write_manifest(
+        "m.toml",
+        "m",
+        "1.0.0",
+        "general",
+        "libm.so",
+        "explicit",
+        &["ghost"],
+    );
+
+    let mut runtime = PluginRuntime::new();
+    for manifest in [&manifest_a, &manifest_b, &manifest_c] {
+        runtime.load_manifest(manifest).expect("load order plugin");
+    }
     assert_eq!(
         runtime.activation_order("c").expect("activation order"),
         vec!["a", "b", "c"]
     );
-    ORDER_EVENTS.lock().expect("events lock").clear();
+    assert!(event_messages(&runtime).is_empty());
     runtime.activate_eager().expect("activate eager");
     assert_eq!(
-        *ORDER_EVENTS.lock().expect("events lock"),
+        event_messages(&runtime),
         vec!["activate-1", "activate-2", "activate-3"]
     );
     assert!(runtime.plugin("a").expect("a").active);
@@ -519,7 +573,7 @@ fn dependency_order_cycles_missing_deps_and_reverse_deactivation() {
 
     runtime.shutdown().expect("shutdown");
     assert_eq!(
-        *ORDER_EVENTS.lock().expect("events lock"),
+        event_messages(&runtime),
         vec![
             "activate-1",
             "activate-2",
@@ -533,62 +587,29 @@ fn dependency_order_cycles_missing_deps_and_reverse_deactivation() {
     runtime.shutdown().expect("idempotent shutdown");
 
     let mut cyclic = PluginRuntime::new();
-    BuiltinFixture::register_order_plugin(
-        &mut cyclic,
-        "x",
-        ActivationPolicy::Explicit,
-        &["y"],
-        TestPlugins::descriptor(
-            "x",
-            "1.0.0",
-            Some(RecordingPlugin::<4>::activate),
-            Some(RecordingPlugin::<4>::deactivate),
-        ),
-    );
-    BuiltinFixture::register_order_plugin(
-        &mut cyclic,
-        "y",
-        ActivationPolicy::Explicit,
-        &["x"],
-        TestPlugins::descriptor(
-            "y",
-            "1.0.0",
-            Some(RecordingPlugin::<5>::activate),
-            Some(RecordingPlugin::<5>::deactivate),
-        ),
-    );
-    ORDER_EVENTS.lock().expect("events lock").clear();
+    cyclic.load_manifest(&manifest_x).expect("load x");
+    cyclic.load_manifest(&manifest_y).expect("load y");
+    assert!(event_messages(&cyclic).is_empty());
     assert!(matches!(
         cyclic.activate("x"),
         Err(RuntimeError::DependencyCycle { chain }) if chain == vec!["x", "y", "x"]
     ));
-    assert!(ORDER_EVENTS.lock().expect("events lock").is_empty());
+    assert!(event_messages(&cyclic).is_empty());
     assert!(matches!(
         cyclic.activation_order("x"),
         Err(RuntimeError::DependencyCycle { chain }) if chain == vec!["x", "y", "x"]
     ));
 
     let mut missing = PluginRuntime::new();
-    BuiltinFixture::register_order_plugin(
-        &mut missing,
-        "m",
-        ActivationPolicy::Explicit,
-        &["ghost"],
-        TestPlugins::descriptor(
-            "m",
-            "1.0.0",
-            Some(RecordingPlugin::<6>::activate),
-            Some(RecordingPlugin::<6>::deactivate),
-        ),
-    );
+    missing.load_manifest(&manifest_m).expect("load m");
     assert!(matches!(
         missing.activate("m"),
         Err(RuntimeError::MissingDependency { plugin, dependency })
             if plugin == "m" && dependency == "ghost"
     ));
     assert!(!missing.plugin("m").expect("m").active);
+    assert!(event_messages(&missing).is_empty());
 }
-
 #[test]
 fn document_provider_bounds_and_in_memory_semantics() {
     let provider = InMemoryDocumentProvider::new();
@@ -631,6 +652,17 @@ fn document_provider_bounds_and_in_memory_semantics() {
 
 #[test]
 fn fake_syntax_plugin_safe_wrapper_and_document_errors() {
+    let workspace = TestWorkspace::new("fake_syntax");
+    workspace.compile_c("syntax.c", "libfake_syntax.so", &[]);
+    let manifest = workspace.write_manifest(
+        "fake_syntax.toml",
+        "fake_syntax",
+        "1.0.0",
+        "mixed",
+        "libfake_syntax.so",
+        "explicit",
+        &[],
+    );
     let mut runtime = PluginRuntime::new();
     runtime
         .register_document(7, 1, b"hello world".to_vec())
@@ -638,15 +670,7 @@ fn fake_syntax_plugin_safe_wrapper_and_document_errors() {
     runtime
         .register_document(7, 2, b"hello brave world".to_vec())
         .expect("register version 2");
-    let descriptor = TestPlugins::descriptor(
-        "fake_syntax",
-        "1.0.0",
-        Some(FakeSyntax::activate),
-        Some(FakeSyntax::deactivate),
-    );
-    runtime
-        .register_builtin(descriptor)
-        .expect("register fake syntax");
+    runtime.load_manifest(&manifest).expect("load fake syntax");
     runtime
         .activate("fake_syntax")
         .expect("activate fake syntax");
@@ -711,9 +735,19 @@ fn fake_syntax_plugin_safe_wrapper_and_document_errors() {
     drop(session);
     runtime.shutdown().expect("shutdown");
 }
-
 #[test]
 fn custom_document_provider_is_used_from_callbacks() {
+    let workspace = TestWorkspace::new("custom_provider");
+    workspace.compile_c("syntax.c", "libfake_syntax.so", &[]);
+    let manifest = workspace.write_manifest(
+        "fake_syntax.toml",
+        "fake_syntax",
+        "1.0.0",
+        "mixed",
+        "libfake_syntax.so",
+        "explicit",
+        &[],
+    );
     let provider = Arc::new(CountingProvider::new());
     provider.inner.insert(11, 3, b"custom document".to_vec());
     let mut runtime = PluginRuntime::with_document_provider(provider.clone());
@@ -721,15 +755,7 @@ fn custom_document_provider_is_used_from_callbacks() {
         runtime.register_document(11, 4, b"x".to_vec()),
         Err(RuntimeError::InvalidState { .. })
     ));
-    let descriptor = TestPlugins::descriptor(
-        "fake_syntax",
-        "1.0.0",
-        Some(FakeSyntax::activate),
-        Some(FakeSyntax::deactivate),
-    );
-    runtime
-        .register_builtin(descriptor)
-        .expect("register fake syntax");
+    runtime.load_manifest(&manifest).expect("load fake syntax");
     runtime
         .activate("fake_syntax")
         .expect("activate fake syntax");
@@ -743,7 +769,6 @@ fn custom_document_provider_is_used_from_callbacks() {
     assert!(provider.length_calls.load(Ordering::SeqCst) >= 1);
     assert!(provider.read_calls.load(Ordering::SeqCst) >= 1);
 }
-
 #[test]
 fn dynamic_c_plugin_registers_services_and_runs_from_workers() {
     let workspace = TestWorkspace::new("c_plugin");
@@ -906,7 +931,7 @@ fn dynamic_rust_cdylib_plugin_registers_language_and_reads_documents() {
 fn dynamic_descriptor_rejections_missing_symbol_abi_size_and_mismatch() {
     let workspace = TestWorkspace::new("rejections");
     workspace.compile_c("missing.c", "libmissing.so", &[]);
-    workspace.compile_c("badabi.c", "libbad_abi.so", &[]);
+    workspace.compile_c("badabi.c", "libbad_abi.so", &["-DBAD_MAJOR"]);
     workspace.compile_c("badabi.c", "libbad_size.so", &["-DBAD_STRUCT_SIZE"]);
 
     let mut runtime = PluginRuntime::new();
@@ -977,6 +1002,174 @@ fn dynamic_manifest_descriptor_mismatch_is_rejected() {
 }
 
 #[test]
+fn load_plugins_dir_loads_sorted_immediate_manifests_without_activating() {
+    let workspace = TestWorkspace::new("plugins_dir");
+    workspace.compile_record("libalpha.so", "alpha", 1);
+    workspace.compile_record("libmiddle.so", "middle", 2);
+    workspace.compile_record("libzeta.so", "zeta", 3);
+    workspace.compile_record("libnested.so", "nested", 4);
+    let root = workspace.dir.join("plugins");
+    workspace.write_manifest(
+        "plugins/03_zeta/plugin.toml",
+        "zeta",
+        "1.0.0",
+        "general",
+        "../../libzeta.so",
+        "eager",
+        &[],
+    );
+    workspace.write_manifest(
+        "plugins/01_alpha/plugin.toml",
+        "alpha",
+        "1.0.0",
+        "general",
+        "../../libalpha.so",
+        "eager",
+        &[],
+    );
+    workspace.write_manifest(
+        "plugins/02_middle/plugin.toml",
+        "middle",
+        "1.0.0",
+        "general",
+        "../../libmiddle.so",
+        "eager",
+        &[],
+    );
+    workspace.write_manifest(
+        "plugins/01_alpha/nested/plugin.toml",
+        "nested",
+        "1.0.0",
+        "general",
+        "../../../libnested.so",
+        "eager",
+        &[],
+    );
+    fs::create_dir_all(root.join("04_empty")).expect("empty plugin dir");
+    fs::write(root.join("stray.txt"), "ignore").expect("stray file");
+
+    let mut runtime = PluginRuntime::new();
+    let loaded = runtime
+        .load_plugins_dir(&root)
+        .expect("load plugin directory");
+    assert_eq!(loaded, 3);
+    let ids: Vec<String> = runtime
+        .plugins()
+        .into_iter()
+        .map(|plugin| plugin.id)
+        .collect();
+    assert_eq!(ids, vec!["alpha", "middle", "zeta"]);
+    assert!(runtime.plugin("nested").is_none());
+    assert!(runtime.plugins().iter().all(|plugin| !plugin.active));
+    assert!(event_messages(&runtime).is_empty());
+
+    runtime.activate_all().expect("activate all loaded plugins");
+    assert!(runtime.plugins().iter().all(|plugin| plugin.active));
+    assert_eq!(
+        event_messages(&runtime),
+        vec!["activate-1", "activate-2", "activate-3"]
+    );
+    runtime.shutdown().expect("shutdown");
+    assert_eq!(
+        event_messages(&runtime),
+        vec![
+            "activate-1",
+            "activate-2",
+            "activate-3",
+            "deactivate-3",
+            "deactivate-2",
+            "deactivate-1",
+        ]
+    );
+}
+
+#[test]
+fn load_plugins_dir_validates_directory_arguments() {
+    let workspace = TestWorkspace::new("plugins_dir_validation");
+    let mut runtime = PluginRuntime::new();
+    let missing = workspace.dir.join("missing");
+    assert!(matches!(
+        runtime.load_plugins_dir(&missing),
+        Err(RuntimeError::InvalidArgument { .. })
+    ));
+    let file = workspace.dir.join("not_a_directory");
+    fs::write(&file, "content").expect("write file");
+    assert!(matches!(
+        runtime.load_plugins_dir(&file),
+        Err(RuntimeError::InvalidArgument { .. })
+    ));
+    let empty = workspace.dir.join("empty");
+    fs::create_dir_all(&empty).expect("create empty dir");
+    assert_eq!(runtime.load_plugins_dir(&empty).expect("empty dir"), 0);
+    assert!(runtime.plugins().is_empty());
+}
+
+#[test]
+fn load_plugins_dir_propagates_bad_manifest_and_load_errors_cleanly() {
+    let workspace = TestWorkspace::new("plugins_dir_errors");
+    let bad_manifest_root = workspace.dir.join("bad_manifests");
+    let bad_manifest_dir = bad_manifest_root.join("a_bad");
+    fs::create_dir_all(&bad_manifest_dir).expect("bad manifest dir");
+    fs::write(
+        bad_manifest_dir.join("plugin.toml"),
+        "[plugin]\nid = \"bad\"\n",
+    )
+    .expect("write bad manifest");
+    let mut runtime = PluginRuntime::new();
+    let error = runtime
+        .load_plugins_dir(&bad_manifest_root)
+        .expect_err("invalid manifest must fail");
+    assert!(matches!(
+        error,
+        RuntimeError::Manifest { ref path, .. }
+            if path.ends_with("a_bad/plugin.toml")
+    ));
+    assert!(runtime.plugins().is_empty());
+
+    let bad_load_root = workspace.dir.join("bad_load");
+    let bad_load_dir = bad_load_root.join("a_missing");
+    fs::create_dir_all(&bad_load_dir).expect("bad load dir");
+    workspace.compile_c("missing.c", "bad_load/a_missing/libmissing.so", &[]);
+    workspace.write_manifest(
+        "bad_load/a_missing/plugin.toml",
+        "missing",
+        "1.0.0",
+        "general",
+        "libmissing.so",
+        "explicit",
+        &[],
+    );
+    let mut runtime = PluginRuntime::new();
+    let error = runtime
+        .load_plugins_dir(&bad_load_root)
+        .expect_err("missing symbol must fail");
+    assert!(matches!(
+        error,
+        RuntimeError::MissingSymbol { ref path, .. }
+            if path.ends_with("bad_load/a_missing/libmissing.so")
+    ));
+    assert!(runtime.plugins().is_empty());
+
+    let mismatch_root = workspace.dir.join("mismatch_dir");
+    workspace.compile_record("libmismatch.so", "actual_id", 7);
+    workspace.write_manifest(
+        "mismatch_dir/a_mismatch/plugin.toml",
+        "expected_id",
+        "1.0.0",
+        "general",
+        "../../libmismatch.so",
+        "explicit",
+        &[],
+    );
+    let mut runtime = PluginRuntime::new();
+    assert!(matches!(
+        runtime.load_plugins_dir(&mismatch_root),
+        Err(RuntimeError::ManifestMismatch { field, .. }) if field == "id"
+    ));
+    assert!(runtime.plugins().is_empty());
+}
+
+#[test]
 fn highlight_batch_helpers_and_grammar_support() {
     let batch = HighlightBatch {
         spans: vec![runtime::HighlightSpan {
@@ -993,36 +1186,42 @@ fn highlight_batch_helpers_and_grammar_support() {
     assert!(GrammarAbi::supports(PluginAbi::GRAMMAR_ABI_VERSION));
 }
 
-use plugins::TestPlugins;
-#[path = "runtime/plugins.rs"]
-mod plugins;
-use grammar::TestGrammar;
-#[path = "runtime/grammar.rs"]
-mod grammar;
-use language::LanguagePlugin;
-#[path = "runtime/language.rs"]
-mod language;
-use types::FakeSession;
-#[path = "runtime/types.rs"]
-mod types;
-use syntax::FakeSyntax;
-#[path = "runtime/syntax.rs"]
-mod syntax;
-use failing::FailingPlugin;
-#[path = "runtime/failing.rs"]
-mod failing;
-use duplicate::DuplicateServicePlugin;
-#[path = "runtime/duplicate.rs"]
-mod duplicate;
-use probe::ProbePlugin;
-#[path = "runtime/probe.rs"]
-mod probe;
-use recording::RecordingPlugin;
-#[path = "runtime/recording.rs"]
-mod recording;
 use provider::CountingProvider;
-#[path = "runtime/provider.rs"]
-mod provider;
-use builtin::BuiltinFixture;
-#[path = "runtime/builtin.rs"]
-mod builtin;
+
+mod provider {
+    use super::*;
+
+    pub(super) struct CountingProvider {
+        pub(super) inner: InMemoryDocumentProvider,
+        pub(super) length_calls: AtomicI32,
+        pub(super) read_calls: AtomicI32,
+    }
+
+    impl CountingProvider {
+        pub(super) fn new() -> Self {
+            Self {
+                inner: InMemoryDocumentProvider::new(),
+                length_calls: AtomicI32::new(0),
+                read_calls: AtomicI32::new(0),
+            }
+        }
+    }
+
+    impl DocumentProvider for CountingProvider {
+        fn length(&self, document: u64, version: u64) -> Result<u64, DocumentError> {
+            self.length_calls.fetch_add(1, Ordering::SeqCst);
+            self.inner.length(document, version)
+        }
+
+        fn read(
+            &self,
+            document: u64,
+            version: u64,
+            offset: u64,
+            buffer: &mut [u8],
+        ) -> Result<usize, DocumentError> {
+            self.read_calls.fetch_add(1, Ordering::SeqCst);
+            self.inner.read(document, version, offset, buffer)
+        }
+    }
+}

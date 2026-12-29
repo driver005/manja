@@ -1,9 +1,12 @@
+use std::sync::OnceLock;
+
 use super::*;
 
 /// Per-plugin host context stored behind the C ABI `host` pointer.
 pub(crate) struct HostContext {
     pub(crate) plugin_id: String,
     pub(super) shared: Weak<SharedHostState>,
+    self_weak: OnceLock<Weak<Self>>,
 }
 
 unsafe impl Send for HostContext {}
@@ -12,10 +15,13 @@ unsafe impl Sync for HostContext {}
 
 impl HostContext {
     pub(crate) fn new(plugin_id: String, shared: &Arc<SharedHostState>) -> Arc<Self> {
-        Arc::new(Self {
+        let context = Arc::new(Self {
             plugin_id,
             shared: Arc::downgrade(shared),
-        })
+            self_weak: OnceLock::new(),
+        });
+        let _ = context.self_weak.set(Arc::downgrade(&context));
+        context
     }
 
     pub(crate) fn api_for(context: &Arc<Self>) -> ManjaHostApiV1 {
@@ -28,14 +34,8 @@ impl HostContext {
         self.shared.upgrade()
     }
 
-    pub(super) fn clone_context_arc(&self) -> Arc<Self> {
-        let pointer = std::ptr::from_ref(self);
-        // SAFETY: HostContext values are only created inside Arc allocations by
-        // `new`, and callback references always point at that inner value.
-        unsafe {
-            Arc::increment_strong_count(pointer);
-            Arc::from_raw(pointer)
-        }
+    pub(super) fn clone_context_arc(&self) -> Option<Arc<Self>> {
+        self.self_weak.get().and_then(Weak::upgrade)
     }
 }
 
@@ -95,7 +95,9 @@ impl HostHandler for HostContext {
         if guard.is_some() {
             return ManjaStatus::ALREADY_EXISTS;
         }
-        let context_arc = self.clone_context_arc();
+        let Some(context_arc) = self.clone_context_arc() else {
+            return ManjaStatus::INVALID_STATE;
+        };
         let host_api = Self::api_for(&context_arc);
         let entry = Arc::new(ServiceEntry {
             plugin_id: self.plugin_id.clone(),

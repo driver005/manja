@@ -14,15 +14,16 @@ mod language;
 mod manifest;
 mod runtime;
 mod syntax;
+mod types;
 
 pub use ::abi::ManjaPluginDescriptorV1;
 pub use document::{DocumentProvider, InMemoryDocumentProvider};
 pub use error::{DocumentError, RuntimeError};
 pub use host::LogEntry;
-pub use language::{BracketPairInfo, LanguageInfo};
 pub use manifest::{ActivationPolicy, PluginKind, PluginManifest};
-pub use runtime::{PluginInfo, PluginRuntime};
-pub use syntax::{HighlightBatch, HighlightSpan, SyntaxEdit, SyntaxService, SyntaxSession};
+pub use runtime::PluginRuntime;
+pub use syntax::{HighlightBatch, SyntaxEdit, SyntaxService, SyntaxSession};
+pub use types::{BracketPairInfo, HighlightSpan, LanguageInfo, PluginInfo};
 
 /// Grammar ABI versions accepted by the runtime (tree-sitter 0.25 range).
 pub struct GrammarAbi;

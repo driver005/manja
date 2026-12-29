@@ -12,7 +12,7 @@
 //! - Entry point: `gpui_platform::application().run(|cx: &mut App| { ... })`.
 //! - Window creation: `cx.open_window(WindowOptions { window_bounds,
 //!   titlebar: Some(TitlebarOptions { title: Some("Manja".into()), .. }),
-//!   ..Default::default() }, |window, cx| cx.new(|cx| Shell::new(window, cx, editor)))`.
+//!   ..Default::default() }, |window, cx| cx.new(|cx| Shell::new(window, cx, editor, plugin_dir)))`.
 //! - Views implement `Render::render(&mut self, &mut Window, &mut Context<Self>)`.
 //! - Key input is read with `Div::on_key_down`; Escape is never bound to quit.
 //!   Smoke-trigger Escape dispatches the explicit `Quit` action instead.
@@ -21,7 +21,7 @@
 //! - IME/text composition uses `EntityInputHandler` registered each paint with
 //!   `Window::handle_input(&focus_handle, ElementInputHandler::new(bounds, entity), cx)`.
 
-use std::ops::Range;
+use std::{ops::Range, path::PathBuf};
 
 use editor::{Editor, TextRange, Version};
 use gpui::{
@@ -31,7 +31,7 @@ use gpui::{
 };
 
 use crate::{
-    clipboard::{self, ClipboardBackend, ClipboardError, ClipboardFailure},
+    clipboard::{self, ClipboardBackend},
     commands::{ShellCommand, ShellEffect, ShellModel},
     consts::{
         COLOR_BORDER, COLOR_EDITOR_BG, COLOR_MUTED, COLOR_PANEL_BG, COLOR_PROMPT_BG,
@@ -39,10 +39,12 @@ use crate::{
         MINIMUM_WINDOW_SIZE, PROMPT_HEIGHT, STATUS_HEIGHT,
     },
     editorview::{self, EditorInput, EditorRenderData, RenderRow},
+    error::{ClipboardError, ClipboardFailure},
     find::{self, FindResults, SelectionSnapshot},
     highlight::{HighlightProvider, SyntaxHighlighter, TokenSpan},
     keymap::{self, AppCommand, KeyInput, KeyModifiers},
     prompt::{self, PromptBuffer, PromptKeyEvent, PromptKind},
+    types::FindSession,
     view::{self, ViewportState},
 };
 
@@ -194,6 +196,11 @@ fn byte_from_utf16(text: &str, utf16_offset: usize) -> usize {
     text.len()
 }
 
+use backend::GpuiClipboard;
+mod backend;
+pub use runner::Shell;
+mod runner;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -307,10 +314,3 @@ mod tests {
         assert_eq!(editor.path(), None);
     }
 }
-
-mod types;
-use backend::GpuiClipboard;
-use types::FindSession;
-mod backend;
-pub use runner::Shell;
-mod runner;

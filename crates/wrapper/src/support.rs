@@ -119,7 +119,7 @@ impl RustSupport {
     pub(crate) fn file_stem(name: &str) -> String {
         match name {
             "HostGlue" => "host".to_owned(),
-            "SyntaxServiceGlue" => "syntax".to_owned(),
+            "SyntaxServiceGlue" => "syntaxglue".to_owned(),
             other => other
                 .chars()
                 .filter(|ch| *ch != '_')

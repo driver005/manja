@@ -11,8 +11,7 @@ use abi::{
 use crate::error::RuntimeError;
 use crate::manifest::PluginIds;
 
-pub(crate) use types::{CopiedPluginDescriptor, ValidatedLanguage};
-mod types;
+pub(crate) use crate::types::{CopiedPluginDescriptor, ValidatedLanguage};
 
 pub(crate) use reader::AbiReader;
 mod reader;

@@ -1,0 +1,19 @@
+[package]
+name = "jsonlang"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "jsonlang"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+abi = { path = "../abi" }
+tree-sitter-json = "=0.24.8"
+
+[dev-dependencies]
+tree-sitter = "=0.25.10"

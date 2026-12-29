@@ -25,7 +25,6 @@ impl<'a> TestsEmitter<'a> {
         let imports = quote! {
             mod callbacks;
             mod source;
-            mod types;
             mod host;
             mod syntax;
 
@@ -35,19 +34,20 @@ impl<'a> TestsEmitter<'a> {
             use crate::*;
             use callbacks::DescriptorCallbacks;
             use source::DescriptorSource;
-            use types::ExportDescriptor;
             use host::TestHost;
             use syntax::TestSyntax;
 
             static EXPORT_DESCRIPTOR: ExportDescriptor =
                 ExportDescriptor(ManjaPluginDescriptorV1::empty());
         };
+        let export_descriptor = self.export_descriptor_tokens();
         let constants_test = self.constants_test();
         let layout_test = self.layout_test();
         let empty_test = self.empty_test();
         let static_tests = self.root_static_tests();
         let tokens = quote! {
             #imports
+            #export_descriptor
             #constants_test
             #layout_test
             #empty_test
@@ -57,7 +57,6 @@ impl<'a> TestsEmitter<'a> {
         for (module, tokens) in [
             ("callbacks", self.descriptor_callbacks_tokens()),
             ("source", self.descriptor_source_tokens()),
-            ("types", self.export_descriptor_tokens()),
             ("host", self.test_host_tokens()),
             ("syntax", self.test_syntax_tokens()),
         ] {
@@ -795,8 +794,6 @@ impl<'a> TestsEmitter<'a> {
     fn export_descriptor_tokens(&self) -> TokenStream {
         let struct_keyword = syn::token::Struct::default();
         quote! {
-            #[allow(unused_imports)]
-            use super::*;
         pub(super) #struct_keyword ExportDescriptor(pub(super) ManjaPluginDescriptorV1);
 
         // SAFETY: the descriptor is immutable and only contains static pointers.

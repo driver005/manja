@@ -1,6 +1,6 @@
 use super::*;
 
-/// Hosts built-in and dynamically loaded C ABI plugins.
+/// Hosts dynamically loaded C ABI plugins discovered from manifests.
 pub struct PluginRuntime {
     pub(super) shared: std::sync::Arc<SharedHostState>,
     pub(super) documents: std::sync::Arc<InMemoryDocumentProvider>,
@@ -74,33 +74,62 @@ impl PluginRuntime {
         PluginManifest::from_file(manifest_path)
     }
 
-    /// Registers a statically linked plugin descriptor.
-    pub fn register_builtin(
-        &mut self,
-        descriptor: ManjaPluginDescriptorV1,
-    ) -> Result<(), RuntimeError> {
-        let (id, version) = PluginDescriptorValidator::validate_value(&descriptor)?;
-        let manifest = PluginManifest::for_builtin(
-            &id,
-            &version,
-            PluginKind::General,
-            ActivationPolicy::Explicit,
-            Vec::new(),
-            Vec::new(),
-        )?;
-        self.insert_plugin(manifest, descriptor, id, version)
-    }
-
-    /// Registers a built-in descriptor with an explicit manifest (dependencies,
-    /// activation policy, extensions).
-    pub fn register_builtin_with_manifest(
-        &mut self,
-        manifest: PluginManifest,
-        descriptor: ManjaPluginDescriptorV1,
-    ) -> Result<(), RuntimeError> {
-        manifest.validate_api_compatibility()?;
-        let (id, version) = PluginDescriptorValidator::validate_value(&descriptor)?;
-        self.insert_plugin(manifest, descriptor, id, version)
+    /// Loads every immediate plugin subdirectory containing `plugin.toml`.
+    ///
+    /// Subdirectories are visited in sorted path order and registered in the
+    /// inactive state. Entries that are not directories or that lack a
+    /// `plugin.toml` manifest are ignored. Returns the number of manifests
+    /// loaded.
+    pub fn load_plugins_dir(&mut self, directory: impl AsRef<Path>) -> Result<usize, RuntimeError> {
+        if self.shut_down {
+            return Err(RuntimeError::InvalidState {
+                message: "runtime is shut down".to_owned(),
+            });
+        }
+        let directory = directory.as_ref();
+        let metadata =
+            std::fs::metadata(directory).map_err(|error| RuntimeError::InvalidArgument {
+                message: format!(
+                    "plugin directory {} is unavailable: {error}",
+                    directory.display()
+                ),
+            })?;
+        if !metadata.is_dir() {
+            return Err(RuntimeError::InvalidArgument {
+                message: format!("plugin path {} is not a directory", directory.display()),
+            });
+        }
+        let entries =
+            std::fs::read_dir(directory).map_err(|error| RuntimeError::InvalidArgument {
+                message: format!(
+                    "failed to read plugin directory {}: {error}",
+                    directory.display()
+                ),
+            })?;
+        let mut subdirectories = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| RuntimeError::InvalidArgument {
+                message: format!(
+                    "failed to read plugin directory entry in {}: {error}",
+                    directory.display()
+                ),
+            })?;
+            let path = entry.path();
+            if path.is_dir() {
+                subdirectories.push(path);
+            }
+        }
+        subdirectories.sort();
+        let mut loaded = 0;
+        for subdirectory in subdirectories {
+            let manifest_path = subdirectory.join("plugin.toml");
+            if !manifest_path.is_file() {
+                continue;
+            }
+            self.load_manifest(&manifest_path)?;
+            loaded += 1;
+        }
+        Ok(loaded)
     }
 
     /// Loads a `plugin.toml`, loads its cdylib, validates its descriptor, and
@@ -123,9 +152,11 @@ impl PluginRuntime {
         let entry = manifest.entry.clone().ok_or_else(|| {
             RuntimeError::invalid_descriptor(None, "entry", "manifest has no entry")
         })?;
-        let copied = DescriptorLoader::load(&entry)?;
-        let id = copied.id.clone();
-        self.insert_plugin(manifest, copied.descriptor, copied.id, copied.version)?;
+        let loaded = PluginLibrary::load(&entry)?;
+        let id = loaded.descriptor.id.clone();
+        let descriptor = loaded.descriptor.descriptor;
+        let version = loaded.descriptor.version.clone();
+        self.insert_plugin(manifest, descriptor, id.clone(), version, loaded)?;
         Ok(id)
     }
 
@@ -135,6 +166,7 @@ impl PluginRuntime {
         descriptor: ManjaPluginDescriptorV1,
         descriptor_id: String,
         descriptor_version: String,
+        library: PluginLibrary,
     ) -> Result<(), RuntimeError> {
         if self.shut_down {
             return Err(RuntimeError::InvalidState {
@@ -176,6 +208,7 @@ impl PluginRuntime {
             PluginRecord {
                 manifest,
                 descriptor,
+                _library: library,
                 host,
                 active: false,
             },

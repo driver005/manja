@@ -1,11 +1,11 @@
 //! Plugin-runtime syntax highlighting for the GPUI editor view.
 //!
-//! [`SyntaxHighlighter`] owns a [`runtime::PluginRuntime`] with the static
-//! built-in plugins registered and activated, plus an
-//! [`AppDocumentProvider`] that serves immutable editor rope snapshots to the
-//! syntax plugin through the runtime host callbacks. It turns the visible-range
-//! runtime [`runtime::HighlightBatch`] into semantic [`TokenSpan`] values for
-//! each rendered line. Theme colors stay in [`crate::editorview`].
+//! [`SyntaxHighlighter`] owns a [`runtime::PluginRuntime`] initialized from the
+//! user-supplied plugin directory, plus an [`AppDocumentProvider`] that serves
+//! immutable editor rope snapshots to the syntax plugin through the runtime
+//! host callbacks. It turns the visible-range runtime
+//! [`runtime::HighlightBatch`] into semantic [`TokenSpan`] values for each
+//! rendered line. Theme colors stay in [`crate::editorview`].
 //!
 //! Sessions are created with the runtime [`runtime::SyntaxService`]. When a
 //! document version changes, the highlighter applies one incremental
@@ -20,7 +20,6 @@ use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
-use builtins::BuiltinPlugins;
 use editor::{Editor, Version};
 use runtime::{
     DocumentProvider as RuntimeDocumentProvider, HighlightBatch, PluginRuntime, RuntimeError,
@@ -256,6 +255,8 @@ pub trait HighlightProvider {
     ) -> Vec<TokenSpan>;
 }
 
+#[cfg(test)]
+mod fixture;
 #[cfg(test)]
 mod tests;
 

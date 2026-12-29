@@ -1,6 +1,6 @@
 use super::*;
 
-/// Validates plugin descriptors from static or dynamic sources.
+/// Validates plugin descriptors exported by dynamic plugin libraries.
 pub(crate) struct PluginDescriptorValidator;
 
 impl PluginDescriptorValidator {
@@ -69,13 +69,6 @@ impl PluginDescriptorValidator {
             ));
         }
         Ok((id, version))
-    }
-
-    /// Validates an owned descriptor value.
-    pub(crate) fn validate_value(
-        descriptor: &ManjaPluginDescriptorV1,
-    ) -> Result<(String, String), RuntimeError> {
-        Self::check_value(descriptor)
     }
 
     /// Validates a descriptor pointer exported by a dynamic library.

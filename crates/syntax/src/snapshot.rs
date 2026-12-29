@@ -9,12 +9,11 @@ use crate::highlight::HighlightBuilder;
 use crate::runtime::{LanguageRuntime, RuntimeResolver};
 use crate::text::{TextSnapshot, TextSnapshotExt};
 
-pub use types::{FoldRegion, HighlightId, HighlightSpan, OutlineItem};
-mod types;
+pub use crate::types::{FoldRegion, HighlightId, HighlightSpan, OutlineItem};
 pub use set::HighlightSet;
 mod set;
+use crate::types::SnapshotInner;
 pub use options::SnapshotOptions;
-use types::SnapshotInner;
 mod options;
 pub use result::SyntaxSnapshot;
 mod result;

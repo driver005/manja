@@ -186,5 +186,6 @@ impl<H: HostHandler> HostGlue<H> {
         }
     }
 }
-mod syntax;
-pub use syntax::*;
+#[path = "syntaxglue.rs"]
+mod syntaxglue;
+pub use syntaxglue::*;

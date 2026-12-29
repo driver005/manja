@@ -6,15 +6,14 @@ Current implementation window:
 
 1. Official GPUI application shell.
 2. Independent editing layer over `floem-editor-core`.
-3. C-ABI plugin runtime hosting a built-in tree-sitter syntax service and
-   built-in language plugins.
+3. C-ABI plugin runtime dynamically loading the tree-sitter syntax service and
+   per-language plugin cdylibs from a user-supplied plugin directory.
 4. Single-document GPUI editor view with file open/save, virtualized rendering,
    modal input, undo, scrolling, and visible-range syntax coloring through the
    runtime. Find and background syntax workers are pending.
 
-Out of scope: dynamic plugin loading in the app, LazyVim layer, LSP,
-completion, terminal, pickers, sessions, collaboration, and multi-buffer views.
-Dynamic plugin loading remains supported and tested in `runtime`.
+Out of scope: LazyVim layer, LSP, completion, terminal, pickers, sessions,
+collaboration, and multi-buffer views.
 
 ## Crates and dependency direction
 
@@ -27,34 +26,32 @@ abi/plugin.v1.toml  single hand-written ABI schema
 app (GPUI window/input/rendering, document provider, highlight host)
   ├── editor      UI-independent editing layer
   │     └── floem-editor-core -> floem_rope
-  ├── runtime     C-ABI plugin host, safe syntax/language/document API
-  │     └── abi
-  └── builtins    static built-in plugin descriptors only
-        ├── abi
-        ├── syntax
-        │     └── abi
-        └── languages
-              └── abi
+  └── runtime     dynamic C-ABI plugin host, safe syntax/language/document API
+        └── abi
+
+crates/syntax + crates/*lang   dynamically loaded cdylib plugins (not linked into app)
+  └── abi
+plugins/<name>/plugin.toml      runtime manifests supplied via `--plugins <dir>`
 ```
 
-`app` depends only on `editor`, `runtime`, and `builtins` plus GPUI; it has no
-direct dependency on `syntax`, `languages`, `abi`, or the `wrapper` generator.
-No raw FFI types are stored in `app`.
+`app` depends only on `editor` and `runtime` plus GPUI; it has no direct
+dependency on `syntax`, language plugin crates, `abi`, or the `wrapper`
+generator. No raw FFI types are stored in `app`.
 
 Rules:
 
-- `editor`, `runtime`, `syntax`, and `languages` do not depend on GPUI or
-  on Floem UI/renderer crates.
+- `editor`, `runtime`, `syntax`, and language plugin crates do not depend on
+  GPUI or on Floem UI/renderer crates.
 - GPUI types do not enter the editor, runtime, or plugin APIs. `editor` exposes
   Manja-owned document, command, selection, and viewport types.
 - Floem editor types remain inside `editor`.
 - `app` owns the window, key and mouse handling, the custom editor element,
   text shaping/rendering, and conversion from input to editor commands.
-- `syntax` and `languages` are plugins behind the versioned C ABI in
-  `include/manja/plugin.h`; `runtime` owns the host callbacks and copies
-  descriptor data. `abi/plugin.v1.toml` is the single source of truth; run
-  `cargo run -p wrapper -- generate` after schema changes and
-  `cargo run -p wrapper -- check` in gates.
+- `syntax` and every `*lang` crate are plugins behind the versioned C ABI in
+  `include/manja/plugin.h`; `runtime` owns the host callbacks, loaded library
+  handles, and copied descriptor data. `abi/plugin.v1.toml` is the single
+  source of truth; run `cargo run -p wrapper -- generate` after schema changes
+  and `cargo run -p wrapper -- check` in gates.
 - Syntax highlighting returns semantic spans. Theme colors stay in the app.
 
 ## Text and version flow
@@ -101,11 +98,12 @@ carry the version they were built from; stale results are discarded.
   process-global syntax plugin has a single active runtime. Dropping the shell
   drops the highlighter, which shuts the runtime down cleanly.
 - `SyntaxHighlighter` owns `PluginRuntime` and `Arc<AppDocumentProvider>`,
-  registers static `BuiltinPlugins::descriptors()`, activates all built-ins,
-  registers the document provider, and obtains a safe `runtime::SyntaxService`.
-  Registration, activation, missing-service, and plugin-call failures degrade
-  to plain text without crashing; the last error is surfaced in the status bar
-  when startup fails.
+  loads manifests from the user-supplied `--plugins <dir>` directory with
+  `PluginRuntime::load_plugins_dir`, activates all plugins, registers the
+  document provider, and obtains a safe `runtime::SyntaxService`. Loading,
+  activation, missing-service, and plugin-call failures degrade to plain text
+  without crashing; the last error is surfaced in the status bar when startup
+  fails.
 - On `prepare`, the highlighter publishes the current editor snapshot, detects
   the language with `PluginRuntime::find_language_by_path`, and creates or
   reopens a `runtime::SyntaxSession` on document, language, or version changes.

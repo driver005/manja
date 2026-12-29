@@ -5,6 +5,8 @@ use super::*;
 pub(crate) struct LanguageRegistry {
     pub(super) entries: HashMap<String, Box<StoredLanguage>>,
     pub(super) order: Vec<String>,
+    #[allow(clippy::vec_box)]
+    pub(super) retired: Vec<Box<StoredLanguage>>,
 }
 
 impl LanguageRegistry {
@@ -65,9 +67,7 @@ impl LanguageRegistry {
         self.find_by_extension(extension)
     }
 
-    #[allow(clippy::vec_box)]
-    pub(crate) fn remove_owner(&mut self, owner: &str) -> Vec<Box<StoredLanguage>> {
-        let mut removed = Vec::new();
+    pub(crate) fn retire_owner(&mut self, owner: &str) {
         let mut keep_order = Vec::with_capacity(self.order.len());
         for id in self.order.drain(..) {
             let belongs = self
@@ -76,24 +76,20 @@ impl LanguageRegistry {
                 .is_some_and(|entry| entry.owner == owner);
             if belongs {
                 if let Some(entry) = self.entries.remove(&id) {
-                    removed.push(entry);
+                    self.retired.push(entry);
                 }
             } else {
                 keep_order.push(id);
             }
         }
         self.order = keep_order;
-        removed
     }
 
-    #[allow(clippy::vec_box)]
-    pub(crate) fn drain_all(&mut self) -> Vec<Box<StoredLanguage>> {
-        let mut removed = Vec::with_capacity(self.entries.len());
+    pub(crate) fn retire_all(&mut self) {
         for id in self.order.drain(..) {
             if let Some(entry) = self.entries.remove(&id) {
-                removed.push(entry);
+                self.retired.push(entry);
             }
         }
-        removed
     }
 }

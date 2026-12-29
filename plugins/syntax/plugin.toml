@@ -1,0 +1,7 @@
+[plugin]
+id = "syntax.tree-sitter"
+version = "0.1.0"
+api_version = "1.0"
+kind = "syntax"
+entry = "../../target/debug/libsyntax.so"
+activation = "explicit"

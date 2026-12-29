@@ -5,8 +5,8 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::emit::c::HeaderEmitter;
 use crate::emit::glue::GlueEmitter;
+use crate::emit::header::HeaderEmitter;
 use crate::emit::rust::RustEmitter;
 use crate::emit::tests::TestsEmitter;
 use crate::error::GeneratorError;

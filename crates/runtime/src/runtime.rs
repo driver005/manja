@@ -8,19 +8,17 @@ use abi::{
 };
 use libloading::Library;
 
-use crate::abi::PluginDescriptorValidator;
 use crate::document::{DocumentProvider, InMemoryDocumentProvider};
 use crate::error::RuntimeError;
 use crate::host::{HostContext, LogEntry, SharedHostState};
 use crate::language::LanguageInfo;
-use crate::manifest::{ActivationPolicy, PluginKind, PluginManifest};
+use crate::manifest::{ActivationPolicy, PluginManifest};
 use crate::syntax::SyntaxService;
 
-pub use types::PluginInfo;
-mod types;
-use types::{PluginHost, PluginRecord};
+pub use crate::types::PluginInfo;
+use crate::types::{PluginHost, PluginRecord};
 
-use loader::DescriptorLoader;
-mod loader;
+pub(crate) use library::PluginLibrary;
+mod library;
 pub use plugin::PluginRuntime;
 mod plugin;

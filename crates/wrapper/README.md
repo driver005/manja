@@ -8,11 +8,11 @@ at `abi/plugin.v1.toml` and renders:
   `crates/abi/src/consts.rs`: crate root with helper impls and export macro,
   all Rust type declarations (ABI structs, marker structs, aliases, callback
   aliases), and all constants (`PluginAbi`, `ManjaStatus`, `EMPTY_STRING`)
-- `crates/abi/src/glue.rs` and per-glue modules (generated `HostHandler`/
-  `HostGlue` and `SyntaxServiceHandler`/`SyntaxServiceGlue` trampolines; one
-  behavior-bearing struct per file)
-- `crates/abi/src/tests.rs` and per-helper modules (generated layout,
-  constants, and glue tests)
+- `crates/abi/src/glue.rs` and `crates/abi/src/syntaxglue.rs` (generated
+  `HostHandler`/`HostGlue` and `SyntaxServiceHandler`/`SyntaxServiceGlue`
+  trampolines; one behavior-bearing struct per file)
+- `crates/abi/src/tests.rs` and per-helper test modules (generated layout,
+  constants, descriptor export, and glue tests)
 
 ```sh
 cargo run -p wrapper -- generate

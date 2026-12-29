@@ -4,6 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use editor::Mode;
 use runtime::PluginRuntime;
 
+use super::fixture::PluginFixture;
 use super::*;
 
 static RUNTIME_LOCK: Mutex<()> = Mutex::new(());
@@ -96,8 +97,9 @@ fn syntax_highlighter_colors_visible_rust_line() {
     let _guard = RUNTIME_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let file = TempFile::new("rs", "fn main() { let value = 42; }\n");
     let editor = file.editor();
+    let plugin = PluginFixture::new();
 
-    let mut highlighter = SyntaxHighlighter::new();
+    let mut highlighter = SyntaxHighlighter::new(plugin.path());
     assert!(
         highlighter.has_syntax_service(),
         "{:?}",
@@ -121,7 +123,8 @@ fn unknown_extension_renders_plain_text() {
     let _guard = RUNTIME_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let file = TempFile::new("unknownmanja", "fn main() { let value = 42; }\n");
     let editor = file.editor();
-    let mut highlighter = SyntaxHighlighter::new();
+    let plugin = PluginFixture::new();
+    let mut highlighter = SyntaxHighlighter::new(plugin.path());
     highlighter.prepare(&editor, 0..editor.rope().len());
     let line = editor.line(0).expect("first line");
     assert!(
@@ -149,8 +152,9 @@ fn language_and_document_switch_reopens_sessions_and_evicts_old_documents() {
     let json_file = TempFile::new("json", "{\"value\": 42}\n");
     let rust_editor = rust_file.editor();
     let json_editor = json_file.editor();
+    let plugin = PluginFixture::new();
 
-    let mut highlighter = SyntaxHighlighter::new();
+    let mut highlighter = SyntaxHighlighter::new(plugin.path());
     highlighter.prepare(&rust_editor, 0..rust_editor.rope().len());
     assert!(highlighter.language.as_deref() == Some("rust"));
     assert_eq!(highlighter.document, Some(rust_editor.id().get()));
@@ -186,7 +190,8 @@ fn snapshot_publish_evicts_old_versions_and_incremental_edit_stays_correct() {
     let file = TempFile::new("rs", "");
     let mut editor = file.editor();
     editor.set_mode(Mode::Insert);
-    let mut highlighter = SyntaxHighlighter::new();
+    let plugin = PluginFixture::new();
+    let mut highlighter = SyntaxHighlighter::new(plugin.path());
     let document = editor.id().get();
 
     highlighter.prepare(&editor, 0..editor.rope().len());
@@ -235,11 +240,31 @@ fn missing_syntax_service_falls_back_to_plain_text() {
 }
 
 #[test]
+fn missing_plugin_directory_falls_back_to_plain_text() {
+    let _guard = RUNTIME_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let file = TempFile::new("rs", "fn main() {}\n");
+    let editor = file.editor();
+    let missing = file.path.with_extension("missing-plugins");
+    let mut highlighter = SyntaxHighlighter::new(&missing);
+    assert!(!highlighter.has_syntax_service());
+    assert!(highlighter.error().is_some());
+    highlighter.prepare(&editor, 0..editor.rope().len());
+    let line = editor.line(0).expect("line");
+    assert!(
+        highlighter
+            .spans(editor.version(), 0, 0, &line.text)
+            .is_empty()
+    );
+    assert!(highlighter.error().is_some());
+}
+
+#[test]
 fn shut_down_runtime_clears_spans_without_panicking() {
     let _guard = RUNTIME_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let file = TempFile::new("rs", "fn main() { let value = 42; }\n");
     let editor = file.editor();
-    let mut highlighter = SyntaxHighlighter::new();
+    let plugin = PluginFixture::new();
+    let mut highlighter = SyntaxHighlighter::new(plugin.path());
     highlighter.prepare(&editor, 0..editor.rope().len());
     let line = editor.line(0).expect("line");
     assert!(
@@ -265,7 +290,8 @@ fn reset_releases_document_snapshots_but_keeps_runtime_alive() {
     let second_file = TempFile::new("rs", "fn second() {}\n");
     let first = first_file.editor();
     let second = second_file.editor();
-    let mut highlighter = SyntaxHighlighter::new();
+    let plugin = PluginFixture::new();
+    let mut highlighter = SyntaxHighlighter::new(plugin.path());
     highlighter.prepare(&first, 0..first.rope().len());
     let first_id = first.id().get();
     assert!(highlighter.document_provider().contains(first_id, 0));

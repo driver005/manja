@@ -68,7 +68,7 @@ mod search;
 mod types;
 
 pub use editor::Editor;
-pub use error::EditorError;
+pub use error::{EditDeltaError, EditorError, StaleSearchMatch};
 /// Persistent rope type shared with the Floem editor core and syntax layer.
 ///
 /// This is a re-export of `floem_editor_core::rope::Rope`
@@ -76,7 +76,7 @@ pub use error::EditorError;
 pub use floem_editor_core::rope::Rope;
 pub use search::SearchMatches;
 pub use types::{
-    Command, CommandResult, DisplayLine, DocumentId, EditDelta, EditDeltaError, LineEnding, Mode,
-    Motion, SearchMatch, SearchOptions, SelectionInfo, StaleSearchMatch, TextPosition, TextRange,
-    TextSnapshot, Version, Viewport, VisualMode,
+    Command, CommandResult, DisplayLine, DocumentId, EditDelta, LineEnding, Mode, Motion,
+    SearchMatch, SearchOptions, SelectionInfo, TextPosition, TextRange, TextSnapshot, Version,
+    Viewport, VisualMode,
 };

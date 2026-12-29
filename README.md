@@ -15,8 +15,8 @@ vendored editor source.
 - **Editor model:** `floem-editor-core` + `floem_rope` (MIT / Apache-2.0),
   wrapped by the project-owned `editor` crate. No Floem UI is linked.
 - **Syntax:** official `tree-sitter` + `tree-sitter-highlight` (MIT).
-- **Languages:** project-owned metadata and permissively licensed query
-  assets.
+- **Plugins:** `syntax` plus one C-ABI language plugin crate per bundled
+  language, each with its own grammar pin, query assets, and manifest.
 - **Plugin ABI:** one hand-written schema (`abi/plugin.v1.toml`) rendered by the
   generator-only `wrapper` crate into `include/manja/plugin.h` and the generated
   `abi` contract crate.
@@ -26,17 +26,18 @@ abi/plugin.v1.toml -> wrapper (generator) -> include/manja/plugin.h + crates/abi
 
 app (GPUI)
   ├── editor    -> floem-editor-core -> floem_rope
-  ├── runtime   -> C-ABI plugin host (languages, syntax service, document provider)
-  │     └── abi
-  └── builtins  -> syntax + languages (static plugin descriptors only)
-        ├── abi
-        ├── syntax   -> abi
-        └── languages -> abi
+  └── runtime   -> C-ABI dynamic plugin host (languages, syntax service, document provider)
+        └── abi
+
+plugins/ (manifests for dynamic cdylib plugins)
+  ├── syntax        -> crates/syntax
+  └── <language>    -> crates/<language>lang
 ```
 
-`app` has no direct dependency on `syntax`, `languages`, `abi`, or the
-`wrapper` generator; it talks to syntax and language plugins only through
-`runtime`, with static built-in descriptors aggregated by `builtins`.
+`app` has no direct dependency on `syntax`, language plugin crates, `abi`, or
+the `wrapper` generator. It loads plugins at startup with `--plugins <dir>`
+through `runtime`; every syntax/language plugin is a `cdylib` behind the
+versioned C ABI.
 
 ## Workspace
 
@@ -45,12 +46,12 @@ abi/        Hand-written ABI schema (`plugin.v1.toml`)
 crates/
   app/        GPUI binary, window, editor view, document provider, highlight host
   abi/        Generated Rust ABI contract crate (types, constants, glue)
-  builtins/   Static built-in plugin descriptor aggregator
-  runtime/    C-ABI plugin host and safe syntax/language API
+  runtime/    Dynamic C-ABI plugin host and safe syntax/language API
   editor/     Manja-owned editor API over Floem's editor core
-  syntax/     Incremental parsing and highlighting plugin
-  languages/  Language plugin descriptors and query assets
+  syntax/     Generic incremental parsing/highlighting syntax plugin
+  *lang/      One language plugin crate per bundled language
   wrapper/    ABI generator tool (`cargo run -p wrapper -- generate|check`)
+plugins/      Checked-in plugin.toml manifests for the workspace plugins
 ```
 
 ## Development
@@ -61,8 +62,9 @@ cargo run -p wrapper -- check
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-cargo run -p app
-MANJA_SMOKE_FRAMES=3 xvfb-run -a cargo run -p app -- path/to/file
+cargo build --workspace
+cargo run -p app -- --plugins plugins
+MANJA_SMOKE_FRAMES=3 xvfb-run -a cargo run -p app -- --plugins plugins path/to/file
 ```
 
 Edit `abi/plugin.v1.toml`, not generated files. `include/manja/plugin.h` and
@@ -78,11 +80,13 @@ first-party crate. See `docs/architecture.md` for boundaries and
   `MANJA_SMOKE_TRIGGER`; the Escape smoke trigger dispatches the explicit Quit
   action, while a keyboard Escape changes editor mode).
 - Independent editor layer over Floem's editor core.
-- Tree-sitter incremental syntax and built-in language registry.
-- Single-document GPUI editor view over `editor`: the first CLI argument
-  opens a file and errors to stderr on failure, otherwise the app starts
-  untitled; Ctrl/Cmd+S saves; header, window title, and status bar show path,
-  mode, Ln/Col, version, and clean/modified state.
+- Tree-sitter incremental syntax and dynamic per-language plugins loaded from
+  the user-supplied `--plugins <dir>` directory at startup.
+- Single-document GPUI editor view over `editor`: `--plugins <dir>` supplies
+  the plugin directory, the optional positional file argument opens a file and
+  errors to stderr on failure, otherwise the app starts untitled; Ctrl/Cmd+S
+  saves; header, window title, and status bar show path, mode, Ln/Col, version,
+  and clean/modified state.
 - The editor surface is one custom GPUI canvas that shapes and paints only the
   visible logical lines plus overscan (gutter, monospace text, caret, selection,
   and current-line highlight). Cursor movement, wheel/PageUp/PageDown, and window
@@ -93,17 +97,17 @@ first-party crate. See `docs/architecture.md` for boundaries and
   A configurable table in `crates/app/src/keymap.rs` maps keys to
   `editor::Command` where possible.
 - Syntax coloring is wired through `SyntaxHighlighter` and the C-ABI plugin
-  runtime: the app registers static built-in plugins from `builtins`, activates
-  the syntax service, and serves bounded immutable editor rope snapshots to the
-  plugin through `AppDocumentProvider`. Visible lines are highlighted from the
-  runtime `HighlightBatch`, with capture names mapped to semantic token classes
-  and app-owned theme colors. Single safe edit deltas use incremental session
-  updates; other revisions reopen the session and reparse.
+  runtime: the app loads manifests and `cdylib`s from `--plugins <dir>`,
+  activates the syntax service, and serves bounded immutable editor rope
+  snapshots to the plugin through `AppDocumentProvider`. Visible lines are
+  highlighted from the runtime `HighlightBatch`, with capture names mapped to
+  semantic token classes and app-owned theme colors. Single safe edit deltas
+  use incremental session updates; other revisions reopen the session and
+  reparse.
 
 Not yet implemented in the app: Ctrl/Cmd+Shift+S (save-as), file picker/open
 command, mouse click-to-place-cursor, touches/operators/multi-key sequences,
 async file I/O, find, and background syntax workers.
 
-Out of scope for now: dynamic plugin loading in the app, LazyVim-style modal
-layer, LSP, completion, terminal, pickers, sessions, collaboration, and
-multi-buffer views. Dynamic plugin loading remains covered by `runtime` tests.
+Out of scope for now: LazyVim-style modal layer, LSP, completion, terminal,
+pickers, sessions, collaboration, and multi-buffer views.

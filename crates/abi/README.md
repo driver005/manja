@@ -13,7 +13,8 @@ The crate contains:
   `EMPTY_STRING`
 - `src/lib.rs`: crate root re-exports, `ManjaString` helpers, descriptor
   `empty()`/`new()` constructors, and the `export_plugin_descriptor!` macro
-- Generated glue: `HostHandler`/`HostGlue<H>` for host callback tables and
+- `src/glue.rs` and `src/syntaxglue.rs`: generated glue with
+  `HostHandler`/`HostGlue<H>` for host callback tables and
   `SyntaxServiceHandler`/`SyntaxServiceGlue<H>` for plugin syntax vtables.
   Trampolines dispatch through the raw context pointer and catch panics
   (`MANJA_ERR_INTERNAL` for i32 callbacks, guarded ignore for void callbacks).

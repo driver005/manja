@@ -1,0 +1,7 @@
+[plugin]
+id = "language.css"
+version = "0.1.0"
+api_version = "1.0"
+kind = "language"
+entry = "../../target/debug/libcsslang.so"
+activation = "explicit"

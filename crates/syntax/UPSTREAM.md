@@ -5,7 +5,7 @@ workspace. No Zed source, Lapce application code, or GPL editor implementation
 is copied here.
 
 `syntax` builds as an `rlib` plus a `cdylib` C ABI plugin with ID
-`syntax.tree-sitter`. It does not depend on `languages`, the plugin runtime,
+`syntax.tree-sitter`. It does not depend on any language plugin crate, the plugin runtime,
 or GPUI. Language IDs, grammar pointers, and query text arrive only through the
 host-owned `ManjaLanguageDescriptorV1` returned by `host->find_language`.
 
@@ -31,8 +31,8 @@ They are not linked into the syntax plugin path.
 | `tree-sitter-md` (default features off) | `tree-sitter-md = 0.5.4` | MIT | Markdown injection fixture |
 
 Query assets in production are not duplicated here; they come from the host
-language descriptor (including their MIT license notices under
-`crates/languages/assets/licenses/`). The fixture grammars use the MIT-licensed
+language descriptor (including their MIT license notices in the owning
+`crates/<language>lang/assets/licenses/` plugin crate). The fixture grammars use the MIT-licensed
 official `tree-sitter-*` crates.
 
 ## Grammar ABI note

@@ -20,7 +20,7 @@ pub struct LogEntry {
     pub message: String,
 }
 
-/// Document provider slot: built-in in-memory storage or a host-supplied provider.
+/// Document provider slot: default in-memory storage or a host-supplied provider.
 enum ProviderSlot {
     InMemory(Arc<InMemoryDocumentProvider>),
     Custom(Arc<dyn DocumentProvider>),

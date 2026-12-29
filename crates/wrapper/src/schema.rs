@@ -7,6 +7,13 @@ use serde::Deserialize;
 
 use crate::consts::REQUIRED_STRUCTS;
 use crate::error::GeneratorError;
+use crate::outputs::Outputs;
+use crate::types::NameTables;
+
+pub use crate::types::{
+    CallbackDef, Constant, FieldDef, InterfaceCallback, InterfaceDef, ParamDef, StatusCode,
+    StructDef, TypeAliasDef,
+};
 
 /// Root schema document from `abi/plugin.v1.toml`.
 #[derive(Debug, Clone, Deserialize)]
@@ -1000,12 +1007,3 @@ impl Schema {
         Ok(())
     }
 }
-
-pub use outputs::Outputs;
-mod outputs;
-use types::NameTables;
-mod types;
-pub use types::{
-    CallbackDef, Constant, FieldDef, InterfaceCallback, InterfaceDef, ParamDef, StatusCode,
-    StructDef, TypeAliasDef,
-};

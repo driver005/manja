@@ -44,12 +44,20 @@ static int32_t c_create_session(void *instance,
                                 uint64_t version,
                                 ManjaSyntaxSession *out_session) {
     (void)instance;
-    if (!host || !host->host || !host->document_length || !out_session ||
-        language_id.data == NULL) {
+    if (!host || !host->host || !host->document_length || !host->find_language ||
+        !out_session || language_id.data == NULL) {
         return MANJA_ERR_INVALID_ARGUMENT;
     }
     if (language_id.len != 9u || memcmp(language_id.data, "c_fixture", 9u) != 0) {
         return MANJA_ERR_NOT_FOUND;
+    }
+    const ManjaLanguageDescriptorV1 *found = NULL;
+    int32_t find_status =
+        host->find_language(host->host, (ManjaString)MANJA_STR("c_fixture"), &found);
+    if (find_status != MANJA_OK || found == NULL || found->get_grammar == NULL ||
+        found->get_grammar != c_get_grammar ||
+        found->get_grammar() != &grammar_marker) {
+        return MANJA_ERR_INTERNAL;
     }
     uint64_t length = 0;
     int32_t status = host->document_length(host->host, document, version, &length);
@@ -191,7 +199,9 @@ static int32_t c_activate(const ManjaHostApiV1 *host) {
     ManjaString query_id = MANJA_STR("c_fixture");
     status = host->find_language(host->host, query_id, &found);
     if (status != MANJA_OK || found == NULL || found->id.len != 9u ||
-        memcmp(found->id.data, "c_fixture", 9u) != 0) {
+        memcmp(found->id.data, "c_fixture", 9u) != 0 ||
+        found->get_grammar != c_get_grammar ||
+        found->get_grammar() != &grammar_marker) {
         return MANJA_ERR_INTERNAL;
     }
 

@@ -17,8 +17,7 @@ use crate::runtime::{LanguageRuntime, RuntimeResolver};
 use crate::session::SyntaxSession;
 use crate::text::TextSnapshot;
 
-/// Static metadata and lifecycle entry points for the `syntax.tree-sitter`
-/// plugin.
+/// Metadata and lifecycle entry points for the `syntax.tree-sitter` plugin.
 pub struct SyntaxPlugin;
 
 impl SyntaxPlugin {
@@ -178,9 +177,8 @@ mod tests {
     }
 }
 
-use types::{CoreState, PluginDescriptorStorage};
-mod types;
+use crate::types::{CoreState, PluginDescriptorStorage};
 use core::PluginCore;
 mod core;
-use session::FfiSession;
+pub(crate) use session::FfiSession;
 mod session;

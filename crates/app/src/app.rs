@@ -1,6 +1,6 @@
 //! Application startup and deterministic smoke-run scheduling.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, path::PathBuf, rc::Rc};
 
 use editor::Editor;
 use gpui::{App, AppContext, QuitMode, Window};
@@ -11,12 +11,12 @@ use crate::{
     smoke::{SmokeConfig, SmokeTrigger},
 };
 
-/// Run the Manja window with the loaded editor document.
+/// Runs the Manja window with the loaded editor document and plugin directory.
 ///
 /// With `smoke == None` this runs the normal interactive event loop. With a
 /// [`SmokeConfig`] the window opens, waits for the requested number of painted
 /// frames, triggers the configured exit path, and returns cleanly.
-pub fn run(smoke: Option<SmokeConfig>, editor: Editor) -> Result<(), String> {
+pub fn run(smoke: Option<SmokeConfig>, editor: Editor, plugin_dir: PathBuf) -> Result<(), String> {
     let startup_error: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let error_slot = Rc::clone(&startup_error);
 
@@ -36,7 +36,7 @@ pub fn run(smoke: Option<SmokeConfig>, editor: Editor) -> Result<(), String> {
                 if let Some(smoke) = smoke {
                     schedule_smoke(window, smoke);
                 }
-                cx.new(|cx| Shell::new(window, cx, editor))
+                cx.new(|cx| Shell::new(window, cx, editor, plugin_dir))
             });
 
             cx.spawn(async move |cx| {

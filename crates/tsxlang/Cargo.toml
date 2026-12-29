@@ -1,0 +1,19 @@
+[package]
+name = "tsxlang"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "tsxlang"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+abi = { path = "../abi" }
+tree-sitter-typescript = "=0.23.2"
+
+[dev-dependencies]
+tree-sitter = "=0.25.10"

@@ -10,13 +10,16 @@ mod consts;
 mod emit;
 mod error;
 mod generator;
+mod outputs;
 mod schema;
 mod support;
+mod types;
 
 pub use cli::Cli;
 pub use error::GeneratorError;
 pub use generator::Generator;
+pub use outputs::Outputs;
 pub use schema::{
     AbiType, CallbackDef, Constant, ConstantValue, FieldDef, InterfaceCallback, InterfaceDef,
-    Outputs, ParamDef, Scalar, Schema, StatusCode, StructDef, TypeAliasDef,
+    ParamDef, Scalar, Schema, StatusCode, StructDef, TypeAliasDef,
 };

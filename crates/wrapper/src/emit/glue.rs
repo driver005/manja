@@ -34,6 +34,7 @@ impl<'a> GlueEmitter<'a> {
             } else {
                 let module = RustSupport::file_stem(&interface.glue_name);
                 let module_ident = format_ident!("{}", module);
+                let module_file = format!("{module}.rs");
                 let mut tokens = TokenStream::new();
                 tokens.extend(quote! {
                     #[allow(unused_imports)]
@@ -41,10 +42,11 @@ impl<'a> GlueEmitter<'a> {
                 });
                 tokens.extend(glue);
                 files.push((
-                    RustSupport::module_path(&root_path, true, &module),
+                    RustSupport::module_path(&root_path, false, &module),
                     RustSupport::finish(tokens)?,
                 ));
                 modules.push(quote! {
+                    #[path = #module_file]
                     mod #module_ident;
                     pub use #module_ident::*;
                 });

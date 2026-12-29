@@ -13,12 +13,18 @@
 - No plugin unloading or hot reload. Plugin libraries stay loaded for the
   process lifetime.
 - No GPUI, Floem, or tree-sitter Rust types cross the C ABI.
-- Crate names have no project prefix: `app`, `editor`, `syntax`, `languages`,
-  `wrapper`, `runtime`.
+- Crate names have no project prefix: `app`, `editor`, `syntax`, `wrapper`, `runtime`;
+  language plugins use `<language>lang`.
 - Keep one struct per file for behavior-bearing types.
-- Files containing only type definitions with no custom functions belong
-  together in their module's `types.rs`.
-- All constants belong in the crate-level `src/consts.rs`. `const fn` methods
-  and `static` items stay with their owning module.
+- Keep exactly one `src/types.rs` per crate at the crate root. Files containing
+  only type definitions with no custom functions go there; do not create
+  nested `types.rs` files.
+- Keep exactly one `src/consts.rs` per crate at the crate root. All constants
+  belong there; `const fn` methods and `static` items stay with their owning
+  module.
+- Keep crate errors in one `src/error.rs` or one `src/error/` folder at the
+  crate root; do not scatter error modules through other folders.
+- Do not keep a directory that contains only one file; fold its contents into
+  the parent module.
 - Keep file names to one word and avoid underscores.
 - Do not repeat the parent module name in child file names (use `host/context.rs`, not `host/host_context.rs`).

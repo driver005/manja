@@ -4,7 +4,6 @@ mod callbacks;
 mod host;
 mod source;
 mod syntax;
-mod types;
 use crate::*;
 use callbacks::DescriptorCallbacks;
 use host::TestHost;
@@ -12,8 +11,9 @@ use source::DescriptorSource;
 use std::mem::{offset_of, size_of};
 use std::sync::atomic::Ordering;
 use syntax::TestSyntax;
-use types::ExportDescriptor;
 static EXPORT_DESCRIPTOR: ExportDescriptor = ExportDescriptor(ManjaPluginDescriptorV1::empty());
+pub(super) struct ExportDescriptor(pub(super) ManjaPluginDescriptorV1);
+unsafe impl Sync for ExportDescriptor {}
 #[test]
 fn abi_constants_and_header_match_schema() {
     assert!(PluginAbi::HEADER.starts_with("// @generated"));

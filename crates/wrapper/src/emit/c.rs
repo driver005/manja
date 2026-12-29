@@ -1,17 +1,12 @@
-//! C header emitter.
-
-use crate::error::GeneratorError;
-use crate::schema::{
-    AbiType, CallbackDef, ConstantValue, ParamDef, Schema, StructDef, TypeAliasDef,
-};
+//! Append-only C source writer.
 
 /// Append-only line writer for generated C source.
-struct SourceWriter {
+pub(super) struct SourceWriter {
     output: String,
 }
 
 impl SourceWriter {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             output: String::new(),
         }
@@ -21,16 +16,16 @@ impl SourceWriter {
         self.output.push_str(text);
     }
 
-    fn line(&mut self, text: &str) {
+    pub(super) fn line(&mut self, text: &str) {
         self.push(text);
         self.output.push('\n');
     }
 
-    fn blank(&mut self) {
+    pub(super) fn blank(&mut self) {
         self.output.push('\n');
     }
 
-    fn indent(&mut self, level: usize, text: &str) {
+    pub(super) fn indent(&mut self, level: usize, text: &str) {
         for _ in 0..level {
             self.push("    ");
         }
@@ -38,10 +33,7 @@ impl SourceWriter {
         self.output.push('\n');
     }
 
-    fn into_string(self) -> String {
+    pub(super) fn into_string(self) -> String {
         self.output
     }
 }
-
-pub use header::HeaderEmitter;
-mod header;

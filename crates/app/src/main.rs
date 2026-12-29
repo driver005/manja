@@ -6,17 +6,21 @@ mod commands;
 mod consts;
 mod document;
 mod editorview;
+mod error;
 mod find;
 mod highlight;
 mod keymap;
+mod options;
 mod prompt;
 mod shell;
 mod smoke;
+mod types;
 mod view;
 
-use std::{path::PathBuf, process::ExitCode};
+use std::process::ExitCode;
 
 use editor::Editor;
+use options::Options;
 use smoke::SmokeConfig;
 
 fn main() -> ExitCode {
@@ -28,21 +32,27 @@ fn main() -> ExitCode {
         }
     };
 
-    let editor = match std::env::args_os().nth(1) {
-        Some(argument) => {
-            let path = PathBuf::from(argument);
-            match Editor::open_file(&path) {
-                Ok(editor) => editor,
-                Err(error) => {
-                    eprintln!("manja: failed to open {}: {error}", path.display());
-                    return ExitCode::FAILURE;
-                }
-            }
+    let options = match Options::parse(std::env::args_os().skip(1)) {
+        Ok(options) => options,
+        Err(error) => {
+            eprintln!("manja: {error}");
+            return ExitCode::from(2);
         }
+    };
+    let Options { plugin_dir, file } = options;
+
+    let editor = match file {
+        Some(path) => match Editor::open_file(&path) {
+            Ok(editor) => editor,
+            Err(error) => {
+                eprintln!("manja: failed to open {}: {error}", path.display());
+                return ExitCode::FAILURE;
+            }
+        },
         None => Editor::new(""),
     };
 
-    match app::run(smoke, editor) {
+    match app::run(smoke, editor, plugin_dir) {
         Ok(()) => {
             if let Some(smoke) = smoke {
                 println!(

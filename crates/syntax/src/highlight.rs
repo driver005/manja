@@ -341,5 +341,4 @@ impl HighlightBuilder {
     }
 }
 
-use types::InjectionJob;
-mod types;
+use crate::types::InjectionJob;

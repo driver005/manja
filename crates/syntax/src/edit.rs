@@ -66,5 +66,115 @@ impl ByteEdit {
     }
 }
 
-pub use text::TextEdit;
-mod text;
+/// A complete tree-sitter-compatible edit with byte offsets and line/column
+/// positions in the old and new text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextEdit {
+    /// Start byte in both old and new text.
+    pub start_byte: usize,
+    /// End byte of replaced text in the old text.
+    pub old_end_byte: usize,
+    /// End byte of replacement text in the new text.
+    pub new_end_byte: usize,
+    /// Line/column position of `start_byte`.
+    pub start_position: LineColumn,
+    /// Line/column position of `old_end_byte` in the old text.
+    pub old_end_position: LineColumn,
+    /// Line/column position of `new_end_byte` in the new text.
+    pub new_end_position: LineColumn,
+}
+
+impl TextEdit {
+    /// Derives positions for a byte edit from old and new text snapshots.
+    ///
+    /// The caller must keep the pre-edit snapshot available for the duration
+    /// of this call. No copy of either document is retained.
+    pub fn from_byte_edit(
+        edit: ByteEdit,
+        old_text: &(impl TextSnapshot + ?Sized),
+        new_text: &(impl TextSnapshot + ?Sized),
+    ) -> Result<Self, SyntaxError> {
+        let expected_new_len = edit.validate(old_text.len())?;
+        if expected_new_len != new_text.len() {
+            return Err(SyntaxError::InvalidEdit(format!(
+                "edit implies new length {expected_new_len}, but new text has length {}",
+                new_text.len()
+            )));
+        }
+        if !old_text.is_char_boundary(edit.start_byte)
+            || !old_text.is_char_boundary(edit.old_end_byte)
+            || !new_text.is_char_boundary(edit.start_byte)
+            || !new_text.is_char_boundary(edit.new_end_byte)
+        {
+            return Err(SyntaxError::InvalidEdit(
+                "edit offsets do not fall on UTF-8 character boundaries".into(),
+            ));
+        }
+        let start_position = old_text.point_at(edit.start_byte);
+        let old_end_position = old_text.point_at(edit.old_end_byte);
+        let new_end_position = new_text.point_at(edit.new_end_byte);
+        if start_position > old_end_position {
+            return Err(SyntaxError::InvalidEdit(
+                "edit start position is after old end position".into(),
+            ));
+        }
+        Ok(Self {
+            start_byte: edit.start_byte,
+            old_end_byte: edit.old_end_byte,
+            new_end_byte: edit.new_end_byte,
+            start_position,
+            old_end_position,
+            new_end_position,
+        })
+    }
+
+    pub(crate) fn to_input_edit(self) -> tree_sitter::InputEdit {
+        tree_sitter::InputEdit {
+            start_byte: self.start_byte,
+            old_end_byte: self.old_end_byte,
+            new_end_byte: self.new_end_byte,
+            start_position: self.start_position.to_point(),
+            old_end_position: self.old_end_position.to_point(),
+            new_end_position: self.new_end_position.to_point(),
+        }
+    }
+
+    /// Validates this edit against the old text length and the new text
+    /// snapshot.
+    pub(crate) fn validate_against(
+        &self,
+        old_len: usize,
+        new_text: &(impl TextSnapshot + ?Sized),
+    ) -> Result<(), SyntaxError> {
+        let byte_edit = ByteEdit::new(self.start_byte, self.old_end_byte, self.new_end_byte);
+        let expected_new_len = byte_edit.validate(old_len)?;
+        if expected_new_len != new_text.len() {
+            return Err(SyntaxError::TextLengthMismatch {
+                expected: expected_new_len,
+                actual: new_text.len(),
+            });
+        }
+        if !new_text.is_char_boundary(self.start_byte)
+            || !new_text.is_char_boundary(self.new_end_byte)
+        {
+            return Err(SyntaxError::InvalidEdit(
+                "edit offsets do not fall on UTF-8 character boundaries in new text".into(),
+            ));
+        }
+        if self.start_position > self.old_end_position
+            || self.start_position > self.new_end_position
+        {
+            return Err(SyntaxError::InvalidEdit(
+                "edit positions are not monotonic".into(),
+            ));
+        }
+        if new_text.point_at(self.start_byte) != self.start_position
+            || new_text.point_at(self.new_end_byte) != self.new_end_position
+        {
+            return Err(SyntaxError::InvalidEdit(
+                "edit positions do not match the new text snapshot".into(),
+            ));
+        }
+        Ok(())
+    }
+}

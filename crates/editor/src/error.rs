@@ -4,6 +4,8 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
+use crate::types::Version;
+
 /// Errors returned by document file operations.
 #[derive(Debug)]
 pub enum EditorError {
@@ -58,3 +60,67 @@ impl std::error::Error for EditorError {
         }
     }
 }
+
+/// Error returned by [`Editor::edits_since`](crate::Editor::edits_since).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditDeltaError {
+    /// The requested version is newer than the editor's current version.
+    FutureVersion {
+        /// Version requested by the caller.
+        requested: Version,
+        /// Current editor version.
+        current: Version,
+    },
+    /// The requested version predates the retained edit-delta history.
+    HistoryUnavailable {
+        /// Version requested by the caller.
+        requested: Version,
+        /// Oldest version for which complete history is still retained.
+        oldest_available: Version,
+        /// Current editor version.
+        current: Version,
+    },
+}
+
+impl fmt::Display for EditDeltaError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::FutureVersion { requested, current } => write!(
+                f,
+                "requested version {requested} is newer than current version {current}"
+            ),
+            Self::HistoryUnavailable {
+                requested,
+                oldest_available,
+                current,
+            } => write!(
+                f,
+                "edit deltas since version {requested} are unavailable; history starts at \
+                 version {oldest_available} (current {current}); take a fresh snapshot"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for EditDeltaError {}
+
+/// Error returned when trying to apply a stale or invalid search match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StaleSearchMatch {
+    /// Version the search match was computed at.
+    pub match_version: Version,
+    /// Current editor version.
+    pub current_version: Version,
+}
+
+impl fmt::Display for StaleSearchMatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "search match is stale: found at version {}, current version is {}",
+            self.match_version, self.current_version
+        )
+    }
+}
+
+impl std::error::Error for StaleSearchMatch {}

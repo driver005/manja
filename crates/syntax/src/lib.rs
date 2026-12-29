@@ -50,6 +50,7 @@ mod runtime;
 mod session;
 mod snapshot;
 mod text;
+mod types;
 
 pub use edit::{ByteEdit, TextEdit};
 pub use error::SyntaxError;

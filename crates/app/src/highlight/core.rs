@@ -1,3 +1,5 @@
+use std::path::Path;
+
 use super::*;
 
 /// Plugin-runtime-backed highlight provider for the visible editor range.
@@ -15,27 +17,21 @@ pub struct SyntaxHighlighter {
     pub(super) last_error: Option<String>,
 }
 
-impl Default for SyntaxHighlighter {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl SyntaxHighlighter {
-    /// Creates a highlighter with the built-in plugins registered, activated,
-    /// and connected to an app document provider.
+    /// Creates a highlighter from plugins discovered in `plugin_dir`, connected
+    /// to an app document provider.
     ///
-    /// Registration, activation, or missing-service failures degrade to plain
+    /// Plugin loading, activation, or missing-service failures degrade to plain
     /// text rendering and are recorded in [`Self::error`]; they never panic.
     #[must_use]
-    pub fn new() -> Self {
+    pub fn new(plugin_dir: impl AsRef<Path>) -> Self {
         let provider = Arc::new(AppDocumentProvider::new());
         let mut runtime = PluginRuntime::new();
         let provider_handle: Arc<dyn RuntimeDocumentProvider> = provider.clone();
         runtime.register_document_provider(provider_handle);
 
         let mut last_error = None;
-        let service = match Self::install_builtin_plugins(&mut runtime) {
+        let service = match Self::load_plugins(&mut runtime, plugin_dir.as_ref()) {
             Ok(()) => match runtime.syntax_service() {
                 Some(service) => Some(service),
                 None => {
@@ -52,10 +48,12 @@ impl SyntaxHighlighter {
         Self::from_runtime(runtime, provider, service, last_error)
     }
 
-    pub(super) fn install_builtin_plugins(runtime: &mut PluginRuntime) -> Result<(), RuntimeError> {
-        for descriptor in BuiltinPlugins::descriptors() {
-            runtime.register_builtin(*descriptor)?;
-        }
+    /// Loads and activates every plugin directory entry from `plugin_dir`.
+    pub(super) fn load_plugins(
+        runtime: &mut PluginRuntime,
+        plugin_dir: &Path,
+    ) -> Result<(), RuntimeError> {
+        runtime.load_plugins_dir(plugin_dir)?;
         runtime.activate_all()
     }
 

@@ -2,5 +2,6 @@
 
 pub(crate) mod c;
 pub(crate) mod glue;
+pub(crate) mod header;
 pub(crate) mod rust;
 pub(crate) mod tests;

@@ -131,57 +131,6 @@ impl PluginManifest {
         Self::parse_str(&text, Some(path))
     }
 
-    /// Builds a manifest for a statically linked descriptor.
-    pub fn for_builtin(
-        id: &str,
-        version: &str,
-        kind: PluginKind,
-        activation: ActivationPolicy,
-        dependencies: Vec<String>,
-        extensions: Vec<String>,
-    ) -> Result<Self, RuntimeError> {
-        let path = PathBuf::from("<builtin>");
-        if !PluginIds::valid(id) {
-            return Err(RuntimeError::Manifest {
-                path,
-                message: format!("invalid plugin id {id:?}"),
-            });
-        }
-        if !VersionCheck::valid_semver(version) {
-            return Err(RuntimeError::Manifest {
-                path,
-                message: format!("invalid plugin version {version:?}"),
-            });
-        }
-        for dependency in &dependencies {
-            if !PluginIds::valid(dependency) {
-                return Err(RuntimeError::Manifest {
-                    path,
-                    message: format!("invalid dependency id {dependency:?}"),
-                });
-            }
-        }
-        for extension in &extensions {
-            if extension.is_empty() || extension.starts_with('.') {
-                return Err(RuntimeError::Manifest {
-                    path,
-                    message: format!("invalid extension {extension:?}"),
-                });
-            }
-        }
-        Ok(Self {
-            source_path: None,
-            id: id.to_owned(),
-            version: version.to_owned(),
-            api_version: format!("{}.{}", PluginAbi::MAJOR, PluginAbi::MINOR),
-            kind,
-            entry: None,
-            activation,
-            dependencies,
-            extensions,
-        })
-    }
-
     /// Checks that the requested plugin API version is compatible with this host.
     pub fn validate_api_compatibility(&self) -> Result<(), RuntimeError> {
         VersionCheck::api_compatible(&self.api_version)

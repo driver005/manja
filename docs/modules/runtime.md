@@ -1,10 +1,11 @@
 # Plugin runtime
 
-`runtime` is the C-ABI plugin host. It discovers `plugin.toml` manifests,
-validates descriptors, loads dynamic libraries with `libloading`, owns language
-and syntax-service registries, delegates document access to a host provider,
-and exposes safe Rust types to the app. `abi/plugin.v1.toml` is the single
-hand-written ABI schema; `wrapper` is a generator-only tool that renders
+`runtime` is the dynamic C-ABI plugin host. It discovers `plugin.toml`
+manifests, validates descriptors, loads dynamic libraries with `libloading`,
+owns loaded libraries plus language and syntax-service registries, delegates
+document access to a host provider, and exposes safe Rust types to the app.
+There are no statically linked or built-in plugin descriptors.
+`abi/plugin.v1.toml` is the single hand-written ABI schema; `wrapper` is a generator-only tool that renders
 `include/manja/plugin.h` and the generated `abi` contract crate: types,
 constants, descriptor helpers, and host/plugin glue.
 
@@ -98,30 +99,31 @@ Manifest ID/version must match the descriptor exported by the library.
 
 ## Lifecycle
 
-1. Register static built-ins with `register_builtin` or
-   `register_builtin_with_manifest` (manifest supplies dependencies,
-   activation policy, extensions).
-2. Load dynamic plugins with `load_manifest`; this parses, checks API
-   compatibility, loads the cdylib, validates the descriptor, checks duplicate
-   plugin IDs, and registers the plugin inactive. It does not auto-activate.
-3. Activate explicitly with `activate(id)`, or `activate_eager()` for plugins
+1. Load plugins with `load_manifest` for one `plugin.toml`, or
+   `load_plugins_dir(dir)` to scan immediate subdirectories containing
+   `plugin.toml` in deterministic sorted order. Loading parses the manifest,
+   checks API compatibility, loads the cdylib, validates the descriptor, checks
+   duplicate plugin IDs, and registers the plugin inactive. It does not
+   auto-activate.
+2. Activate explicitly with `activate(id)`, or `activate_eager()` for plugins
    whose manifest says `eager`, or `activate_all()` in registration order.
    Dependencies activate first in declaration order; missing dependencies,
    cycles, and duplicate IDs return structured `RuntimeError` values. `lazy`
    and `explicit` plugins stay inactive until requested or needed by a
    dependent. `activation_order(id)` previews dependency order.
-4. During `activate`, plugins may call `register_language` any number of times
+3. During `activate`, plugins may call `register_language` any number of times
    and may register one syntax service. Activation failure removes all
    contributions registered by that plugin.
-5. `deactivate(id)` rejects deactivating a plugin with active dependents; on
+4. `deactivate(id)` rejects deactivating a plugin with active dependents; on
    success it invokes the callback, removes that plugin's languages and syntax
    service, and clears active state.
-6. `shutdown()` deactivates active plugins in reverse activation order, clears
+5. `shutdown()` deactivates active plugins in reverse activation order, clears
    all registrations, and is idempotent. `Drop` calls `shutdown`.
 
-No plugin unloading or hot reload exists. Every loaded `libloading::Library`
-handle is intentionally leaked so `dlclose` never runs; plugin libraries and
-their descriptor/function pointers stay mapped for the process lifetime.
+No explicit plugin unload or hot reload API exists. Each `PluginRecord` owns a
+`PluginLibrary` holding the loaded `libloading::Library`; descriptor pointers,
+callbacks, and grammar pointers remain valid while the runtime owns the record.
+Failed loads and validation drop the library and leave no partial registration.
 
 ## Host callbacks and registries
 
@@ -177,10 +179,10 @@ in-memory convenience registration return `InvalidState`.
 
 `PluginRuntime` hides all raw FFI:
 
-- manifests: `discover_manifest`, `load_manifest`, `PluginManifest`
-- lifecycle: `register_builtin`, `register_builtin_with_manifest`, `activate`,
-  `activate_eager`, `activate_all`, `activation_order`, `deactivate`,
-  `shutdown`
+- manifests: `discover_manifest`, `load_manifest`, `load_plugins_dir`,
+  `PluginManifest`
+- lifecycle: `activate`, `activate_eager`, `activate_all`, `activation_order`,
+  `deactivate`, `shutdown`
 - queries: `plugins`, `plugin`, `languages`, `find_language`,
   `find_language_by_id`, `find_language_by_extension`, `find_language_by_path`
 - host services: `syntax_service`, `require_syntax_service`, `logs`,
@@ -195,18 +197,18 @@ in-memory convenience registration return `InvalidState`.
 
 ## App integration
 
-`app` depends on `runtime` and `builtins` (plus `editor` and GPUI) and has no
-direct dependency on `syntax`, `languages`, `abi`, or the generator-only
+`app` depends on `runtime` and `editor` (plus GPUI) and has no direct
+dependency on `syntax`, language plugin crates, `abi`, or the generator-only
 `wrapper` crate.
 
-- `builtins::BuiltinPlugins::descriptors()` returns static descriptor copies for
-  `syntax.tree-sitter` and every `language.*` plugin. The crate contains only
-  registration metadata and no plugin logic.
+- `main` parses the required `--plugins <dir>` startup option and threads the
+  user-supplied plugin directory to the shell/highlighter.
 - `SyntaxHighlighter` owns a `PluginRuntime` and an `Arc<AppDocumentProvider>`,
-  registers the provider with `register_document_provider`, registers the
-  built-in descriptors, activates them with `activate_all`, and keeps the safe
+  registers the provider with `register_document_provider`, calls
+  `load_plugins_dir(plugin_dir)` and `activate_all()`, and keeps the safe
   `SyntaxService`. The runtime lives for the shell lifetime and shuts down on
-  drop.
+  drop. The checked-in `plugins/` directory contains manifests for
+  `syntax.tree-sitter` and each `language.*` cdylib plugin.
 - `AppDocumentProvider` implements `DocumentProvider` over bounded immutable
   persistent `editor::Rope` snapshots keyed by `(document id, version)`. It
   serves length and arbitrary byte-range reads from syntax workers without

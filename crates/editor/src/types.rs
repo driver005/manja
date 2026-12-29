@@ -255,49 +255,6 @@ pub enum Command {
     NormalizeLineEndings,
 }
 
-/// Error returned by [`Editor::edits_since`](crate::Editor::edits_since).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EditDeltaError {
-    /// The requested version is newer than the editor's current version.
-    FutureVersion {
-        /// Version requested by the caller.
-        requested: Version,
-        /// Current editor version.
-        current: Version,
-    },
-    /// The requested version predates the retained edit-delta history.
-    HistoryUnavailable {
-        /// Version requested by the caller.
-        requested: Version,
-        /// Oldest version for which complete history is still retained.
-        oldest_available: Version,
-        /// Current editor version.
-        current: Version,
-    },
-}
-
-impl fmt::Display for EditDeltaError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::FutureVersion { requested, current } => write!(
-                f,
-                "requested version {requested} is newer than current version {current}"
-            ),
-            Self::HistoryUnavailable {
-                requested,
-                oldest_available,
-                current,
-            } => write!(
-                f,
-                "edit deltas since version {requested} are unavailable; history starts at \
-                 version {oldest_available} (current {current}); take a fresh snapshot"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for EditDeltaError {}
-
 pub use range::TextRange;
 mod range;
 pub use selection::SelectionInfo;
@@ -314,8 +271,6 @@ pub use options::SearchOptions;
 mod options;
 pub use matches::SearchMatch;
 mod matches;
-pub use stale::StaleSearchMatch;
-mod stale;
 
 /// A UTF-8 byte offset expressed as a line and byte column.
 ///

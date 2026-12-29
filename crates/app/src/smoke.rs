@@ -4,9 +4,8 @@
 //! rendered frames. `MANJA_SMOKE_TRIGGER` optionally selects which shell path
 //! is exercised at the end: `frames` (default), `escape`, `close`, or `boom`.
 
-use std::fmt;
-
 use crate::consts::{DEFAULT_SMOKE_FRAMES, MAX_SMOKE_FRAMES};
+use crate::error::SmokeConfigError;
 
 /// Which shell exit path a smoke run should exercise.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -174,6 +173,3 @@ mod tests {
         }
     }
 }
-
-pub use error::SmokeConfigError;
-mod error;

@@ -42,8 +42,7 @@ impl SyntaxEdit {
     }
 }
 
-pub use types::HighlightSpan;
-mod types;
+pub use crate::types::HighlightSpan;
 pub use batch::HighlightBatch;
 mod batch;
 pub use service::SyntaxService;

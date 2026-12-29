@@ -24,4 +24,5 @@ tree-sitter-rust = "=0.24.2"
 
 [[bench]]
 name = "syntax"
+path = "benches/syntax.rs"
 harness = false

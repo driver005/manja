@@ -13,14 +13,20 @@ pub struct Shell {
 }
 
 impl Shell {
-    /// Create the shell view, load its document state, and move focus to it.
-    pub fn new(window: &mut Window, cx: &mut Context<Self>, editor: Editor) -> Self {
+    /// Creates the shell view, loads the plugin directory into its highlighter,
+    /// loads document state, and moves focus to the view.
+    pub fn new(
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        editor: Editor,
+        plugin_dir: PathBuf,
+    ) -> Self {
         let focus_handle = cx.focus_handle();
         focus_handle.focus(window, cx);
         let rows = visible_rows(window, 0.0);
         let title = view::document_title(editor.path(), editor.is_dirty());
         window.set_window_title(&title);
-        let highlight = SyntaxHighlighter::new();
+        let highlight = SyntaxHighlighter::new(plugin_dir);
         let mut model = ShellModel::new();
         if !highlight.has_syntax_service() {
             let detail = highlight.error().unwrap_or("syntax service unavailable");

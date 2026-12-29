@@ -26,9 +26,8 @@ use crate::consts::{
 };
 use crate::highlight::{TokenClass, TokenSpan};
 
-mod types;
-pub use types::{EditorInput, EditorRenderData};
-use types::{PreparedEditor, PreparedRow};
+pub use crate::types::{EditorInput, EditorRenderData};
+use crate::types::{PreparedEditor, PreparedRow};
 
 /// One logical line passed to the editor view for painting.
 #[derive(Clone, Debug)]

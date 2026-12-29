@@ -2,7 +2,7 @@ use super::*;
 
 /// One FFI syntax session: engine state plus host binding and document
 /// identity.
-pub(super) struct FfiSession {
+pub(crate) struct FfiSession {
     pub(super) session: SyntaxSession,
     pub(super) host: HostBinding,
     pub(super) document: u64,
