@@ -29,9 +29,9 @@ app (GPUI)
   └── runtime   -> C-ABI dynamic plugin host (languages, syntax service, document provider)
         └── abi
 
-plugins/ (manifests for dynamic cdylib plugins)
-  ├── syntax        -> crates/syntax
-  └── <language>    -> crates/<language>lang
+plugins/ (self-contained cdylib plugin crates + manifests)
+  ├── syntax/       plugin crate + plugin.toml
+  └── <language>lang/ plugin crate + plugin.toml
 ```
 
 `app` has no direct dependency on `syntax`, language plugin crates, `abi`, or
@@ -48,10 +48,10 @@ crates/
   abi/        Generated Rust ABI contract crate (types, constants, glue)
   runtime/    Dynamic C-ABI plugin host and safe syntax/language API
   editor/     Manja-owned editor API over Floem's editor core
-  syntax/     Generic incremental parsing/highlighting syntax plugin
-  *lang/      One language plugin crate per bundled language
   wrapper/    ABI generator tool (`cargo run -p wrapper -- generate|check`)
-plugins/      Checked-in plugin.toml manifests for the workspace plugins
+plugins/
+  syntax/     Generic incremental parsing/highlighting plugin crate + manifest
+  *lang/      One self-contained language plugin crate + manifest per language
 ```
 
 ## Development

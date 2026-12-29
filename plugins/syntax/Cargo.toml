@@ -1,0 +1,65 @@
+[package]
+name = "syntax"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+
+[lib]
+name = "syntax"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+abi = { path = "../../crates/abi" }
+floem_rope = "=0.3.0"
+tree-sitter = "=0.25.10"
+tree-sitter-highlight = "=0.25.10"
+
+[dev-dependencies]
+tree-sitter-json = "=0.24.8"
+tree-sitter-md = { version = "=0.5.4", default-features = false }
+tree-sitter-rust = "=0.24.2"
+
+[[test]]
+name = "descriptor"
+path = "tests/descriptor.rs"
+
+[[test]]
+name = "service"
+path = "tests/service.rs"
+
+[[test]]
+name = "session"
+path = "tests/session.rs"
+
+[[test]]
+name = "highlight"
+path = "tests/highlight.rs"
+
+[[test]]
+name = "edit"
+path = "tests/edit.rs"
+
+[[test]]
+name = "folds"
+path = "tests/folds.rs"
+
+[[test]]
+name = "snapshot"
+path = "tests/snapshot.rs"
+
+[[test]]
+name = "text"
+path = "tests/text.rs"
+
+[[test]]
+name = "error"
+path = "tests/error.rs"
+
+[[bench]]
+name = "syntax"
+path = "benches/syntax.rs"
+harness = false

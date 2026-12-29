@@ -1,0 +1,20 @@
+[package]
+name = "markdowninlinelang"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+
+[lib]
+name = "markdowninlinelang"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+abi = { path = "../../crates/abi" }
+tree-sitter-md = { version = "=0.5.4", default-features = false }
+
+[dev-dependencies]
+tree-sitter = "=0.25.10"
