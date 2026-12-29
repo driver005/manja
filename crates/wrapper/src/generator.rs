@@ -37,6 +37,9 @@ impl Generator {
         }
     }
 
+    /// Consumes the generator; its paths and schema drop with it.
+    pub fn destroy(self) {}
+
     /// Workspace root directory.
     #[must_use]
     pub fn root(&self) -> &Path {

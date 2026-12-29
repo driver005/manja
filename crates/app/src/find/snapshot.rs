@@ -12,8 +12,8 @@ pub struct SelectionSnapshot {
 }
 
 impl SelectionSnapshot {
-    /// Captures the editor's current mode and selection state.
-    pub fn capture(editor: &Editor) -> Self {
+    /// Creates a snapshot of the editor's current mode and selection state.
+    pub fn new(editor: &Editor) -> Self {
         let info = editor.selection();
         let head = info.carets.first().copied().or(Some(info.cursor));
         Self {
@@ -23,6 +23,17 @@ impl SelectionSnapshot {
             head,
             ranges: info.ranges,
         }
+    }
+
+    /// Captures the editor's current mode and selection state.
+    pub fn capture(editor: &Editor) -> Self {
+        Self::new(editor)
+    }
+
+    /// Drops this value snapshot; it owns no external resources.
+    #[allow(dead_code)]
+    pub fn destroy(self) {
+        let _ = self;
     }
 
     /// Restores the captured mode, cursor, and selection to `editor`.

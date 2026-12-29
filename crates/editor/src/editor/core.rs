@@ -69,8 +69,15 @@ impl Editor {
             path: None,
             desired_column: None,
             version: 0,
-            edit_log: EditDeltaLog::default(),
+            edit_log: EditDeltaLog::new(),
         }
+    }
+
+    /// Consumes the editor and releases retained history and path state.
+    pub fn destroy(mut self) {
+        self.path = None;
+        let log = std::mem::take(&mut self.edit_log);
+        log.destroy();
     }
 
     /// Loads a UTF-8 text file synchronously and records its path.
@@ -247,19 +254,13 @@ impl Editor {
         let full_end = self.buffer.offset_of_line(line + 1);
         let has_line_ending = full_end > content_end;
         let text = self.buffer.slice_to_cow(start..content_end);
-        Some(DisplayLine {
+        Some(DisplayLine::new(
             line,
             text,
-            range: TextRange {
-                start,
-                end: content_end,
-            },
-            full_range: TextRange {
-                start,
-                end: full_end,
-            },
+            TextRange::new(start, content_end),
+            TextRange::new(start, full_end),
             has_line_ending,
-        })
+        ))
     }
 
     /// Returns the requested viewport of logical display lines.
@@ -293,10 +294,7 @@ impl Editor {
         let offset = self.clamp_offset(offset);
         let line = self.buffer.line_of_offset(offset);
         let line_start = self.buffer.offset_of_line(line);
-        TextPosition {
-            line,
-            byte_column: offset.saturating_sub(line_start),
-        }
+        TextPosition::new(line, offset.saturating_sub(line_start))
     }
 
     /// Converts a line and UTF-8 byte column into a byte offset.
@@ -338,13 +336,7 @@ impl Editor {
             }
         };
         ranges.sort_by_key(|range| (range.start, range.end));
-        SelectionInfo {
-            mode,
-            cursor,
-            anchor,
-            ranges,
-            carets,
-        }
+        SelectionInfo::new(mode, cursor, anchor, ranges, carets)
     }
 
     /// Returns the selected text across all non-empty selection ranges in
@@ -511,10 +503,7 @@ impl Editor {
     ) -> Result<CommandResult, StaleSearchMatch> {
         let current = self.version();
         if found.version != current {
-            return Err(StaleSearchMatch {
-                match_version: found.version,
-                current_version: current,
-            });
+            return Err(StaleSearchMatch::new(found.version, current));
         }
         Ok(self.select_range(found.range))
     }
@@ -665,11 +654,7 @@ impl Editor {
 
     pub(super) fn result(&self, before: Version) -> CommandResult {
         let version = self.version();
-        CommandResult {
-            changed: version != before,
-            version,
-            mode: self.mode(),
-        }
+        CommandResult::new(version != before, version, self.mode())
     }
 
     pub(super) fn record_core_edits(&mut self, results: Vec<(Rope, RopeDelta, InvalLines)>) {
@@ -775,7 +760,7 @@ impl Editor {
     pub(super) fn run_edit(&mut self, edit_command: EditCommand, record_cursor: bool) {
         let before_mode = self.cursor.mode.clone();
         let before = self.version();
-        let mut clipboard = NullClipboard;
+        let mut clipboard = NullClipboard::new();
         let conf = Self::edit_conf();
         let results = Action::do_edit(
             &mut self.cursor,
@@ -812,7 +797,7 @@ impl Editor {
                     Mode::Visual(VisualMode::Linewise) => EditCommand::ToggleLinewiseVisualMode,
                     Mode::Visual(VisualMode::Blockwise) => EditCommand::ToggleBlockwiseVisualMode,
                 };
-                let mut clipboard = NullClipboard;
+                let mut clipboard = NullClipboard::new();
                 let conf = Self::edit_conf();
                 let results = Action::do_edit(
                     &mut self.cursor,

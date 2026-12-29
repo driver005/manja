@@ -14,6 +14,7 @@ pub(crate) struct OptionsError {
 }
 
 impl OptionsError {
+    /// Creates an options error with exit code 2.
     pub(crate) fn new(message: impl Into<String>) -> Self {
         Self {
             message: message.into(),
@@ -31,6 +32,12 @@ impl OptionsError {
     pub(crate) fn exit_code(&self) -> u8 {
         self.exit_code
     }
+
+    /// Drops this value-only error.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(self) {
+        let _ = self;
+    }
 }
 
 impl fmt::Display for OptionsError {
@@ -44,6 +51,20 @@ impl std::error::Error for OptionsError {}
 /// Error returned for an invalid smoke-test environment.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SmokeConfigError(pub(crate) String);
+
+impl SmokeConfigError {
+    /// Creates a smoke configuration error with the given message.
+    #[allow(dead_code)]
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+
+    /// Drops this value-only error.
+    #[allow(dead_code)]
+    pub fn destroy(self) {
+        let _ = self;
+    }
+}
 
 impl fmt::Display for SmokeConfigError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {

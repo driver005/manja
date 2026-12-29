@@ -24,7 +24,7 @@ impl StoredLanguage {
         owner: &str,
         pointer: *const ManjaLanguageDescriptorV1,
     ) -> Result<Box<Self>, i32> {
-        let validated = unsafe { LanguageDescriptorReader::read(pointer) }?;
+        let validated = unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(pointer) }?;
         Self::from_validated(owner, validated)
     }
 
@@ -32,6 +32,11 @@ impl StoredLanguage {
         owner: &str,
         validated: ValidatedLanguage,
     ) -> Result<Box<Self>, i32> {
+        Self::new(owner, validated)
+    }
+
+    /// Builds stable host-owned descriptor storage from validated metadata.
+    pub(crate) fn new(owner: &str, validated: ValidatedLanguage) -> Result<Box<Self>, i32> {
         let ValidatedLanguage { info, get_grammar } = validated;
         let extension_views = info
             .extensions
@@ -99,5 +104,24 @@ impl StoredLanguage {
 
     pub(crate) fn descriptor_pointer(&self) -> *const ManjaLanguageDescriptorV1 {
         &self.descriptor
+    }
+
+    /// Consumes the stored descriptor and releases its owned metadata.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(self) {
+        let Self {
+            owner,
+            info,
+            extension_views,
+            filename_views,
+            bracket_views,
+            descriptor,
+        } = self;
+        let _ = descriptor;
+        drop(bracket_views);
+        drop(filename_views);
+        drop(extension_views);
+        info.destroy();
+        drop(owner);
     }
 }

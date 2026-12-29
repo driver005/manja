@@ -13,6 +13,18 @@ pub struct SmokeConfig {
 }
 
 impl SmokeConfig {
+    /// Creates a validated smoke configuration with the given frame count and
+    /// exit trigger.
+    pub const fn new(frames: usize, trigger: SmokeTrigger) -> Self {
+        Self { frames, trigger }
+    }
+
+    /// Drops this value-only smoke configuration.
+    #[allow(dead_code)]
+    pub const fn destroy(self) {
+        let _ = self;
+    }
+
     /// Read `MANJA_SMOKE_FRAMES` and `MANJA_SMOKE_TRIGGER` from the process
     /// environment. Returns `Ok(None)` for normal interactive startup.
     pub fn from_env() -> Result<Option<Self>, SmokeConfigError> {
@@ -46,6 +58,6 @@ impl SmokeConfig {
             None => SmokeTrigger::Frames,
         };
 
-        Ok(Some(Self { frames, trigger }))
+        Ok(Some(Self::new(frames, trigger)))
     }
 }

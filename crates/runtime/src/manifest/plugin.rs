@@ -30,6 +30,37 @@ pub struct PluginManifest {
 }
 
 impl PluginManifest {
+    /// Creates a manifest with default activation, dependencies, and extensions.
+    pub fn new(
+        id: impl Into<String>,
+        version: impl Into<String>,
+        api_version: impl Into<String>,
+        kind: PluginKind,
+    ) -> Self {
+        Self {
+            source_path: None,
+            id: id.into(),
+            version: version.into(),
+            api_version: api_version.into(),
+            kind,
+            entry: None,
+            activation: ActivationPolicy::Explicit,
+            dependencies: Vec::new(),
+            extensions: Vec::new(),
+        }
+    }
+
+    /// Consumes the manifest and releases its owned strings and paths.
+    pub fn destroy(mut self) {
+        self.source_path = None;
+        self.entry = None;
+        self.id.clear();
+        self.version.clear();
+        self.api_version.clear();
+        self.dependencies.clear();
+        self.extensions.clear();
+    }
+
     /// Parses manifest text without touching the filesystem or loading code.
     pub fn parse_str(text: &str, source_path: Option<&Path>) -> Result<Self, RuntimeError> {
         let path = source_path.map_or_else(|| PathBuf::from("<memory>"), Path::to_path_buf);

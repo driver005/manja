@@ -24,6 +24,18 @@ pub(crate) struct Options {
 }
 
 impl Options {
+    /// Creates startup options from a plugin directory and optional file.
+    #[allow(dead_code)]
+    pub(crate) fn new(plugin_dir: PathBuf, file: Option<PathBuf>) -> Self {
+        Self { plugin_dir, file }
+    }
+
+    /// Drops this value-only startup configuration.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(self) {
+        let _ = self;
+    }
+
     /// Parses command-line arguments after the program name.
     pub(crate) fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Self, OptionsError> {
         let argv = std::iter::once(OsString::from("manja")).chain(args);

@@ -6,11 +6,16 @@ pub(super) struct SourceWriter {
 }
 
 impl SourceWriter {
-    pub(super) fn new() -> Self {
+    /// Creates an empty C source writer.
+    pub(super) const fn new() -> Self {
         Self {
             output: String::new(),
         }
     }
+
+    /// Consumes the writer; its buffer drops with the value and no external resources remain.
+    #[allow(dead_code)]
+    pub(super) fn destroy(self) {}
 
     fn push(&mut self, text: &str) {
         self.output.push_str(text);

@@ -7,7 +7,7 @@ use std::ptr;
 
 use abi::{ManjaBracketPairV1, ManjaLanguageDescriptorV1, ManjaString, PluginAbi};
 
-use crate::abi::LanguageDescriptorReader;
+use crate::loader::PluginLoader;
 use crate::types::ValidatedLanguage;
 
 // SAFETY: every pointer inside StoredLanguage points into immutable,

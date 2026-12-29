@@ -18,6 +18,28 @@ pub struct QuerySource {
 }
 
 impl QuerySource {
+    /// Creates a query source record with explicit metadata.
+    #[must_use]
+    pub const fn new(
+        text: &'static str,
+        upstream: &'static str,
+        crate_version: &'static str,
+        commit: &'static str,
+        path: &'static str,
+        license: &'static str,
+        license_file: &'static str,
+    ) -> Self {
+        Self {
+            text,
+            upstream,
+            crate_version,
+            commit,
+            path,
+            license,
+            license_file,
+        }
+    }
+
     /// Creates an MIT query source record for a bundled query file.
     #[must_use]
     pub const fn mit(
@@ -28,14 +50,17 @@ impl QuerySource {
         path: &'static str,
         license_file: &'static str,
     ) -> Self {
-        Self {
+        Self::new(
             text,
             upstream,
             crate_version,
             commit,
             path,
-            license: "MIT",
+            "MIT",
             license_file,
-        }
+        )
     }
+
+    /// Releases this value wrapper.
+    pub const fn destroy(self) {}
 }

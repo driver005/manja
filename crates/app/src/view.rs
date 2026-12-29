@@ -33,6 +33,12 @@ impl ViewportState {
         }
     }
 
+    /// Drops this value-only viewport state.
+    #[allow(dead_code)]
+    pub fn destroy(self) {
+        let _ = self;
+    }
+
     /// First visible logical line (the line painted at the top of the editor).
     pub fn first_line(&self) -> usize {
         self.first_line

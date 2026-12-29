@@ -19,9 +19,32 @@ pub struct DisplayLine<'a> {
     pub has_line_ending: bool,
 }
 
-impl DisplayLine<'_> {
+impl<'a> DisplayLine<'a> {
+    /// Creates a display line snapshot.
+    pub fn new(
+        line: usize,
+        text: impl Into<Cow<'a, str>>,
+        range: TextRange,
+        full_range: TextRange,
+        has_line_ending: bool,
+    ) -> Self {
+        Self {
+            line,
+            text: text.into(),
+            range,
+            full_range,
+            has_line_ending,
+        }
+    }
+
     /// Returns the line text without its line ending.
     pub fn as_str(&self) -> &str {
         &self.text
+    }
+
+    /// Releases the line text storage.
+    pub fn destroy(self) {
+        let Self { text, .. } = self;
+        drop(text);
     }
 }

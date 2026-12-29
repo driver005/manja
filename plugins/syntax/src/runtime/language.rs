@@ -14,6 +14,45 @@ pub(crate) struct LanguageRuntime {
 }
 
 impl LanguageRuntime {
+    /// Creates a compiled runtime from its validated fields.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        id: String,
+        language: Language,
+        highlight_config: HighlightConfiguration,
+        highlight_query: Option<Query>,
+        injection_query: Option<Query>,
+        tags_query: Option<Query>,
+    ) -> Self {
+        Self {
+            id,
+            language,
+            highlight_config,
+            highlight_query,
+            injection_query,
+            tags_query,
+        }
+    }
+
+    #[allow(dead_code)]
+    /// Releases all compiled grammar and query resources.
+    pub(crate) fn destroy(self) {
+        let Self {
+            id,
+            language,
+            highlight_config,
+            highlight_query,
+            injection_query,
+            tags_query,
+        } = self;
+        drop(id);
+        drop(language);
+        drop(highlight_config);
+        drop(highlight_query);
+        drop(injection_query);
+        drop(tags_query);
+    }
+
     /// Copies and validates a host-owned language descriptor through its raw
     /// pointer, then compiles its queries.
     pub(crate) fn from_descriptor_ptr(
@@ -88,14 +127,14 @@ impl LanguageRuntime {
         .map_err(|error| Self::query_error(&id, "tree-sitter-highlight", error))?;
         highlight_config.configure(STANDARD_HIGHLIGHT_NAMES);
 
-        Ok(Self {
+        Ok(Self::new(
             id,
-            language: grammar.into_language(),
+            grammar.into_language(),
             highlight_config,
             highlight_query,
             injection_query,
             tags_query,
-        })
+        ))
     }
 
     pub(super) fn query_text(

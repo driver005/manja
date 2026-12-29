@@ -58,10 +58,7 @@ pub fn copy(
     clipboard
         .write_text(&text)
         .map_err(ClipboardFailure::from_error)?;
-    Ok(CopyReport {
-        chars: text.chars().count(),
-        normal_line,
-    })
+    Ok(CopyReport::new(text.chars().count(), normal_line))
 }
 
 /// Copies the current selection and deletes it through `DeleteSelection`.

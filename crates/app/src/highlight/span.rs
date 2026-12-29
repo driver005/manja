@@ -25,6 +25,12 @@ impl TokenSpan {
         Self { start, end, class }
     }
 
+    /// Drops this value-only token span.
+    #[allow(dead_code)]
+    pub const fn destroy(self) {
+        let _ = self;
+    }
+
     /// Clamps, character-boundary-snaps, sorts, and de-overlaps token spans.
     ///
     /// The result is sorted by start offset and contains only non-empty spans,

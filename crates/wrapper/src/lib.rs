@@ -5,12 +5,21 @@
 //! the host/plugin glue trampolines. This crate is a generator-only dependency
 //! and is not linked into runtime, app, or plugins.
 
+mod alias;
+mod callback;
 mod cli;
+mod constant;
 mod consts;
 mod emit;
 mod error;
+mod field;
 mod generator;
+mod interface;
+mod mapping;
+mod param;
 mod schema;
+mod status;
+mod structure;
 mod support;
 mod types;
 

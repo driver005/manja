@@ -6,6 +6,16 @@ use crate::source::QuerySource;
 pub(crate) struct DescriptorFactory;
 
 impl DescriptorFactory {
+    /// Creates a stateless descriptor factory value.
+    #[allow(dead_code)]
+    pub(crate) const fn new() -> Self {
+        Self
+    }
+
+    /// Releases this stateless descriptor factory value.
+    #[allow(dead_code)]
+    pub(crate) const fn destroy(self) {}
+
     pub(crate) const fn text(value: &'static str) -> ManjaString {
         ManjaString::from_bytes(value.as_bytes())
     }

@@ -17,6 +17,12 @@ impl FindResults {
         Self { matches, current }
     }
 
+    /// Drops the match list; the value owns no external resources.
+    #[allow(dead_code)]
+    pub fn destroy(self) {
+        let _ = self;
+    }
+
     /// Creates empty results, used when the query is cleared.
     pub fn empty() -> Self {
         Self::default()

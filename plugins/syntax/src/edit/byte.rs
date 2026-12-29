@@ -41,6 +41,9 @@ impl ByteEdit {
         Self::new(start, start + old_len, start + new_len)
     }
 
+    /// Releases this value wrapper.
+    pub const fn destroy(self) {}
+
     /// Validates the byte ordering and returns the expected new text length.
     pub fn validate(&self, old_len: usize) -> Result<usize, SyntaxError> {
         if self.start_byte > self.old_end_byte {

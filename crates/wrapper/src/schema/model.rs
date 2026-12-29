@@ -5,14 +5,20 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::alias::TypeAliasDef;
+use crate::callback::CallbackDef;
+use crate::constant::Constant;
 use crate::consts::REQUIRED_STRUCTS;
 use crate::error::GeneratorError;
-use crate::types::{
-    CallbackDef, Constant, ConstantValue, InterfaceCallback, InterfaceDef, NameTables, ParamDef,
-    Scalar, StatusCode, StructDef, TypeAliasDef,
-};
+use crate::interface::InterfaceDef;
+use crate::mapping::InterfaceCallback;
+use crate::param::ParamDef;
+use crate::status::StatusCode;
+use crate::structure::StructDef;
+use crate::types::{ConstantValue, Scalar};
 
 use super::abi::AbiType;
+use super::names::NameTables;
 use super::outputs::Outputs;
 
 /// Root schema document from `abi/plugin.v1.toml`.
@@ -46,6 +52,26 @@ pub struct Schema {
 }
 
 impl Schema {
+    /// Creates a schema with the required version, header guard, and output paths; optional
+    /// sections start empty.
+    #[must_use]
+    pub fn new(schema_version: u32, header_guard: impl Into<String>, outputs: Outputs) -> Self {
+        Self {
+            schema_version,
+            header_guard: header_guard.into(),
+            outputs,
+            constants: Vec::new(),
+            status_codes: Vec::new(),
+            aliases: Vec::new(),
+            callbacks: Vec::new(),
+            structs: Vec::new(),
+            interfaces: Vec::new(),
+        }
+    }
+
+    /// Consumes the schema; it is a pure value with no external resources.
+    pub fn destroy(self) {}
+
     /// Parses and validates a schema from TOML text.
     pub fn parse(source: &str) -> Result<Self, GeneratorError> {
         let schema: Self = toml::from_str(source)
@@ -363,11 +389,7 @@ impl Schema {
 
     /// Names of every declared ABI type that can be referenced by name.
     fn collect_names(&self) -> Result<NameTables<'_>, GeneratorError> {
-        let mut tables = NameTables {
-            structs: HashSet::new(),
-            aliases: HashSet::new(),
-            callbacks: HashSet::new(),
-        };
+        let mut tables = NameTables::new();
         for item in &self.structs {
             if !Self::is_identifier(&item.name) {
                 return Err(GeneratorError::schema(format!(

@@ -16,6 +16,12 @@ impl TextSnapshot {
         Self { rope, version }
     }
 
+    /// Releases the snapshot's rope reference.
+    pub fn destroy(self) {
+        let Self { rope, .. } = self;
+        drop(rope);
+    }
+
     /// Returns the version this snapshot was taken at.
     pub const fn version(&self) -> Version {
         self.version

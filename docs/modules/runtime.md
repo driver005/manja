@@ -123,9 +123,11 @@ Manifest ID/version must match the descriptor exported by the library.
    all registrations, and is idempotent. `Drop` calls `shutdown`.
 
 No explicit plugin unload or hot reload API exists. Each `PluginRecord` owns a
-`PluginLibrary` holding the loaded `libloading::Library`; descriptor pointers,
-callbacks, and grammar pointers remain valid while the runtime owns the record.
-Failed loads and validation drop the library and leave no partial registration.
+`PluginLoader` holding the loaded `libloading::Library` plus validated plugin
+descriptor metadata; all ABI descriptor validation/copying goes through that
+one loader. Descriptor pointers, callbacks, and grammar pointers remain valid
+while the runtime owns the record. Failed loads and validation drop the library
+and leave no partial registration.
 
 ## Host callbacks and registries
 

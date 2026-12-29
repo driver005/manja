@@ -43,6 +43,11 @@ impl InMemoryDocumentProvider {
         Self::default()
     }
 
+    /// Consumes the provider and releases all stored document versions.
+    pub fn destroy(self) {
+        self.clear();
+    }
+
     /// Stores an immutable document version, replacing any existing version.
     pub fn insert(&self, document: u64, version: u64, bytes: impl Into<Vec<u8>>) {
         let mut guard = self

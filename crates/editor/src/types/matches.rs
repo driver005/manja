@@ -19,6 +19,26 @@ pub struct SearchMatch {
 }
 
 impl SearchMatch {
+    /// Creates a search match for a document version.
+    pub const fn new(
+        range: TextRange,
+        start: TextPosition,
+        end: TextPosition,
+        version: Version,
+    ) -> Self {
+        Self {
+            range,
+            start,
+            end,
+            version,
+        }
+    }
+
+    /// Releases the match; it is a plain value.
+    pub fn destroy(self) {
+        let _ = self;
+    }
+
     /// Returns `true` when `current_version` differs from the match version.
     pub const fn is_stale(&self, current_version: Version) -> bool {
         self.version != current_version

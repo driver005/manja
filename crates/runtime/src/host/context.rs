@@ -1,4 +1,3 @@
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock, Weak};
 
 use abi::{
@@ -6,8 +5,8 @@ use abi::{
     ManjaSyntaxServiceV1,
 };
 
-use crate::abi::{AbiReader, SyntaxServiceReader};
 use crate::language::StoredLanguage;
+use crate::loader::PluginLoader;
 
 use super::{LogEntry, ServiceEntry, SharedHostState};
 
@@ -33,6 +32,19 @@ impl HostContext {
         context
     }
 
+    /// Consumes the context and releases its shared-state references.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(self) {
+        let Self {
+            plugin_id,
+            shared,
+            self_weak,
+        } = self;
+        drop(self_weak);
+        drop(shared);
+        drop(plugin_id);
+    }
+
     pub(crate) fn api_for(context: &Arc<Self>) -> ManjaHostApiV1 {
         // SAFETY: callers keep `context` alive through the owning PluginHost or
         // ServiceEntry for as long as the returned table can be invoked.
@@ -54,7 +66,7 @@ impl HostHandler for HostContext {
             return;
         };
         // SAFETY: message is borrowed for this call.
-        let text = match unsafe { AbiReader::string(message, "log.message") } {
+        let text = match unsafe { PluginLoader::string(message) } {
             Ok(text) => text,
             Err(_) => "<invalid log message>".to_owned(),
         };
@@ -62,11 +74,7 @@ impl HostHandler for HostContext {
             .logs
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        logs.push(LogEntry {
-            level,
-            plugin_id: Some(self.plugin_id.clone()),
-            message: text,
-        });
+        logs.push(LogEntry::new(level, Some(self.plugin_id.clone()), text));
     }
 
     fn register_language(&self, language: *const ManjaLanguageDescriptorV1) -> i32 {
@@ -93,7 +101,7 @@ impl HostHandler for HostContext {
             return ManjaStatus::INVALID_STATE;
         };
         // SAFETY: service vtable is borrowed for this callback.
-        let vtable = match unsafe { SyntaxServiceReader::read(service) } {
+        let vtable = match unsafe { PluginLoader::read::<ManjaSyntaxServiceV1>(service) } {
             Ok(vtable) => vtable,
             Err(status) => return status,
         };
@@ -108,13 +116,12 @@ impl HostHandler for HostContext {
             return ManjaStatus::INVALID_STATE;
         };
         let host_api = Self::api_for(&context_arc);
-        let entry = Arc::new(ServiceEntry {
-            plugin_id: self.plugin_id.clone(),
-            _host_context: context_arc,
+        let entry = Arc::new(ServiceEntry::new(
+            self.plugin_id.clone(),
+            context_arc,
             host_api,
             vtable,
-            active: AtomicBool::new(true),
-        });
+        ));
         *guard = Some(entry);
         ManjaStatus::OK
     }
@@ -131,7 +138,7 @@ impl HostHandler for HostContext {
             return ManjaStatus::INVALID_STATE;
         };
         // SAFETY: query string is borrowed for this callback.
-        let id = match unsafe { AbiReader::string(language_id, "find_language.id") } {
+        let id = match unsafe { PluginLoader::string(language_id) } {
             Ok(id) => id,
             Err(status) => return status,
         };

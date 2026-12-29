@@ -44,6 +44,24 @@ impl Shell {
         }
     }
 
+    /// Explicitly releases the highlighter, active prompt, and shell model
+    /// state before the remaining fields are dropped.
+    #[allow(dead_code)]
+    pub fn destroy(self) {
+        let Self {
+            model,
+            mut highlight,
+            prompt,
+            ..
+        } = self;
+        HighlightProvider::reset(&mut *highlight);
+        drop(highlight);
+        if let Some(prompt) = prompt {
+            prompt.destroy();
+        }
+        model.destroy();
+    }
+
     /// Run one shell command through the pure model and apply its effect.
     ///
     /// This is the single dispatch point for keyboard actions and the smoke
@@ -118,16 +136,16 @@ impl Shell {
         }
         self.ime_preview = None;
         let prior_selection = SelectionSnapshot::capture(&self.editor);
-        self.prompt = Some(PromptSession {
-            kind: PromptKind::Find,
-            buffer: PromptBuffer::new(),
-            find: Some(FindSession {
-                case_sensitive: true,
-                results: FindResults::empty(),
+        self.prompt = Some(PromptSession::new(
+            PromptKind::Find,
+            PromptBuffer::new(),
+            Some(FindSession::new(
+                true,
+                FindResults::empty(),
                 prior_selection,
-                applied_selection: false,
-            }),
-        });
+                false,
+            )),
+        ));
         self.model
             .set_status("Find: type query (Enter next, Shift+Enter previous, Esc cancel)");
     }
@@ -142,11 +160,11 @@ impl Shell {
             .path()
             .map(|path| path.display().to_string())
             .unwrap_or_default();
-        self.prompt = Some(PromptSession {
-            kind: PromptKind::SaveAs,
-            buffer: PromptBuffer::from_text(initial),
-            find: None,
-        });
+        self.prompt = Some(PromptSession::new(
+            PromptKind::SaveAs,
+            PromptBuffer::from_text(initial),
+            None,
+        ));
         self.model
             .set_status("Save as: type path (Enter save, Esc cancel)");
     }
@@ -156,11 +174,11 @@ impl Shell {
             return;
         }
         self.ime_preview = None;
-        self.prompt = Some(PromptSession {
-            kind: PromptKind::Open,
-            buffer: PromptBuffer::new(),
-            find: None,
-        });
+        self.prompt = Some(PromptSession::new(
+            PromptKind::Open,
+            PromptBuffer::new(),
+            None,
+        ));
         self.model
             .set_status("Open: type path (Enter open, Esc cancel)");
     }
@@ -351,7 +369,7 @@ impl Shell {
 
     pub(super) fn copy_selection(&mut self, cx: &mut Context<Self>) {
         let result = {
-            let mut clipboard = GpuiClipboard { cx };
+            let mut clipboard = GpuiClipboard::new(cx);
             clipboard::copy(&self.editor, &mut clipboard)
         };
         let status = match result {
@@ -366,7 +384,7 @@ impl Shell {
 
     pub(super) fn cut_selection(&mut self, cx: &mut Context<Self>) {
         let result = {
-            let mut clipboard = GpuiClipboard { cx };
+            let mut clipboard = GpuiClipboard::new(cx);
             clipboard::cut(&mut self.editor, &mut clipboard)
         };
         let status = match result {
@@ -381,7 +399,7 @@ impl Shell {
 
     pub(super) fn paste_from_clipboard(&mut self, cx: &mut Context<Self>) {
         let result = {
-            let mut clipboard = GpuiClipboard { cx };
+            let mut clipboard = GpuiClipboard::new(cx);
             clipboard::paste(&mut self.editor, &mut clipboard)
         };
         let status = match result {
@@ -393,7 +411,7 @@ impl Shell {
 
     pub(super) fn paste_into_prompt(&mut self, cx: &mut Context<Self>) {
         let read = {
-            let mut clipboard = GpuiClipboard { cx };
+            let mut clipboard = GpuiClipboard::new(cx);
             clipboard.read_text()
         };
         match read {
@@ -555,23 +573,18 @@ impl Shell {
                 let spans: Vec<TokenSpan> =
                     self.highlight
                         .spans(version, line.line, line.range.start, &line.text);
-                RenderRow {
-                    line: line.line,
-                    content_start: line.range.start,
-                    text: line.text.into_owned(),
-                    spans,
-                }
+                RenderRow::new(line.line, line.text.into_owned(), line.range.start, spans)
             })
             .collect();
-        EditorRenderData {
-            scroll_top: self.viewport.first_line(),
-            cursor_line: cursor.line,
-            cursor_byte_column: cursor.byte_column,
+        EditorRenderData::new(
+            self.viewport.first_line(),
+            cursor.line,
+            cursor.byte_column,
             selection_ranges,
             search_ranges,
             rows,
-            focused: self.focus_handle.is_focused(window),
-        }
+            self.focus_handle.is_focused(window),
+        )
     }
 
     pub(super) fn render_header(&self) -> impl IntoElement {
@@ -603,10 +616,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let data = self.render_data(window);
-        let input = EditorInput {
-            focus_handle: self.focus_handle.clone(),
-            view: cx.entity(),
-        };
+        let input = EditorInput::new(self.focus_handle.clone(), cx.entity());
         div()
             .id("editor-surface")
             .flex()

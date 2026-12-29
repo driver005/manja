@@ -35,6 +35,14 @@ impl ShellModel {
         }
     }
 
+    /// Releases shell model state for explicit removal.
+    #[allow(dead_code)]
+    pub fn destroy(mut self) {
+        self.status.clear();
+        self.palette_visible = false;
+        self.command_count = 0;
+    }
+
     /// Current status line text.
     pub fn status(&self) -> &str {
         &self.status

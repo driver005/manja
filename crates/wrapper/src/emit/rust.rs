@@ -23,6 +23,10 @@ impl<'a> RustEmitter<'a> {
         }
     }
 
+    /// Consumes the emitter; it only borrows the schema and owns no external resources.
+    #[allow(dead_code)]
+    pub fn destroy(self) {}
+
     /// Renders the complete deterministic Rust library, type module, and constants module.
     pub fn render(&self) -> Result<Vec<(String, String)>, GeneratorError> {
         let lib_path = self.schema.outputs.rust_lib.clone();

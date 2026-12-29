@@ -22,6 +22,30 @@ pub struct TextEdit {
 }
 
 impl TextEdit {
+    /// Creates a complete text edit from byte offsets and line/column
+    /// positions.
+    #[allow(clippy::too_many_arguments)]
+    pub const fn new(
+        start_byte: usize,
+        old_end_byte: usize,
+        new_end_byte: usize,
+        start_position: LineColumn,
+        old_end_position: LineColumn,
+        new_end_position: LineColumn,
+    ) -> Self {
+        Self {
+            start_byte,
+            old_end_byte,
+            new_end_byte,
+            start_position,
+            old_end_position,
+            new_end_position,
+        }
+    }
+
+    /// Releases this value wrapper.
+    pub const fn destroy(self) {}
+
     /// Derives positions for a byte edit from old and new text snapshots.
     ///
     /// The caller must keep the pre-edit snapshot available for the duration
@@ -55,14 +79,14 @@ impl TextEdit {
                 "edit start position is after old end position".into(),
             ));
         }
-        Ok(Self {
-            start_byte: edit.start_byte,
-            old_end_byte: edit.old_end_byte,
-            new_end_byte: edit.new_end_byte,
+        Ok(Self::new(
+            edit.start_byte,
+            edit.old_end_byte,
+            edit.new_end_byte,
             start_position,
             old_end_position,
             new_end_position,
-        })
+        ))
     }
 
     pub(crate) fn to_input_edit(self) -> tree_sitter::InputEdit {

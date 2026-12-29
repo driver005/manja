@@ -1,9 +1,22 @@
 use abi::PluginAbi;
 
 /// Small semver/API-version checker. Kept in an impl to avoid free functions.
+#[derive(Default)]
 pub(super) struct VersionCheck;
 
 impl VersionCheck {
+    /// Creates the version checker helper.
+    #[allow(dead_code)]
+    pub(super) const fn new() -> Self {
+        Self
+    }
+
+    /// Releases the helper; it holds no resources.
+    #[allow(dead_code)]
+    pub(super) fn destroy(self) {
+        let _ = self;
+    }
+
     pub(super) fn is_digits(value: &str) -> bool {
         !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
     }

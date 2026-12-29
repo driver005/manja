@@ -34,6 +34,29 @@ pub struct EditDelta {
 }
 
 impl EditDelta {
+    /// Creates an edit delta.
+    pub fn new(
+        start_byte: usize,
+        old_end_byte: usize,
+        new_end_byte: usize,
+        inserted: Rope,
+        version: Version,
+    ) -> Self {
+        Self {
+            start_byte,
+            old_end_byte,
+            new_end_byte,
+            inserted,
+            version,
+        }
+    }
+
+    /// Releases the retained inserted-text rope slice.
+    pub fn destroy(self) {
+        let Self { inserted, .. } = self;
+        drop(inserted);
+    }
+
     /// Number of old bytes removed by this delta.
     pub fn removed_len(&self) -> usize {
         self.old_end_byte.saturating_sub(self.start_byte)

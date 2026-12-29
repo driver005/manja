@@ -5,12 +5,12 @@
 //! lifecycle, owns language and syntax-service registries, and exposes a safe
 //! Rust API to the application. Plugin libraries are never unloaded.
 
-mod abi;
 mod consts;
 mod document;
 mod error;
 mod host;
 mod language;
+mod loader;
 mod manifest;
 mod runtime;
 mod syntax;
@@ -26,9 +26,20 @@ pub use syntax::{HighlightBatch, SyntaxEdit, SyntaxService, SyntaxSession};
 pub use types::{BracketPairInfo, HighlightSpan, LanguageInfo, PluginInfo};
 
 /// Grammar ABI versions accepted by the runtime (tree-sitter 0.25 range).
+#[derive(Default)]
 pub struct GrammarAbi;
 
 impl GrammarAbi {
+    /// Creates the grammar ABI helper.
+    pub const fn new() -> Self {
+        Self
+    }
+
+    /// Releases the helper; it holds no resources.
+    pub fn destroy(self) {
+        let _ = self;
+    }
+
     /// Returns whether a declared grammar ABI version is accepted.
     #[must_use]
     pub fn supports(version: u32) -> bool {

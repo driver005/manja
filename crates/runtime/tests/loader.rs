@@ -96,60 +96,54 @@ impl TestAbi {
 }
 
 #[test]
-fn abi_reader_string_and_strings_validation() {
+fn loader_string_and_strings_validation() {
     // SAFETY: pointer/len pairs reference live test data or are rejected before reads.
     unsafe {
         assert_eq!(
-            AbiReader::string(ManjaString::empty(), "test").expect("empty string"),
+            PluginLoader::string(ManjaString::empty()).expect("empty string"),
             ""
         );
         assert_eq!(
-            AbiReader::string(ManjaString::from_text("h\u{e9}llo"), "test").expect("utf8"),
+            PluginLoader::string(ManjaString::from_text("h\u{e9}llo")).expect("utf8"),
             "h\u{e9}llo"
         );
         assert_eq!(
-            AbiReader::string(
-                ManjaString {
-                    data: ptr::null(),
-                    len: 1,
-                },
-                "test",
-            ),
+            PluginLoader::string(ManjaString {
+                data: ptr::null(),
+                len: 1,
+            }),
             Err(ManjaStatus::INVALID_ARGUMENT)
         );
         assert_eq!(
-            AbiReader::string(
-                ManjaString {
-                    data: b"x".as_ptr().cast(),
-                    len: MAX_STRING_BYTES + 1,
-                },
-                "test",
-            ),
+            PluginLoader::string(ManjaString {
+                data: b"x".as_ptr().cast(),
+                len: MAX_STRING_BYTES + 1,
+            }),
             Err(ManjaStatus::LIMIT)
         );
         let invalid = [0xff_u8];
         assert_eq!(
-            AbiReader::string(ManjaString::from_bytes(&invalid), "test"),
+            PluginLoader::string(ManjaString::from_bytes(&invalid)),
             Err(ManjaStatus::INVALID_ARGUMENT)
         );
 
         assert!(
-            AbiReader::strings(ptr::null(), 0, "test")
+            PluginLoader::strings(ptr::null(), 0)
                 .expect("zero count")
                 .is_empty()
         );
         assert_eq!(
-            AbiReader::strings(ptr::null(), 1, "test"),
+            PluginLoader::strings(ptr::null(), 1),
             Err(ManjaStatus::INVALID_ARGUMENT)
         );
         let dummy = [ManjaString::empty()];
         assert_eq!(
-            AbiReader::strings(dummy.as_ptr(), MAX_ARRAY_ITEMS + 1, "test"),
+            PluginLoader::strings(dummy.as_ptr(), MAX_ARRAY_ITEMS + 1),
             Err(ManjaStatus::LIMIT)
         );
         let values = [ManjaString::from_text("one"), ManjaString::from_text("two")];
         assert_eq!(
-            AbiReader::strings(values.as_ptr(), values.len(), "test").expect("strings"),
+            PluginLoader::strings(values.as_ptr(), values.len()).expect("strings"),
             vec!["one", "two"]
         );
         let bad_values = [
@@ -157,7 +151,7 @@ fn abi_reader_string_and_strings_validation() {
             ManjaString::from_bytes(&invalid),
         ];
         assert_eq!(
-            AbiReader::strings(bad_values.as_ptr(), bad_values.len(), "test"),
+            PluginLoader::strings(bad_values.as_ptr(), bad_values.len()),
             Err(ManjaStatus::INVALID_ARGUMENT)
         );
         let null_values = [ManjaString {
@@ -165,14 +159,14 @@ fn abi_reader_string_and_strings_validation() {
             len: 2,
         }];
         assert_eq!(
-            AbiReader::strings(null_values.as_ptr(), 1, "test"),
+            PluginLoader::strings(null_values.as_ptr(), 1),
             Err(ManjaStatus::INVALID_ARGUMENT)
         );
     }
 }
 
 #[test]
-fn language_descriptor_reader_copies_valid_descriptor() {
+fn loader_copies_valid_language_descriptor() {
     let extensions = [ManjaString::from_text("rs"), ManjaString::from_text("rust")];
     let filenames = [ManjaString::from_text("RustFile")];
     let brackets = [ManjaBracketPairV1 {
@@ -187,8 +181,8 @@ fn language_descriptor_reader_copies_valid_descriptor() {
     descriptor.brackets = brackets.as_ptr();
     descriptor.bracket_count = brackets.len();
     // SAFETY: descriptor and borrowed arrays remain live for the call.
-    let validated =
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.expect("valid descriptor");
+    let validated = unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }
+        .expect("valid descriptor");
     assert_eq!(validated.info.id, "lang");
     assert_eq!(validated.info.display_name, "Lang");
     assert_eq!(validated.info.extensions, vec!["rs", "rust"]);
@@ -213,18 +207,18 @@ fn language_descriptor_reader_copies_valid_descriptor() {
 
     let minimal = TestAbi::base_language();
     // SAFETY: descriptor has no borrowed arrays.
-    let validated =
-        unsafe { LanguageDescriptorReader::read(&minimal) }.expect("minimal descriptor");
+    let validated = unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&minimal) }
+        .expect("minimal descriptor");
     assert!(validated.info.extensions.is_empty());
     assert!(validated.info.filenames.is_empty());
     assert!(validated.info.brackets.is_empty());
 }
 
 #[test]
-fn language_descriptor_reader_rejects_invalid_descriptors() {
+fn loader_rejects_invalid_language_descriptors() {
     // SAFETY: null pointer is validated.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(ptr::null()) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(ptr::null()) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
 
@@ -232,21 +226,21 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     bad_size.struct_size -= 4;
     // SAFETY: malformed descriptor validated before reads.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&bad_size) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&bad_size) }.err(),
         Some(ManjaStatus::ABI_MISMATCH)
     );
     let mut bad_major = TestAbi::base_language();
     bad_major.abi_major = 2;
     // SAFETY: malformed descriptor validated before reads.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&bad_major) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&bad_major) }.err(),
         Some(ManjaStatus::ABI_MISMATCH)
     );
     let mut bad_minor = TestAbi::base_language();
     bad_minor.abi_minor = PluginAbi::MINOR + 1;
     // SAFETY: malformed descriptor validated before reads.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&bad_minor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&bad_minor) }.err(),
         Some(ManjaStatus::ABI_MISMATCH)
     );
 
@@ -254,14 +248,14 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     descriptor.id = ManjaString::empty();
     // SAFETY: malformed descriptor validated.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let mut descriptor = TestAbi::base_language();
     descriptor.id = ManjaString::from_text("bad/id");
     // SAFETY: malformed descriptor validated.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let invalid = [0xff_u8];
@@ -269,14 +263,14 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     descriptor.id = ManjaString::from_bytes(&invalid);
     // SAFETY: malformed descriptor validated.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let mut descriptor = TestAbi::base_language();
     descriptor.display_name = ManjaString::empty();
     // SAFETY: malformed descriptor validated.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let mut descriptor = TestAbi::base_language();
@@ -286,14 +280,14 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     };
     // SAFETY: oversized string rejected before dereference.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::LIMIT)
     );
     let mut descriptor = TestAbi::base_language();
     descriptor.highlights_query = ManjaString::from_bytes(&invalid);
     // SAFETY: malformed string rejected.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
 
@@ -303,7 +297,7 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     descriptor.extension_count = 1;
     // SAFETY: extension array live for call.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let empty_extension = [ManjaString::empty()];
@@ -311,7 +305,7 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     descriptor.extension_count = 1;
     // SAFETY: extension array live for call.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let slash_extension = [ManjaString::from_text("a/b")];
@@ -319,14 +313,14 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     descriptor.extension_count = 1;
     // SAFETY: extension array live for call.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     descriptor.extensions = ptr::null();
     descriptor.extension_count = 1;
     // SAFETY: null array rejected.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let dummy_string = [ManjaString::empty()];
@@ -334,7 +328,7 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     descriptor.extension_count = MAX_ARRAY_ITEMS + 1;
     // SAFETY: oversized count rejected before slice creation.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::LIMIT)
     );
 
@@ -344,21 +338,21 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     descriptor.filename_count = 1;
     // SAFETY: filename array live for call.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     descriptor.filenames = ptr::null();
     descriptor.filename_count = 1;
     // SAFETY: null array rejected.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     descriptor.filenames = dummy_string.as_ptr();
     descriptor.filename_count = MAX_ARRAY_ITEMS + 1;
     // SAFETY: oversized count rejected before slice creation.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::LIMIT)
     );
 
@@ -367,7 +361,7 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     descriptor.bracket_count = 1;
     // SAFETY: null bracket array rejected.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let dummy_bracket = [ManjaBracketPairV1 {
@@ -378,7 +372,7 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     descriptor.bracket_count = MAX_ARRAY_ITEMS + 1;
     // SAFETY: oversized count rejected before slice creation.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::LIMIT)
     );
     let empty_open = [ManjaBracketPairV1 {
@@ -389,7 +383,7 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     descriptor.bracket_count = 1;
     // SAFETY: bracket array live for call.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let empty_close = [ManjaBracketPairV1 {
@@ -399,7 +393,7 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     descriptor.brackets = empty_close.as_ptr();
     // SAFETY: bracket array live for call.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&descriptor) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&descriptor) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
 
@@ -407,51 +401,51 @@ fn language_descriptor_reader_rejects_invalid_descriptors() {
     bad_grammar.grammar_abi_version = 12;
     // SAFETY: unsupported grammar version rejected.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&bad_grammar) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&bad_grammar) }.err(),
         Some(ManjaStatus::ABI_MISMATCH)
     );
     let mut no_grammar = TestAbi::base_language();
     no_grammar.get_grammar = None;
     // SAFETY: missing grammar callback rejected.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&no_grammar) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&no_grammar) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let mut null_grammar = TestAbi::base_language();
     null_grammar.get_grammar = Some(TestAbi::null_grammar);
     // SAFETY: callback returns null pointer.
     assert_eq!(
-        unsafe { LanguageDescriptorReader::read(&null_grammar) }.err(),
+        unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(&null_grammar) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
 }
 
 #[test]
-fn syntax_service_reader_validates_layout_version_and_callbacks() {
+fn loader_validates_syntax_service_layout_version_and_callbacks() {
     // SAFETY: null pointer validated.
     assert_eq!(
-        unsafe { SyntaxServiceReader::read(ptr::null()) }.err(),
+        unsafe { PluginLoader::read::<ManjaSyntaxServiceV1>(ptr::null()) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let mut bad_size = TestAbi::syntax_service();
     bad_size.struct_size -= 4;
     // SAFETY: malformed vtable validated before use.
     assert_eq!(
-        unsafe { SyntaxServiceReader::read(&bad_size) }.err(),
+        unsafe { PluginLoader::read::<ManjaSyntaxServiceV1>(&bad_size) }.err(),
         Some(ManjaStatus::ABI_MISMATCH)
     );
     let mut bad_major = TestAbi::syntax_service();
     bad_major.abi_major = 2;
     // SAFETY: malformed vtable validated before use.
     assert_eq!(
-        unsafe { SyntaxServiceReader::read(&bad_major) }.err(),
+        unsafe { PluginLoader::read::<ManjaSyntaxServiceV1>(&bad_major) }.err(),
         Some(ManjaStatus::ABI_MISMATCH)
     );
     let mut bad_minor = TestAbi::syntax_service();
     bad_minor.abi_minor = PluginAbi::MINOR + 1;
     // SAFETY: malformed vtable validated before use.
     assert_eq!(
-        unsafe { SyntaxServiceReader::read(&bad_minor) }.err(),
+        unsafe { PluginLoader::read::<ManjaSyntaxServiceV1>(&bad_minor) }.err(),
         Some(ManjaStatus::ABI_MISMATCH)
     );
 
@@ -459,34 +453,35 @@ fn syntax_service_reader_validates_layout_version_and_callbacks() {
     missing_create.create_session = None;
     // SAFETY: incomplete vtable rejected.
     assert_eq!(
-        unsafe { SyntaxServiceReader::read(&missing_create) }.err(),
+        unsafe { PluginLoader::read::<ManjaSyntaxServiceV1>(&missing_create) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let mut missing_apply = TestAbi::syntax_service();
     missing_apply.apply_edit = None;
     // SAFETY: incomplete vtable rejected.
     assert_eq!(
-        unsafe { SyntaxServiceReader::read(&missing_apply) }.err(),
+        unsafe { PluginLoader::read::<ManjaSyntaxServiceV1>(&missing_apply) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let mut missing_highlight = TestAbi::syntax_service();
     missing_highlight.highlight = None;
     // SAFETY: incomplete vtable rejected.
     assert_eq!(
-        unsafe { SyntaxServiceReader::read(&missing_highlight) }.err(),
+        unsafe { PluginLoader::read::<ManjaSyntaxServiceV1>(&missing_highlight) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
     let mut missing_destroy = TestAbi::syntax_service();
     missing_destroy.destroy_session = None;
     // SAFETY: incomplete vtable rejected.
     assert_eq!(
-        unsafe { SyntaxServiceReader::read(&missing_destroy) }.err(),
+        unsafe { PluginLoader::read::<ManjaSyntaxServiceV1>(&missing_destroy) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
 
     let service = TestAbi::syntax_service();
     // SAFETY: valid vtable copied for the call.
-    let copied = unsafe { SyntaxServiceReader::read(&service) }.expect("valid service");
+    let copied =
+        unsafe { PluginLoader::read::<ManjaSyntaxServiceV1>(&service) }.expect("valid service");
     assert_eq!(copied.struct_size, service.struct_size);
     assert_eq!(copied.abi_major, PluginAbi::MAJOR);
     assert_eq!(copied.abi_minor, PluginAbi::MINOR);
@@ -497,15 +492,17 @@ fn syntax_service_reader_validates_layout_version_and_callbacks() {
 }
 
 #[test]
-fn plugin_descriptor_validator_checks_fields_and_copies_pointer() {
+fn plugin_descriptor_loader_validates_fields_and_copies() {
     let descriptor = TestAbi::valid_descriptor();
-    let (id, version) = PluginDescriptorValidator::check_value(&descriptor).expect("valid");
-    assert_eq!(id, "demo");
-    assert_eq!(version, "1.0.0");
+    // SAFETY: descriptor is live for the call.
+    let copied =
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&descriptor) }.expect("valid");
+    assert_eq!(copied.id, "demo");
+    assert_eq!(copied.version, "1.0.0");
 
     let mut bad_size = descriptor;
     bad_size.struct_size -= 4;
-    match PluginDescriptorValidator::check_value(&bad_size) {
+    match unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&bad_size) } {
         Err(RuntimeError::AbiMismatch {
             subject,
             expected,
@@ -515,18 +512,21 @@ fn plugin_descriptor_validator_checks_fields_and_copies_pointer() {
             assert_eq!(expected, size_of::<ManjaPluginDescriptorV1>().to_string());
             assert_eq!(found, bad_size.struct_size.to_string());
         }
-        other => panic!("unexpected result: {other:?}"),
+        other => panic!(
+            "unexpected result: {}",
+            matches!(other, Err(RuntimeError::AbiMismatch { .. }))
+        ),
     }
     let mut bad_major = descriptor;
     bad_major.abi_major = PluginAbi::MAJOR + 1;
     assert!(matches!(
-        PluginDescriptorValidator::check_value(&bad_major),
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&bad_major) },
         Err(RuntimeError::AbiMismatch { ref subject, .. }) if subject.contains("abi_major")
     ));
     let mut bad_minor = descriptor;
     bad_minor.abi_minor = PluginAbi::MINOR + 1;
     assert!(matches!(
-        PluginDescriptorValidator::check_value(&bad_minor),
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&bad_minor) },
         Err(RuntimeError::AbiMismatch { ref subject, .. }) if subject.contains("abi_minor")
     ));
 
@@ -536,20 +536,20 @@ fn plugin_descriptor_validator_checks_fields_and_copies_pointer() {
         len: 4,
     };
     assert!(matches!(
-        PluginDescriptorValidator::check_value(&bad_id_null),
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&bad_id_null) },
         Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "plugin_id"
     ));
     let invalid = [0xff_u8];
     let mut bad_id_utf8 = descriptor;
     bad_id_utf8.plugin_id = ManjaString::from_bytes(&invalid);
     assert!(matches!(
-        PluginDescriptorValidator::check_value(&bad_id_utf8),
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&bad_id_utf8) },
         Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "plugin_id"
     ));
     let mut bad_id_value = descriptor;
     bad_id_value.plugin_id = ManjaString::from_text("bad/id");
     assert!(matches!(
-        PluginDescriptorValidator::check_value(&bad_id_value),
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&bad_id_value) },
         Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "plugin_id"
     ));
 
@@ -559,51 +559,47 @@ fn plugin_descriptor_validator_checks_fields_and_copies_pointer() {
         len: 4,
     };
     assert!(matches!(
-        PluginDescriptorValidator::check_value(&bad_version_null),
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&bad_version_null) },
         Err(RuntimeError::InvalidDescriptor { plugin: Some(plugin), field, .. })
             if plugin == "demo" && field == "version"
     ));
     let mut bad_version_utf8 = descriptor;
     bad_version_utf8.version = ManjaString::from_bytes(&invalid);
     assert!(matches!(
-        PluginDescriptorValidator::check_value(&bad_version_utf8),
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&bad_version_utf8) },
         Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "version"
     ));
     let mut bad_version_value = descriptor;
     bad_version_value.version = ManjaString::from_text("1.0");
     assert!(matches!(
-        PluginDescriptorValidator::check_value(&bad_version_value),
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&bad_version_value) },
         Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "version"
     ));
     let mut missing_activate = descriptor;
     missing_activate.activate = None;
     assert!(matches!(
-        PluginDescriptorValidator::check_value(&missing_activate),
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&missing_activate) },
         Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "activate"
     ));
 
-    // SAFETY: null pointer validated.
     assert!(matches!(
-        unsafe { PluginDescriptorValidator::read(ptr::null()) },
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(ptr::null()) },
         Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "descriptor"
     ));
     let mut pointer_bad_size = descriptor;
     pointer_bad_size.struct_size -= 4;
-    // SAFETY: size mismatch rejected before pointer layout read.
     assert!(matches!(
-        unsafe { PluginDescriptorValidator::read(&pointer_bad_size) },
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&pointer_bad_size) },
         Err(RuntimeError::AbiMismatch { .. })
     ));
-    // SAFETY: valid descriptor pointer live for call.
-    let copied =
-        unsafe { PluginDescriptorValidator::read(&descriptor) }.expect("valid descriptor copy");
+    let copied = unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&descriptor) }
+        .expect("valid descriptor copy");
     assert_eq!(copied.id, "demo");
     assert_eq!(copied.version, "1.0.0");
     assert_eq!(copied.descriptor.plugin_id.as_bytes(), b"demo");
     assert_eq!(copied.descriptor.version.as_bytes(), b"1.0.0");
-    // SAFETY: invalid pointer field rejected during copy.
     assert!(matches!(
-        unsafe { PluginDescriptorValidator::read(&bad_version_value) },
+        unsafe { PluginLoader::read::<ManjaPluginDescriptorV1>(&bad_version_value) },
         Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "version"
     ));
 }
@@ -618,7 +614,7 @@ fn descriptor_version_and_plugin_id_helpers() {
         "1.2.3-rc.1+meta-1",
         "999999.0.0",
     ] {
-        assert!(DescriptorVersions::valid_semver(valid), "{valid}");
+        assert!(PluginLoader::valid_semver(valid), "{valid}");
     }
     for invalid in [
         "",
@@ -632,12 +628,171 @@ fn descriptor_version_and_plugin_id_helpers() {
         "-1.0.0",
         " 1.0.0",
     ] {
-        assert!(!DescriptorVersions::valid_semver(invalid), "{invalid}");
+        assert!(!PluginLoader::valid_semver(invalid), "{invalid}");
     }
     for valid in ["a", "a_b-c.d", "ABC123", "0"] {
-        assert!(DescriptorVersions::valid_plugin_id(valid), "{valid}");
+        assert!(PluginLoader::valid_plugin_id(valid), "{valid}");
     }
     for invalid in ["", "a/b", "a b", "caf\u{e9}", "a=b"] {
-        assert!(!DescriptorVersions::valid_plugin_id(invalid), "{invalid}");
+        assert!(!PluginLoader::valid_plugin_id(invalid), "{invalid}");
     }
+}
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+struct TestLibraryWorkspace {
+    dir: PathBuf,
+}
+
+impl TestLibraryWorkspace {
+    fn new(name: &str) -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let stem = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let dir = stem.join("../../target/runtime-tests").join(format!(
+            "{}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+            name
+        ));
+        fs::create_dir_all(&dir).expect("create library test workspace");
+        Self { dir }
+    }
+
+    fn compile_c(&self, source: &str, output: &str, extra: &[&str]) -> PathBuf {
+        let source_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join(source);
+        let output_path = self.dir.join(output);
+        if let Some(parent) = output_path.parent() {
+            fs::create_dir_all(parent).expect("create output directory");
+        }
+        let include_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join("include");
+        let compiler = std::env::var("CC").unwrap_or_else(|_| "cc".to_owned());
+        let mut command = Command::new(compiler);
+        command
+            .arg("-shared")
+            .arg("-fPIC")
+            .arg("-O2")
+            .arg("-std=c11")
+            .arg("-I")
+            .arg(include_path);
+        command.args(extra);
+        command.arg(source_path).arg("-o").arg(&output_path);
+        let result = command.output().expect("run C compiler");
+        assert!(
+            result.status.success(),
+            "C compilation failed: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        output_path
+    }
+}
+
+impl Drop for TestLibraryWorkspace {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[test]
+fn plugin_loader_loads_valid_descriptor_and_owns_handle() {
+    let workspace = TestLibraryWorkspace::new("library_ok");
+    let path = workspace.compile_c(
+        "record.c",
+        "librecord.so",
+        &["-DRECORD_N=1", "-DPLUGIN_ID=\"lib_plugin\""],
+    );
+    let library = PluginLoader::new(&path).expect("load library");
+    assert_eq!(library.descriptor().id, "lib_plugin");
+    assert_eq!(library.descriptor().version, "1.0.0");
+    assert_eq!(
+        library.descriptor().descriptor.plugin_id.as_bytes(),
+        b"lib_plugin"
+    );
+    assert!(library.descriptor().descriptor.activate.is_some());
+    assert!(library.descriptor().descriptor.deactivate.is_some());
+
+    let second = PluginLoader::new(&path).expect("load second handle");
+    assert_eq!(second.descriptor().id, library.descriptor().id);
+    drop(library);
+    assert_eq!(second.descriptor().id, "lib_plugin");
+    drop(second);
+}
+
+#[test]
+fn plugin_loader_reports_failing_loads() {
+    let workspace = TestLibraryWorkspace::new("library_failures");
+    let missing = workspace.dir.join("missing.so");
+    match PluginLoader::new(&missing)
+        .err()
+        .expect("missing library must fail")
+    {
+        RuntimeError::LibraryLoad { path, message } => {
+            assert_eq!(path, missing);
+            assert!(!message.is_empty());
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+
+    let directory = workspace.dir.join("directory.so");
+    fs::create_dir_all(&directory).expect("create directory");
+    assert!(matches!(
+        PluginLoader::new(&directory),
+        Err(RuntimeError::LibraryLoad { .. })
+    ));
+
+    let missing_symbol = workspace.compile_c("missing.c", "libmissing.so", &[]);
+    match PluginLoader::new(&missing_symbol)
+        .err()
+        .expect("missing symbol must fail")
+    {
+        RuntimeError::MissingSymbol { path, symbol } => {
+            assert_eq!(path, missing_symbol);
+            assert_eq!(symbol, "manja_plugin_descriptor_v1");
+        }
+        other => panic!("unexpected error: {other:?}"),
+    }
+
+    let bad_size = workspace.compile_c("badabi.c", "libbad_size.so", &["-DBAD_STRUCT_SIZE"]);
+    assert!(matches!(
+        PluginLoader::new(&bad_size),
+        Err(RuntimeError::AbiMismatch { subject, .. }) if subject.contains("struct_size")
+    ));
+
+    let bad_id = workspace.compile_c("badabi.c", "libbad_id.so", &["-DBAD_ID_EMPTY"]);
+    assert!(matches!(
+        PluginLoader::new(&bad_id),
+        Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "plugin_id"
+    ));
+
+    let bad_major = workspace.compile_c("badabi.c", "libbad_major.so", &["-DBAD_MAJOR"]);
+    assert!(matches!(
+        PluginLoader::new(&bad_major),
+        Err(RuntimeError::AbiMismatch { subject, .. }) if subject.contains("abi_major")
+    ));
+
+    let bad_minor = workspace.compile_c("badabi.c", "libbad_minor.so", &["-DBAD_MINOR"]);
+    assert!(matches!(
+        PluginLoader::new(&bad_minor),
+        Err(RuntimeError::AbiMismatch { subject, .. }) if subject.contains("abi_minor")
+    ));
+
+    let bad_version = workspace.compile_c("badabi.c", "libbad_version.so", &["-DBAD_VERSION"]);
+    assert!(matches!(
+        PluginLoader::new(&bad_version),
+        Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "version"
+    ));
+
+    let bad_activate =
+        workspace.compile_c("badabi.c", "libbad_activate.so", &["-DBAD_NO_ACTIVATE"]);
+    assert!(matches!(
+        PluginLoader::new(&bad_activate),
+        Err(RuntimeError::InvalidDescriptor { field, .. }) if field == "activate"
+    ));
 }

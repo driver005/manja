@@ -3,10 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use abi::{
-    ManjaHostApiV1, ManjaPluginDescriptorFn, ManjaPluginDescriptorV1, ManjaStatus, PluginAbi,
-};
-use libloading::Library;
+use abi::{ManjaHostApiV1, ManjaStatus};
 
 use crate::document::{DocumentProvider, InMemoryDocumentProvider};
 use crate::error::RuntimeError;
@@ -18,7 +15,5 @@ use crate::syntax::SyntaxService;
 pub use crate::types::PluginInfo;
 use crate::types::{PluginHost, PluginRecord};
 
-pub(crate) use library::PluginLibrary;
-mod library;
 pub use plugin::PluginRuntime;
 mod plugin;

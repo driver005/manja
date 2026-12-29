@@ -14,6 +14,18 @@ impl LanguageRegistry {
         Self::default()
     }
 
+    /// Consumes the registry and releases all stored descriptors.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(mut self) {
+        self.order.clear();
+        for (_, entry) in self.entries.drain() {
+            (*entry).destroy();
+        }
+        for entry in self.retired.drain(..) {
+            (*entry).destroy();
+        }
+    }
+
     pub(crate) fn register(&mut self, language: Box<StoredLanguage>) -> Result<(), i32> {
         let id = language.info.id.clone();
         if self.entries.contains_key(&id) {

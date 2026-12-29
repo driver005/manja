@@ -27,6 +27,18 @@ mod tests;
 pub struct Keymap;
 
 impl Keymap {
+    /// Creates the stateless key translator.
+    #[allow(dead_code)]
+    pub const fn new() -> Self {
+        Self
+    }
+
+    /// Drops the stateless key translator.
+    #[allow(dead_code)]
+    pub const fn destroy(self) {
+        let _ = self;
+    }
+
     /// Translate a key press in `mode` through the default keymap table.
     pub fn map(mode: Mode, input: &KeyInput) -> Option<AppCommand> {
         Self::map_with(mode, input, DEFAULT_KEYMAP)

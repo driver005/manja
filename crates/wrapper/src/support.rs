@@ -11,6 +11,17 @@ use crate::schema::{AbiType, Scalar, Schema};
 pub(crate) struct RustSupport;
 
 impl RustSupport {
+    /// Creates the stateless helper namespace value.
+    #[allow(dead_code)]
+    #[must_use]
+    pub(crate) const fn new() -> Self {
+        Self
+    }
+
+    /// Consumes the helper value; it is stateless with no external resources.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(self) {}
+
     /// Returns the generated-file header comment.
     pub(crate) fn header() -> String {
         format!(

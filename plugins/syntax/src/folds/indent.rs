@@ -4,6 +4,16 @@ use super::*;
 pub(crate) struct IndentationFolds;
 
 impl IndentationFolds {
+    #[allow(dead_code)]
+    /// Creates an indentation fold calculator.
+    pub(crate) const fn new() -> Self {
+        Self
+    }
+
+    #[allow(dead_code)]
+    /// Releases this stateless fold calculator.
+    pub(crate) const fn destroy(self) {}
+
     pub(super) fn scan_lines<T: TextSnapshot + ?Sized>(
         text: &T,
         mut on_line: impl FnMut(ScannedLine),
@@ -31,12 +41,7 @@ impl IndentationFolds {
                 let global = offset + relative;
                 match *byte {
                     b'\n' => {
-                        on_line(ScannedLine {
-                            start_byte: line_start,
-                            indent,
-                            blank: !has_content,
-                            row,
-                        });
+                        on_line(ScannedLine::new(line_start, indent, !has_content, row));
                         row += 1;
                         line_start = global + 1;
                         indent = 0;
@@ -60,12 +65,7 @@ impl IndentationFolds {
         }
 
         if line_start < len {
-            on_line(ScannedLine {
-                start_byte: line_start,
-                indent,
-                blank: !has_content,
-                row,
-            });
+            on_line(ScannedLine::new(line_start, indent, !has_content, row));
         }
     }
 
@@ -86,31 +86,27 @@ impl IndentationFolds {
                 }
                 let top = stack.pop().expect("stack is non-empty");
                 if last_content_row > top.row {
-                    folds.push(FoldRegion {
-                        start_byte: top.start_byte,
-                        end_byte: line.start_byte,
-                        start_row: top.row,
-                        end_row: last_content_row,
-                    });
+                    folds.push(FoldRegion::new(
+                        top.start_byte,
+                        line.start_byte,
+                        top.row,
+                        last_content_row,
+                    ));
                 }
             }
-            stack.push(OpenLine {
-                indent: line.indent,
-                row: line.row,
-                start_byte: line.start_byte,
-            });
+            stack.push(OpenLine::new(line.indent, line.row, line.start_byte));
             last_content_row = line.row;
         });
 
         let text_len = text.len();
         while let Some(top) = stack.pop() {
             if last_content_row > top.row {
-                folds.push(FoldRegion {
-                    start_byte: top.start_byte,
-                    end_byte: text_len,
-                    start_row: top.row,
-                    end_row: last_content_row,
-                });
+                folds.push(FoldRegion::new(
+                    top.start_byte,
+                    text_len,
+                    top.row,
+                    last_content_row,
+                ));
             }
         }
 

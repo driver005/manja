@@ -16,6 +16,16 @@ impl HostRuntimeResolver {
         }
     }
 
+    #[allow(dead_code)]
+    /// Clears cached runtimes and releases this resolver.
+    pub(crate) fn destroy(self) {
+        let Self { host: _, cache } = self;
+        match cache.into_inner() {
+            Ok(mut cache) => cache.clear(),
+            Err(poisoned) => poisoned.into_inner().clear(),
+        }
+    }
+
     pub(super) fn lock_cache(
         &self,
     ) -> MutexGuard<'_, HashMap<String, Option<Arc<LanguageRuntime>>>> {

@@ -89,6 +89,23 @@ impl SyntaxHighlighter {
         }
     }
 
+    /// Explicitly releases the session, highlight cache, document snapshots,
+    /// and plugin runtime. Shutdown is idempotent so the `Drop` fallback is a
+    /// no-op afterward.
+    #[allow(dead_code)]
+    pub fn destroy(mut self) {
+        HighlightProvider::reset(&mut self);
+        self.session = None;
+        self.session_version = None;
+        self.language = None;
+        self.service = None;
+        self.batch = None;
+        self.range = None;
+        self.classes.clear();
+        self.last_error = None;
+        let _ = self.runtime.shutdown();
+    }
+
     /// Whether a live syntax service was obtained from the runtime.
     #[must_use]
     pub fn has_syntax_service(&self) -> bool {

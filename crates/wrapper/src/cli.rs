@@ -25,10 +25,19 @@ pub struct Cli {
 }
 
 impl Cli {
+    /// Creates a CLI invocation for `command` under an optional workspace `root`.
+    #[must_use]
+    pub(crate) const fn new(command: Command, root: Option<PathBuf>) -> Self {
+        Self { command, root }
+    }
+
+    /// Consumes the parsed invocation; it is a pure value with no external resources.
+    pub fn destroy(self) {}
+
     /// Parses arguments and executes the requested command.
     pub fn run(args: impl IntoIterator<Item = String>) -> Result<(), GeneratorError> {
         let argv = std::iter::once("wrapper".to_owned()).chain(args);
-        let cli = match <Self as Parser>::try_parse_from(argv) {
+        let parsed = match <Self as Parser>::try_parse_from(argv) {
             Ok(cli) => cli,
             Err(error)
                 if matches!(
@@ -45,13 +54,17 @@ impl Cli {
                 ));
             }
         };
-        match cli.command {
+        let command = parsed.command;
+        let cli = Self::new(command, parsed.root);
+        let root = cli.resolve_root()?;
+        cli.destroy();
+        match command {
             Command::Generate => {
-                let generator = Generator::open(cli.resolve_root()?)?;
+                let generator = Generator::open(root)?;
                 generator.generate()
             }
             Command::Check => {
-                let generator = Generator::open(cli.resolve_root()?)?;
+                let generator = Generator::open(root)?;
                 generator.check()
             }
         }

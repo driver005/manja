@@ -16,6 +16,14 @@ impl HighlightCollector {
         }
     }
 
+    /// Releases accumulated highlight data.
+    #[allow(dead_code)]
+    pub(super) fn destroy(mut self) {
+        self.spans.clear();
+        self.names.clear();
+        self.status = ManjaStatus::OK;
+    }
+
     pub(super) fn finish(&self) -> Result<(), i32> {
         if self.status == ManjaStatus::OK {
             Ok(())
@@ -62,7 +70,7 @@ impl HighlightCollector {
         let mut local_names = Vec::with_capacity(name_count);
         for raw_name in raw_names {
             // SAFETY: name string is borrowed for this callback.
-            let text = unsafe { AbiReader::string(*raw_name, "highlight.name") }?;
+            let text = unsafe { PluginLoader::string(*raw_name) }?;
             local_names.push(text);
         }
         let offset = u32::try_from(self.names.len()).map_err(|_| ManjaStatus::LIMIT)?;

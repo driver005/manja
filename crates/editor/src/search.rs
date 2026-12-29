@@ -29,10 +29,10 @@ fn position_at(rope: &Rope, offset: usize) -> TextPosition {
 }
 
 pub(crate) fn make_match(rope: &Rope, start: usize, end: usize, version: Version) -> SearchMatch {
-    SearchMatch {
-        range: TextRange::new(start, end),
-        start: position_at(rope, start),
-        end: position_at(rope, end),
+    SearchMatch::new(
+        TextRange::new(start, end),
+        position_at(rope, start),
+        position_at(rope, end),
         version,
-    }
+    )
 }

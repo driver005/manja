@@ -17,6 +17,25 @@ pub struct Outputs {
 }
 
 impl Outputs {
+    /// Creates output path configuration from the four generated paths.
+    #[must_use]
+    pub fn new(
+        header: impl Into<String>,
+        rust_lib: impl Into<String>,
+        rust_glue: impl Into<String>,
+        rust_tests: impl Into<String>,
+    ) -> Self {
+        Self {
+            header: header.into(),
+            rust_lib: rust_lib.into(),
+            rust_glue: rust_glue.into(),
+            rust_tests: rust_tests.into(),
+        }
+    }
+
+    /// Consumes the configuration; it is a pure value with no external resources.
+    pub fn destroy(self) {}
+
     /// Derived path for generated Rust type declarations.
     #[must_use]
     pub fn rust_types(&self) -> String {

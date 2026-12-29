@@ -27,6 +27,31 @@ impl std::fmt::Debug for SyntaxSession {
 }
 
 impl SyntaxSession {
+    /// Opens a session from a host-compatible language descriptor; see
+    /// [`Self::from_descriptor`].
+    pub fn new(
+        descriptor: &ManjaLanguageDescriptorV1,
+        version: u64,
+        text: &(impl TextSnapshot + ?Sized),
+    ) -> Result<Self, SyntaxError> {
+        Self::from_descriptor(descriptor, version, text)
+    }
+
+    /// Releases the session's parser, tree, runtime, and resolver state.
+    pub fn destroy(self) {
+        let Self {
+            runtime,
+            resolver,
+            parser,
+            tree,
+            ..
+        } = self;
+        drop(runtime);
+        drop(resolver);
+        drop(parser);
+        drop(tree);
+    }
+
     /// Opens a session from a host-compatible language descriptor and performs
     /// an initial parse of `text` at caller-supplied `version`.
     ///

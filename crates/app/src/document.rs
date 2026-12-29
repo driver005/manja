@@ -51,6 +51,12 @@ impl AppDocumentProvider {
         }
     }
 
+    /// Releases all retained document snapshots for explicit cleanup.
+    #[allow(dead_code)]
+    pub fn destroy(self) {
+        self.write_snapshots().clear();
+    }
+
     /// Publishes the editor's current immutable rope snapshot.
     ///
     /// Publishing an already-present version is a no-op. Older versions beyond
@@ -66,10 +72,7 @@ impl AppDocumentProvider {
         if versions.iter().any(|entry| entry.version == version) {
             return;
         }
-        versions.push_back(VersionedSnapshot {
-            version,
-            rope: rope.clone(),
-        });
+        versions.push_back(VersionedSnapshot::new(version, rope.clone()));
         while versions.len() > self.max_versions_per_document {
             versions.pop_front();
         }

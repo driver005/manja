@@ -31,6 +31,24 @@ pub(crate) struct Pending {
     pub(crate) inserted: Option<Rope>,
 }
 
+impl Pending {
+    /// Creates a pending contiguous replacement.
+    pub(crate) fn new(start: usize, removed: usize, inserted: Option<Rope>) -> Self {
+        Self {
+            start,
+            removed,
+            inserted,
+        }
+    }
+
+    /// Releases the pending replacement text.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(self) {
+        let Self { inserted, .. } = self;
+        drop(inserted);
+    }
+}
+
 /// Monotonic document text version.
 ///
 /// Starts at `0` when a document is opened and increases by one for every
@@ -55,6 +73,11 @@ impl DocumentId {
     /// Returns the raw numeric id.
     pub const fn get(self) -> u64 {
         self.0
+    }
+
+    /// Releases the identifier; ids are plain values.
+    pub fn destroy(self) {
+        let _ = self;
     }
 }
 
@@ -293,6 +316,18 @@ pub struct TextPosition {
     pub byte_column: usize,
 }
 
+impl TextPosition {
+    /// Creates a line and byte-column position.
+    pub const fn new(line: usize, byte_column: usize) -> Self {
+        Self { line, byte_column }
+    }
+
+    /// Releases the position; it is a plain value.
+    pub fn destroy(self) {
+        let _ = self;
+    }
+}
+
 /// Result of executing a command or editing operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CommandResult {
@@ -302,4 +337,20 @@ pub struct CommandResult {
     pub version: Version,
     /// Editing mode after the command.
     pub mode: Mode,
+}
+
+impl CommandResult {
+    /// Creates a command result.
+    pub const fn new(changed: bool, version: Version, mode: Mode) -> Self {
+        Self {
+            changed,
+            version,
+            mode,
+        }
+    }
+
+    /// Releases the result; it is a plain value.
+    pub fn destroy(self) {
+        let _ = self;
+    }
 }

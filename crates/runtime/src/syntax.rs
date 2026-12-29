@@ -12,9 +12,9 @@ use abi::{
     ManjaString, ManjaSyntaxSession,
 };
 
-use crate::abi::AbiReader;
 use crate::error::RuntimeError;
 use crate::host::ServiceEntry;
+use crate::loader::PluginLoader;
 
 pub use crate::types::HighlightSpan;
 pub use batch::HighlightBatch;
@@ -53,5 +53,10 @@ impl SyntaxEdit {
             old_end_byte,
             new_end_byte,
         }
+    }
+
+    /// Releases the edit; it is a plain value.
+    pub fn destroy(self) {
+        let _ = self;
     }
 }

@@ -27,6 +27,10 @@ impl HostText {
         })
     }
 
+    #[allow(dead_code)]
+    /// Releases this read-only host document view.
+    pub(crate) fn destroy(self) {}
+
     /// Returns the first host read error observed by this view, if any.
     pub(crate) fn error_status(&self) -> i32 {
         self.error.load(Ordering::Relaxed)

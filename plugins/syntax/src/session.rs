@@ -22,6 +22,16 @@ mod service;
 pub(crate) struct ParserDriver;
 
 impl ParserDriver {
+    #[allow(dead_code)]
+    /// Creates a stateless parser driver.
+    pub(crate) const fn new() -> Self {
+        Self
+    }
+
+    #[allow(dead_code)]
+    /// Releases this stateless parser driver.
+    pub(crate) const fn destroy(self) {}
+
     /// Parses `text` in bounded chunks using tree-sitter's streaming input
     /// callback. No full document copy is materialized for parsing.
     pub(crate) fn parse<'a, T: TextSnapshot + ?Sized>(

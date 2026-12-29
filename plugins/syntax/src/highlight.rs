@@ -29,11 +29,24 @@ impl HighlightBuilder {
         }
     }
 
+    #[allow(dead_code)]
+    /// Releases the builder's interning table and span buffers.
+    pub(crate) fn destroy(self) {
+        let Self {
+            mut name_to_id,
+            mut names,
+            mut spans,
+        } = self;
+        name_to_id.clear();
+        names.clear();
+        spans.clear();
+    }
+
     fn intern(&mut self, name: &str) -> HighlightId {
         if let Some(id) = self.name_to_id.get(name) {
             return *id;
         }
-        let id = HighlightId(self.names.len() as u32);
+        let id = HighlightId::new(self.names.len() as u32);
         self.names.push(name.to_owned());
         self.name_to_id.insert(name.to_owned(), id);
         id
@@ -44,11 +57,7 @@ impl HighlightBuilder {
             return;
         }
         let highlight = self.intern(name);
-        self.spans.push(HighlightSpan {
-            start_byte: start,
-            end_byte: end,
-            highlight,
-        });
+        self.spans.push(HighlightSpan::new(start, end, highlight));
     }
 
     fn finish(self) -> HighlightSet {
@@ -266,20 +275,12 @@ impl HighlightBuilder {
                     None => {
                         combined.insert(
                             key,
-                            InjectionJob {
-                                language,
-                                ranges,
-                                visible_range: visible_intersection,
-                            },
+                            InjectionJob::new(language, ranges, visible_intersection),
                         );
                     }
                 }
             } else {
-                jobs.push(InjectionJob {
-                    language,
-                    ranges,
-                    visible_range: visible_intersection,
-                });
+                jobs.push(InjectionJob::new(language, ranges, visible_intersection));
             }
         }
         jobs.extend(combined.into_values());

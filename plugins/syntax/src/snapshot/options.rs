@@ -19,23 +19,27 @@ impl Default for SnapshotOptions {
 }
 
 impl SnapshotOptions {
+    /// Creates snapshot options from explicit fields.
+    pub fn new(highlight_range: Option<Range<usize>>, folds: bool, outline: bool) -> Self {
+        Self {
+            highlight_range,
+            folds,
+            outline,
+        }
+    }
+
     /// Highlights the whole document and computes folds and outline.
     pub fn full() -> Self {
-        Self {
-            highlight_range: None,
-            folds: true,
-            outline: true,
-        }
+        Self::new(None, true, true)
     }
 
     /// Highlights only `range` and skips whole-document folds and outline.
     pub fn visible(range: Range<usize>) -> Self {
-        Self {
-            highlight_range: Some(range),
-            folds: false,
-            outline: false,
-        }
+        Self::new(Some(range), false, false)
     }
+
+    /// Releases this options value.
+    pub fn destroy(self) {}
 
     /// Sets the highlight byte range.
     pub fn with_highlight_range(mut self, range: Option<Range<usize>>) -> Self {

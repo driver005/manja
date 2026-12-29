@@ -8,7 +8,8 @@ pub struct HighlightSet {
 }
 
 impl HighlightSet {
-    pub(crate) fn from_raw(names: Vec<String>, mut spans: Vec<HighlightSpan>) -> Self {
+    /// Creates a highlight set, sorting and deduplicating its spans.
+    pub fn new(names: Vec<String>, mut spans: Vec<HighlightSpan>) -> Self {
         spans.sort_by(|left, right| {
             left.start_byte
                 .cmp(&right.start_byte)
@@ -17,6 +18,20 @@ impl HighlightSet {
         });
         spans.dedup();
         Self { names, spans }
+    }
+
+    pub(crate) fn from_raw(names: Vec<String>, spans: Vec<HighlightSpan>) -> Self {
+        Self::new(names, spans)
+    }
+
+    /// Releases the highlight set's name and span buffers.
+    pub fn destroy(self) {
+        let Self {
+            mut names,
+            mut spans,
+        } = self;
+        names.clear();
+        spans.clear();
     }
 
     /// Resolves a semantic highlight identifier, for example `keyword` or

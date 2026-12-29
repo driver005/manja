@@ -1,3 +1,4 @@
+#[cfg(test)]
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void};
 use std::mem::size_of;
@@ -28,9 +29,18 @@ mod session;
 mod tests;
 
 /// Metadata and lifecycle entry points for the `syntax.tree-sitter` plugin.
+#[derive(Debug, Clone, Copy, Default)]
 pub struct SyntaxPlugin;
 
 impl SyntaxPlugin {
+    /// Creates a stateless syntax plugin value.
+    pub const fn new() -> Self {
+        Self
+    }
+
+    /// Releases this stateless plugin wrapper.
+    pub const fn destroy(self) {}
+
     const fn static_string(value: &'static str) -> ManjaString {
         ManjaString {
             data: value.as_ptr().cast::<c_char>(),
@@ -104,12 +114,13 @@ impl SyntaxPlugin {
 // SAFETY: the descriptor is immutable for the process lifetime and contains
 // only static string pointers and C function pointers.
 
-static DESCRIPTOR: PluginDescriptorStorage = PluginDescriptorStorage(ManjaPluginDescriptorV1 {
-    struct_size: size_of::<ManjaPluginDescriptorV1>() as u32,
-    abi_major: PluginAbi::MAJOR,
-    abi_minor: PluginAbi::MINOR,
-    plugin_id: SyntaxPlugin::static_string(SyntaxPlugin::ID),
-    version: SyntaxPlugin::static_string(PLUGIN_VERSION),
-    activate: Some(SyntaxPlugin::activate),
-    deactivate: Some(SyntaxPlugin::deactivate),
-});
+static DESCRIPTOR: PluginDescriptorStorage =
+    PluginDescriptorStorage::new(ManjaPluginDescriptorV1 {
+        struct_size: size_of::<ManjaPluginDescriptorV1>() as u32,
+        abi_major: PluginAbi::MAJOR,
+        abi_minor: PluginAbi::MINOR,
+        plugin_id: SyntaxPlugin::static_string(SyntaxPlugin::ID),
+        version: SyntaxPlugin::static_string(PLUGIN_VERSION),
+        activate: Some(SyntaxPlugin::activate),
+        deactivate: Some(SyntaxPlugin::deactivate),
+    });

@@ -32,6 +32,15 @@ unsafe impl Send for HostBinding {}
 unsafe impl Sync for HostBinding {}
 
 impl HostBinding {
+    /// Wraps an already validated host API table.
+    pub(crate) const fn new(api: ManjaHostApiV1) -> Self {
+        Self { api }
+    }
+
+    #[allow(dead_code)]
+    /// Releases this copied host binding.
+    pub(crate) const fn destroy(self) {}
+
     /// Validates and copies a host API table from its raw ABI pointer.
     pub(crate) unsafe fn from_raw(pointer: *const ManjaHostApiV1) -> Result<Self, i32> {
         if pointer.is_null() {
@@ -55,7 +64,7 @@ impl HostBinding {
         {
             return Err(ManjaStatus::INVALID_ARGUMENT);
         }
-        Ok(Self { api })
+        Ok(Self::new(api))
     }
 
     /// Returns true when the host provided a syntax-service registration

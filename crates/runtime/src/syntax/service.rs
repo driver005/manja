@@ -11,6 +11,12 @@ impl SyntaxService {
         Self { entry }
     }
 
+    /// Consumes the handle and releases its service reference.
+    pub fn destroy(self) {
+        let Self { entry } = self;
+        drop(entry);
+    }
+
     /// Plugin identifier that registered the service.
     #[must_use]
     pub fn plugin_id(&self) -> &str {
@@ -73,10 +79,6 @@ impl SyntaxService {
                 status,
             });
         }
-        Ok(SyntaxSession {
-            service: self.clone(),
-            handle,
-            document,
-        })
+        Ok(SyntaxSession::new(self.clone(), handle, document))
     }
 }

@@ -122,6 +122,27 @@ struct PromptSession {
     find: Option<FindSession>,
 }
 
+impl PromptSession {
+    /// Creates an active prompt session from its kind, buffer, and optional
+    /// find state.
+    pub(super) fn new(kind: PromptKind, buffer: PromptBuffer, find: Option<FindSession>) -> Self {
+        Self { kind, buffer, find }
+    }
+
+    /// Releases the prompt buffer and any find state owned by the session.
+    pub(super) fn destroy(self) {
+        let Self {
+            kind: _,
+            buffer,
+            find,
+        } = self;
+        buffer.destroy();
+        if let Some(find) = find {
+            find.destroy();
+        }
+    }
+}
+
 fn clipboard_failure_status(action: &str, failure: ClipboardFailure) -> String {
     match failure {
         ClipboardFailure::NoSelection => format!("{action} skipped: no selection"),

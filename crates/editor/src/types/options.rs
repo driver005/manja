@@ -36,4 +36,9 @@ impl SearchOptions {
         self.wrap = wrap;
         self
     }
+
+    /// Releases the options; they are plain values.
+    pub fn destroy(self) {
+        let _ = self;
+    }
 }

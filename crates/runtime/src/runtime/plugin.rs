@@ -1,5 +1,7 @@
 use super::*;
 
+use crate::loader::PluginLoader;
+
 /// Hosts dynamically loaded C ABI plugins discovered from manifests.
 pub struct PluginRuntime {
     pub(super) shared: std::sync::Arc<SharedHostState>,
@@ -29,6 +31,17 @@ impl PluginRuntime {
             plugin_order: Vec::new(),
             active_order: Vec::new(),
             shut_down: false,
+        }
+    }
+
+    /// Consumes the runtime, deactivates plugins, and releases libraries.
+    pub fn destroy(mut self) {
+        let _ = self.shutdown();
+        self.active_order.clear();
+        self.plugin_order.clear();
+        let records: Vec<PluginRecord> = self.plugins.drain().map(|(_, record)| record).collect();
+        for record in records {
+            record.destroy();
         }
     }
 
@@ -168,21 +181,16 @@ impl PluginRuntime {
         let entry = manifest.entry.clone().ok_or_else(|| {
             RuntimeError::invalid_descriptor(None, "entry", "manifest has no entry")
         })?;
-        let loaded = PluginLibrary::load(&entry)?;
-        let id = loaded.descriptor.id.clone();
-        let descriptor = loaded.descriptor.descriptor;
-        let version = loaded.descriptor.version.clone();
-        self.insert_plugin(manifest, descriptor, id.clone(), version, loaded)?;
+        let loader = PluginLoader::new(&entry)?;
+        let id = loader.descriptor().id.clone();
+        self.insert_plugin(manifest, loader)?;
         Ok(id)
     }
 
     pub(super) fn insert_plugin(
         &mut self,
         manifest: PluginManifest,
-        descriptor: ManjaPluginDescriptorV1,
-        descriptor_id: String,
-        descriptor_version: String,
-        library: PluginLibrary,
+        loader: PluginLoader,
     ) -> Result<(), RuntimeError> {
         if self.shut_down {
             return Err(RuntimeError::InvalidState {
@@ -190,6 +198,8 @@ impl PluginRuntime {
             });
         }
         manifest.validate_api_compatibility()?;
+        let descriptor_id = loader.descriptor().id.clone();
+        let descriptor_version = loader.descriptor().version.clone();
         if manifest.id != descriptor_id {
             return Err(RuntimeError::ManifestMismatch {
                 plugin: descriptor_id.clone(),
@@ -213,22 +223,11 @@ impl PluginRuntime {
         }
         let context = HostContext::new(manifest.id.clone(), &self.shared);
         let api = HostContext::api_for(&context);
-        let host = Box::new(PluginHost {
-            _context: context,
-            api,
-        });
+        let host = Box::new(PluginHost::new(context, api));
         let id = manifest.id.clone();
         self.plugin_order.push(id.clone());
-        self.plugins.insert(
-            id,
-            PluginRecord {
-                manifest,
-                descriptor,
-                _library: library,
-                host,
-                active: false,
-            },
-        );
+        self.plugins
+            .insert(id, PluginRecord::new(manifest, loader, host, false));
         Ok(())
     }
 
@@ -288,7 +287,7 @@ impl PluginRuntime {
                     id: plugin_id.to_owned(),
                 });
             };
-            let Some(activate) = record.descriptor.activate else {
+            let Some(activate) = record.loader.descriptor().descriptor.activate else {
                 stack.pop();
                 return Err(RuntimeError::invalid_descriptor(
                     Some(plugin_id),
@@ -427,7 +426,7 @@ impl PluginRuntime {
         let deactivate = self
             .plugins
             .get(plugin_id)
-            .and_then(|entry| entry.descriptor.deactivate);
+            .and_then(|entry| entry.loader.descriptor().descriptor.deactivate);
         let failure_status = deactivate.and_then(|function| {
             // SAFETY: plugin descriptor was validated and plugin libs stay loaded.
             let status = unsafe { function() };

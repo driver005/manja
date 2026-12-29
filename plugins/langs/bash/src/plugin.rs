@@ -13,9 +13,18 @@ use crate::spec::LanguageSpec;
 use crate::types::SyncStatic;
 
 /// Static metadata and lifecycle entry points for the `language.bash` plugin.
+#[derive(Debug, Clone, Copy, Default)]
 pub struct LanguagePlugin;
 
 impl LanguagePlugin {
+    /// Creates a stateless language plugin value.
+    pub const fn new() -> Self {
+        Self
+    }
+
+    /// Releases this stateless plugin value.
+    pub const fn destroy(self) {}
+
     /// Returns the immutable static plugin descriptor.
     #[must_use]
     pub fn descriptor() -> &'static ManjaPluginDescriptorV1 {
@@ -62,21 +71,21 @@ impl LanguagePlugin {
     }
 }
 
-static LANGUAGE_DESCRIPTOR: SyncStatic<ManjaLanguageDescriptorV1> = SyncStatic(
-    LanguageSpec {
-        id: LANGUAGE_ID,
-        display_name: DISPLAY_NAME,
-        extensions: EXTENSIONS,
-        filenames: FILENAMES,
-        line_comment: LINE_COMMENT,
-        block_comment: BLOCK_COMMENT,
-        brackets: BRACKETS,
-        queries: QUERIES,
-        get_grammar: GRAMMAR,
-    }
+static LANGUAGE_DESCRIPTOR: SyncStatic<ManjaLanguageDescriptorV1> = SyncStatic::new(
+    LanguageSpec::new(
+        LANGUAGE_ID,
+        DISPLAY_NAME,
+        EXTENSIONS,
+        FILENAMES,
+        LINE_COMMENT,
+        BLOCK_COMMENT,
+        BRACKETS,
+        QUERIES,
+        GRAMMAR,
+    )
     .into_descriptor(),
 );
 
-static PLUGIN_DESCRIPTOR: SyncStatic<ManjaPluginDescriptorV1> = SyncStatic(
+static PLUGIN_DESCRIPTOR: SyncStatic<ManjaPluginDescriptorV1> = SyncStatic::new(
     DescriptorFactory::plugin(PLUGIN_ID, PLUGIN_VERSION, LanguagePlugin::activate),
 );

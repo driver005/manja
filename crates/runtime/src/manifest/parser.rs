@@ -15,6 +15,12 @@ impl<'a> ManifestParser<'a> {
         Self { source_path, text }
     }
 
+    /// Releases the borrowed parser; it owns no resources.
+    #[allow(dead_code)]
+    pub(super) fn destroy(self) {
+        let _ = self;
+    }
+
     pub(super) fn strip_comments(text: &str) -> String {
         let mut output = String::with_capacity(text.len());
         for line in text.lines() {
@@ -372,16 +378,12 @@ impl<'a> ManifestParser<'a> {
                 return Err(format!("invalid extension {extension:?}"));
             }
         }
-        Ok(PluginManifest {
-            source_path: self.source_path.map(Path::to_path_buf),
-            id,
-            version,
-            api_version,
-            kind,
-            entry: Some(entry),
-            activation,
-            dependencies,
-            extensions,
-        })
+        let mut manifest = PluginManifest::new(id, version, api_version, kind);
+        manifest.source_path = self.source_path.map(Path::to_path_buf);
+        manifest.entry = Some(entry);
+        manifest.activation = activation;
+        manifest.dependencies = dependencies;
+        manifest.extensions = extensions;
+        Ok(manifest)
     }
 }

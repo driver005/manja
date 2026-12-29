@@ -19,6 +19,10 @@ impl<'a> HeaderEmitter<'a> {
         Self { schema }
     }
 
+    /// Consumes the emitter; it only borrows the schema and owns no external resources.
+    #[allow(dead_code)]
+    pub fn destroy(self) {}
+
     /// Renders the complete deterministic C header.
     pub fn render(&self) -> Result<String, GeneratorError> {
         let mut out = SourceWriter::new();

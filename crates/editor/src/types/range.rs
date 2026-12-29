@@ -47,6 +47,11 @@ impl TextRange {
     pub const fn as_range(self) -> Range<usize> {
         self.start..self.end
     }
+
+    /// Releases the range; it is a plain value.
+    pub fn destroy(self) {
+        let _ = self;
+    }
 }
 
 impl From<Range<usize>> for TextRange {

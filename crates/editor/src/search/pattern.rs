@@ -26,4 +26,11 @@ impl SearchPattern {
             prefix,
         }
     }
+
+    /// Releases the compiled pattern storage.
+    #[allow(dead_code)]
+    pub(super) fn destroy(mut self) {
+        self.chars.clear();
+        self.prefix.clear();
+    }
 }

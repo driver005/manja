@@ -5,6 +5,7 @@ pub struct SyntaxSession {
     pub(super) service: SyntaxService,
     pub(super) handle: ManjaSyntaxSession,
     pub(super) document: u64,
+    destroyed: bool,
 }
 
 impl fmt::Debug for SyntaxSession {
@@ -19,6 +20,36 @@ impl fmt::Debug for SyntaxSession {
 }
 
 impl SyntaxSession {
+    pub(crate) fn new(service: SyntaxService, handle: ManjaSyntaxSession, document: u64) -> Self {
+        Self {
+            service,
+            handle,
+            document,
+            destroyed: false,
+        }
+    }
+
+    /// Consumes the session and releases its plugin handle.
+    pub fn destroy(mut self) {
+        self.release();
+    }
+
+    /// Releases the plugin session handle exactly once.
+    fn release(&mut self) {
+        if self.destroyed {
+            return;
+        }
+        self.destroyed = true;
+        if !self.service.is_available() {
+            return;
+        }
+        let Some(destroy) = self.service.entry.vtable.destroy_session else {
+            return;
+        };
+        // SAFETY: session handle belongs to this still-active service instance.
+        unsafe { destroy(self.service.entry.vtable.instance, self.handle) };
+    }
+
     /// Document bound to this session.
     #[must_use]
     pub fn document(&self) -> u64 {
@@ -127,13 +158,6 @@ impl SyntaxSession {
 
 impl Drop for SyntaxSession {
     fn drop(&mut self) {
-        if !self.service.is_available() {
-            return;
-        }
-        let Some(destroy) = self.service.entry.vtable.destroy_session else {
-            return;
-        };
-        // SAFETY: session handle belongs to this still-active service instance.
-        unsafe { destroy(self.service.entry.vtable.instance, self.handle) };
+        self.release();
     }
 }

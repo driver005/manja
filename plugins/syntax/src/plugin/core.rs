@@ -6,15 +6,25 @@ pub(super) struct PluginCore {
 }
 
 impl PluginCore {
+    pub(super) fn new() -> Self {
+        Self {
+            state: Mutex::new(CoreState::new()),
+        }
+    }
+
     pub(super) fn global() -> &'static PluginCore {
         static CORE: OnceLock<PluginCore> = OnceLock::new();
-        CORE.get_or_init(|| PluginCore {
-            state: Mutex::new(CoreState {
-                active_host: None,
-                sessions: HashMap::new(),
-                next_session: 1,
-            }),
-        })
+        CORE.get_or_init(Self::new)
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn destroy(self) {
+        let Self { state } = self;
+        let state = match state.into_inner() {
+            Ok(state) => state,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        state.destroy();
     }
 
     pub(super) fn lock_state(&self) -> MutexGuard<'_, CoreState> {
@@ -85,12 +95,7 @@ impl SyntaxServiceHandler for PluginCore {
         if status != ManjaStatus::OK {
             return status;
         }
-        let ffi = FfiSession {
-            session,
-            host: binding,
-            document,
-            dirty: false,
-        };
+        let ffi = FfiSession::new(session, binding, document);
         let id = {
             let mut state = self.lock_state();
             if state.active_host.is_none() {

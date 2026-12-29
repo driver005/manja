@@ -26,6 +26,13 @@ impl SharedHostState {
         }
     }
 
+    /// Consumes the shared state and releases registrations and logs.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(self) {
+        self.clear_registrations();
+        self.clear_logs();
+    }
+
     pub(crate) fn set_document_provider(&self, provider: Arc<dyn DocumentProvider>) {
         let mut guard = self
             .provider

@@ -18,6 +18,36 @@ pub(crate) struct LanguageSpec {
 }
 
 impl LanguageSpec {
+    /// Creates language metadata used to build the static ABI descriptor.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) const fn new(
+        id: &'static str,
+        display_name: &'static str,
+        extensions: &'static [ManjaString],
+        filenames: &'static [ManjaString],
+        line_comment: Option<&'static str>,
+        block_comment: Option<(&'static str, &'static str)>,
+        brackets: &'static [ManjaBracketPairV1],
+        queries: QuerySet,
+        get_grammar: unsafe extern "C" fn() -> *const c_void,
+    ) -> Self {
+        Self {
+            id,
+            display_name,
+            extensions,
+            filenames,
+            line_comment,
+            block_comment,
+            brackets,
+            queries,
+            get_grammar,
+        }
+    }
+
+    /// Releases this value wrapper.
+    #[allow(dead_code)]
+    pub(crate) const fn destroy(self) {}
+
     pub(crate) const fn into_descriptor(self) -> ManjaLanguageDescriptorV1 {
         let mut descriptor = ManjaLanguageDescriptorV1::empty();
         descriptor.id = DescriptorFactory::text(self.id);

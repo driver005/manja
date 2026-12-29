@@ -4,6 +4,16 @@ use super::*;
 pub(crate) struct OutlineExtractor;
 
 impl OutlineExtractor {
+    #[allow(dead_code)]
+    /// Creates an outline extractor.
+    pub(crate) const fn new() -> Self {
+        Self
+    }
+
+    #[allow(dead_code)]
+    /// Releases this stateless outline extractor.
+    pub(crate) const fn destroy(self) {}
+
     /// Extracts outline entries from the language's tags query, when compiled.
     pub(crate) fn tags<T: TextSnapshot + ?Sized>(
         runtime: &LanguageRuntime,
@@ -48,14 +58,14 @@ impl OutlineExtractor {
                 continue;
             }
             let span = definition_node.unwrap_or(name_node);
-            items.push(OutlineItem {
+            items.push(OutlineItem::new(
                 name,
                 kind,
-                start_byte: span.start_byte(),
-                end_byte: span.end_byte(),
-                start_row: span.start_position().row,
-                end_row: span.end_position().row,
-            });
+                span.start_byte(),
+                span.end_byte(),
+                span.start_position().row,
+                span.end_position().row,
+            ));
         }
         items.sort();
         items.dedup();

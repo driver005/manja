@@ -28,11 +28,7 @@ pub(crate) fn deltas_from_revision(delta: &RopeDelta, version: Version) -> Vec<E
             DeltaElement::Copy(beg, end) => {
                 let (beg, end) = (*beg, *end);
                 if beg > old_pos {
-                    let pending = pending.get_or_insert(Pending {
-                        start: old_pos,
-                        removed: 0,
-                        inserted: None,
-                    });
+                    let pending = pending.get_or_insert(Pending::new(old_pos, 0, None));
                     pending.removed += beg - old_pos;
                 }
                 if let Some(pending) = pending.take() {
@@ -41,11 +37,7 @@ pub(crate) fn deltas_from_revision(delta: &RopeDelta, version: Version) -> Vec<E
                 old_pos = end;
             }
             DeltaElement::Insert(rope) => {
-                let pending = pending.get_or_insert(Pending {
-                    start: old_pos,
-                    removed: 0,
-                    inserted: None,
-                });
+                let pending = pending.get_or_insert(Pending::new(old_pos, 0, None));
                 pending.inserted = Some(match pending.inserted.take() {
                     Some(previous) => previous + rope.clone(),
                     None => rope.clone(),
@@ -55,11 +47,7 @@ pub(crate) fn deltas_from_revision(delta: &RopeDelta, version: Version) -> Vec<E
     }
 
     if old_pos < delta.base_len {
-        let pending = pending.get_or_insert(Pending {
-            start: old_pos,
-            removed: 0,
-            inserted: None,
-        });
+        let pending = pending.get_or_insert(Pending::new(old_pos, 0, None));
         pending.removed += delta.base_len - old_pos;
     }
     if let Some(pending) = pending.take() {
@@ -74,13 +62,7 @@ fn push_pending(out: &mut Vec<EditDelta>, pending: Pending, version: Version) {
     let start = pending.start;
     let old_end = start + pending.removed;
     let new_end = start + inserted.len();
-    let delta = EditDelta {
-        start_byte: start,
-        old_end_byte: old_end,
-        new_end_byte: new_end,
-        inserted,
-        version,
-    };
+    let delta = EditDelta::new(start, old_end, new_end, inserted, version);
     if !delta.is_empty() {
         out.push(delta);
     }
@@ -99,6 +81,18 @@ pub(crate) struct EditDeltaLog {
 }
 
 impl EditDeltaLog {
+    /// Creates an empty edit-delta log.
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// Releases all retained edit-delta records.
+    pub(crate) fn destroy(mut self) {
+        self.entries.clear();
+        self.inserted_bytes = 0;
+        self.floor = 0;
+    }
+
     pub(crate) fn push_batch(&mut self, deltas: Vec<EditDelta>) {
         if deltas.is_empty() {
             return;

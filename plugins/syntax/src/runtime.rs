@@ -22,6 +22,18 @@ pub(crate) struct GrammarHandle {
 }
 
 impl GrammarHandle {
+    /// Wraps a validated tree-sitter grammar.
+    pub(crate) fn new(language: Language) -> Self {
+        Self { language }
+    }
+
+    #[allow(dead_code)]
+    /// Releases the owned grammar handle.
+    pub(crate) fn destroy(self) {
+        let Self { language } = self;
+        drop(language);
+    }
+
     /// Loads the grammar pointer advertised by `descriptor`.
     ///
     /// The host contract specifies that `get_grammar` returns a borrowed
@@ -76,7 +88,7 @@ impl GrammarHandle {
                 actual: actual as u32,
             });
         }
-        Ok(Self { language })
+        Ok(Self::new(language))
     }
 
     /// Returns the borrowed tree-sitter language.

@@ -19,6 +19,10 @@ impl<'a> GlueEmitter<'a> {
         Self { schema }
     }
 
+    /// Consumes the emitter; it only borrows the schema and owns no external resources.
+    #[allow(dead_code)]
+    pub fn destroy(self) {}
+
     /// Renders the complete deterministic glue module and per-struct modules.
     pub fn render(&self) -> Result<Vec<(String, String)>, GeneratorError> {
         let root_path = self.schema.outputs.rust_glue.clone();

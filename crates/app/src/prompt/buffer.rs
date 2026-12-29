@@ -19,6 +19,13 @@ impl PromptBuffer {
         Self { text, cursor }
     }
 
+    /// Clears buffer state for explicit cleanup.
+    #[allow(dead_code)]
+    pub fn destroy(mut self) {
+        self.text.clear();
+        self.cursor = 0;
+    }
+
     /// Returns the current buffer text.
     pub fn text(&self) -> &str {
         &self.text

@@ -7,9 +7,12 @@ pub struct SyntaxService;
 
 impl SyntaxService {
     /// Creates a syntax service.
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self
     }
+
+    /// Releases this stateless service wrapper.
+    pub const fn destroy(self) {}
 
     /// Opens a session from a host-compatible language descriptor; see
     /// [`SyntaxSession::from_descriptor`].

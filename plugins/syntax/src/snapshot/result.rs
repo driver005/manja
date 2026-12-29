@@ -38,7 +38,7 @@ impl SyntaxSnapshot {
     ) -> Self {
         let has_errors = tree.root_node().has_error();
         Self {
-            inner: Arc::new(SnapshotInner {
+            inner: Arc::new(SnapshotInner::new(
                 version,
                 language_id,
                 text_len,
@@ -49,8 +49,14 @@ impl SyntaxSnapshot {
                 highlights,
                 folds,
                 outline,
-            }),
+            )),
         }
+    }
+
+    /// Releases this handle to the immutable snapshot inner state.
+    pub fn destroy(self) {
+        let Self { inner } = self;
+        drop(inner);
     }
 
     /// Caller document version this snapshot was produced for.

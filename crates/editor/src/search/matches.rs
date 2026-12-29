@@ -54,6 +54,11 @@ impl<'a> SearchMatches<'a> {
     pub const fn version(&self) -> Version {
         self.version
     }
+
+    /// Releases the borrowed iterator; it owns no resources.
+    pub fn destroy(self) {
+        let _ = self;
+    }
 }
 
 impl Iterator for SearchMatches<'_> {

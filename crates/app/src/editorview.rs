@@ -46,6 +46,29 @@ pub struct RenderRow {
     pub spans: Vec<TokenSpan>,
 }
 
+impl RenderRow {
+    /// Creates one render row from its document position, text, and spans.
+    pub fn new(
+        line: usize,
+        text: impl Into<String>,
+        content_start: usize,
+        spans: Vec<TokenSpan>,
+    ) -> Self {
+        Self {
+            line,
+            text: text.into(),
+            content_start,
+            spans,
+        }
+    }
+
+    /// Drops this render row; its fields need no explicit cleanup.
+    #[allow(dead_code)]
+    pub fn destroy(self) {
+        let _ = self;
+    }
+}
+
 /// Color for a semantic token class. Theme mapping lives in the app, not in
 /// any future syntax provider.
 pub fn token_color(class: TokenClass) -> u32 {
@@ -159,8 +182,8 @@ fn prepare_editor(
             None
         };
 
-        rows.push(PreparedRow {
-            line: row.line,
+        rows.push(PreparedRow::new(
+            row.line,
             y,
             visible,
             shaped,
@@ -168,16 +191,16 @@ fn prepare_editor(
             selections,
             search_highlights,
             caret_x,
-        });
+        ));
     }
 
-    PreparedEditor {
+    PreparedEditor::new(
         rows,
-        cursor_line: data.cursor_line,
-        focused: data.focused,
+        data.cursor_line,
+        data.focused,
         content_left,
         text_area_width,
-    }
+    )
 }
 
 #[allow(clippy::too_many_arguments)]

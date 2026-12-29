@@ -16,6 +16,11 @@
 - Crate names have no project prefix: `app`, `editor`, `syntax`, `wrapper`, `runtime`;
   language plugins use `<language>`.
 - Keep one struct per file for behavior-bearing types.
+- Every production struct provides a `new` constructor and a consuming
+  `destroy(self)` method for explicit removal/cleanup. Pure value structs may
+  use a no-op `destroy(self)`; `Drop` remains a fallback and cleanup must be
+  safe if both run. Generated ABI structs, test code, and test fixtures are
+  exempt.
 - Keep exactly one `src/types.rs` per crate at the crate root. Files containing
   only type definitions with no custom functions go there; do not create
   nested `types.rs` files.

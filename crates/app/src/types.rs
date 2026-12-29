@@ -20,6 +20,20 @@ pub struct EditorInput<V: EntityInputHandler + 'static> {
     pub view: Entity<V>,
 }
 
+impl<V: EntityInputHandler + 'static> EditorInput<V> {
+    /// Creates the input registration for the focused shell entity.
+    pub fn new(focus_handle: FocusHandle, view: Entity<V>) -> Self {
+        Self { focus_handle, view }
+    }
+
+    /// Drops the focus handle and entity reference; no external resource is
+    /// owned beyond those handles.
+    #[allow(dead_code)]
+    pub fn destroy(self) {
+        let _ = self;
+    }
+}
+
 /// Snapshot of everything the editor view needs to paint one frame.
 #[derive(Clone, Debug)]
 pub struct EditorRenderData {
@@ -39,12 +53,66 @@ pub struct EditorRenderData {
     pub focused: bool,
 }
 
+impl EditorRenderData {
+    /// Creates a render snapshot for one editor frame.
+    pub fn new(
+        scroll_top: usize,
+        cursor_line: usize,
+        cursor_byte_column: usize,
+        selection_ranges: Vec<TextRange>,
+        search_ranges: Vec<TextRange>,
+        rows: Vec<RenderRow>,
+        focused: bool,
+    ) -> Self {
+        Self {
+            scroll_top,
+            cursor_line,
+            cursor_byte_column,
+            selection_ranges,
+            search_ranges,
+            rows,
+            focused,
+        }
+    }
+
+    /// Drops this value-only render snapshot.
+    #[allow(dead_code)]
+    pub fn destroy(self) {
+        let _ = self;
+    }
+}
+
 pub(crate) struct PreparedEditor {
     pub(crate) rows: Vec<PreparedRow>,
     pub(crate) cursor_line: usize,
     pub(crate) focused: bool,
     pub(crate) content_left: Pixels,
     pub(crate) text_area_width: Pixels,
+}
+
+impl PreparedEditor {
+    /// Creates a prepared frame from shaped rows and layout metrics.
+    pub(crate) fn new(
+        rows: Vec<PreparedRow>,
+        cursor_line: usize,
+        focused: bool,
+        content_left: Pixels,
+        text_area_width: Pixels,
+    ) -> Self {
+        Self {
+            rows,
+            cursor_line,
+            focused,
+            content_left,
+            text_area_width,
+        }
+    }
+
+    /// Drops the shaped rows and layout state for this prepared frame.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(self) {
+        let _ = self;
+    }
 }
 
 pub(crate) struct PreparedRow {
@@ -58,6 +126,38 @@ pub(crate) struct PreparedRow {
     pub(crate) caret_x: Option<Pixels>,
 }
 
+impl PreparedRow {
+    /// Creates one shaped editor row with its layout and highlight geometry.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        line: usize,
+        y: Pixels,
+        visible: bool,
+        shaped: ShapedLine,
+        gutter: ShapedLine,
+        selections: Vec<(Pixels, Pixels)>,
+        search_highlights: Vec<(Pixels, Pixels)>,
+        caret_x: Option<Pixels>,
+    ) -> Self {
+        Self {
+            line,
+            y,
+            visible,
+            shaped,
+            gutter,
+            selections,
+            search_highlights,
+            caret_x,
+        }
+    }
+
+    /// Drops the shaped lines owned by this row.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(self) {
+        let _ = self;
+    }
+}
+
 /// One entry in the configurable keymap table.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BindingSpec {
@@ -69,11 +169,59 @@ pub struct BindingSpec {
     pub behavior: KeyBehavior,
 }
 
+impl BindingSpec {
+    /// Creates a keymap table entry.
+    #[allow(dead_code)]
+    pub const fn new(mode: BindingMode, chord: &'static str, behavior: KeyBehavior) -> Self {
+        Self {
+            mode,
+            chord,
+            behavior,
+        }
+    }
+
+    /// Drops this value-only binding entry.
+    #[allow(dead_code)]
+    pub const fn destroy(self) {
+        let _ = self;
+    }
+}
+
 pub(crate) struct FindSession {
     pub(crate) case_sensitive: bool,
     pub(crate) results: FindResults,
     pub(crate) prior_selection: SelectionSnapshot,
     pub(crate) applied_selection: bool,
+}
+
+impl FindSession {
+    /// Creates active find state for a prompt.
+    pub(crate) fn new(
+        case_sensitive: bool,
+        results: FindResults,
+        prior_selection: SelectionSnapshot,
+        applied_selection: bool,
+    ) -> Self {
+        Self {
+            case_sensitive,
+            results,
+            prior_selection,
+            applied_selection,
+        }
+    }
+
+    /// Releases find results and the prior selection snapshot.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(self) {
+        let Self {
+            case_sensitive: _,
+            results,
+            prior_selection,
+            applied_selection: _,
+        } = self;
+        results.destroy();
+        prior_selection.destroy();
+    }
 }
 
 /// Commands accepted by the application shell.
@@ -116,6 +264,20 @@ pub(crate) struct VersionedSnapshot {
     pub(crate) rope: Rope,
 }
 
+impl VersionedSnapshot {
+    /// Creates one immutable rope snapshot for `version`.
+    pub(crate) fn new(version: u64, rope: Rope) -> Self {
+        Self { version, rope }
+    }
+
+    /// Drops the owned rope clone.
+    #[allow(dead_code)]
+    pub(crate) fn destroy(self) {
+        let Self { version: _, rope } = self;
+        drop(rope);
+    }
+}
+
 /// Details of a successful copy operation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CopyReport {
@@ -123,6 +285,19 @@ pub struct CopyReport {
     pub chars: usize,
     /// `true` when normal-mode current-line fallback was copied.
     pub normal_line: bool,
+}
+
+impl CopyReport {
+    /// Creates a copy report with the character count and fallback flag.
+    pub const fn new(chars: usize, normal_line: bool) -> Self {
+        Self { chars, normal_line }
+    }
+
+    /// Drops this value-only copy report.
+    #[allow(dead_code)]
+    pub const fn destroy(self) {
+        let _ = self;
+    }
 }
 
 /// Modifier state captured from a GPUI keystroke, independent of GPUI types.
@@ -138,6 +313,26 @@ pub struct KeyModifiers {
     pub shift: bool,
     /// Function key modifier.
     pub function: bool,
+}
+
+impl KeyModifiers {
+    /// Creates modifier state with no modifiers pressed.
+    #[allow(dead_code)]
+    pub const fn new() -> Self {
+        Self {
+            control: false,
+            platform: false,
+            alt: false,
+            shift: false,
+            function: false,
+        }
+    }
+
+    /// Drops this value-only modifier state.
+    #[allow(dead_code)]
+    pub const fn destroy(self) {
+        let _ = self;
+    }
 }
 
 /// Table-driven key behavior before mode-dependent resolution.

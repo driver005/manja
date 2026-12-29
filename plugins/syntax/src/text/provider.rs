@@ -10,9 +10,13 @@ pub(crate) struct NodeTextProvider<'a, T: TextSnapshot + ?Sized> {
 
 impl<'a, T: TextSnapshot + ?Sized> NodeTextProvider<'a, T> {
     /// Creates a node-text provider over `text`.
-    pub(crate) fn new(text: &'a T) -> Self {
+    pub(crate) const fn new(text: &'a T) -> Self {
         Self { text }
     }
+
+    #[allow(dead_code)]
+    /// Releases this borrowed text view.
+    pub(crate) const fn destroy(self) {}
 }
 
 impl<T: TextSnapshot + ?Sized> tree_sitter::TextProvider<Vec<u8>> for NodeTextProvider<'_, T> {

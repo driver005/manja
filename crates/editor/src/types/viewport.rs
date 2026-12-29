@@ -18,4 +18,9 @@ impl Viewport {
             line_count,
         }
     }
+
+    /// Releases the viewport request; it is a plain value.
+    pub fn destroy(self) {
+        let _ = self;
+    }
 }

@@ -25,6 +25,12 @@ impl KeyInput {
         }
     }
 
+    /// Drops this value-only key input.
+    #[allow(dead_code)]
+    pub fn destroy(self) {
+        let _ = self;
+    }
+
     /// Builds the normalized chord string used by the keymap table.
     ///
     /// Control and platform/command both become the `ctrl` prefix so one table

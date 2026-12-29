@@ -113,6 +113,21 @@ pub struct StaleSearchMatch {
     pub current_version: Version,
 }
 
+impl StaleSearchMatch {
+    /// Creates a stale-match error.
+    pub const fn new(match_version: Version, current_version: Version) -> Self {
+        Self {
+            match_version,
+            current_version,
+        }
+    }
+
+    /// Releases the error; it is a plain value.
+    pub fn destroy(self) {
+        let _ = self;
+    }
+}
+
 impl fmt::Display for StaleSearchMatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(

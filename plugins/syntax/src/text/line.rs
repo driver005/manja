@@ -14,6 +14,9 @@ impl LineColumn {
         Self { row, column }
     }
 
+    /// Releases this value wrapper.
+    pub const fn destroy(self) {}
+
     pub(crate) const fn to_point(self) -> tree_sitter::Point {
         tree_sitter::Point::new(self.row, self.column)
     }
