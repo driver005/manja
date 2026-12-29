@@ -1,0 +1,20 @@
+use super::*;
+
+pub(super) struct GpuiClipboard<'a, 'b> {
+    pub(super) cx: &'a mut Context<'b, Shell>,
+}
+
+impl ClipboardBackend for GpuiClipboard<'_, '_> {
+    fn read_text(&mut self) -> Result<Option<String>, ClipboardError> {
+        let Some(item) = self.cx.read_from_clipboard() else {
+            return Err(ClipboardError::Unavailable);
+        };
+        Ok(item.text())
+    }
+
+    fn write_text(&mut self, text: &str) -> Result<(), ClipboardError> {
+        self.cx
+            .write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+        Ok(())
+    }
+}

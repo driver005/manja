@@ -109,34 +109,6 @@ impl Iterator for SearchMatches<'_> {
     }
 }
 
-struct SearchPattern {
-    chars: Vec<char>,
-    case_sensitive: bool,
-    prefix: Vec<usize>,
-}
-
-impl SearchPattern {
-    fn new(query: &str, case_sensitive: bool) -> Self {
-        let chars: Vec<char> = query.chars().collect();
-        let mut prefix = vec![0; chars.len()];
-        let mut matched = 0usize;
-        for index in 1..chars.len() {
-            while matched > 0 && !chars_match(chars[index], chars[matched], case_sensitive) {
-                matched = prefix[matched - 1];
-            }
-            if chars_match(chars[index], chars[matched], case_sensitive) {
-                matched += 1;
-            }
-            prefix[index] = matched;
-        }
-        Self {
-            chars,
-            case_sensitive,
-            prefix,
-        }
-    }
-}
-
 fn chars_match(a: char, b: char, case_sensitive: bool) -> bool {
     if a == b {
         return true;
@@ -165,3 +137,6 @@ pub(crate) fn make_match(rope: &Rope, start: usize, end: usize, version: Version
         version,
     }
 }
+
+use search_pattern::SearchPattern;
+mod search_pattern;

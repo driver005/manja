@@ -184,23 +184,5 @@ pub(crate) trait TextSnapshotExt: TextSnapshot {
 
 impl<T: TextSnapshot + ?Sized> TextSnapshotExt for T {}
 
-/// Text provider adapter that lets tree-sitter queries read node text from any
-/// [`TextSnapshot`] in chunks without copying the whole document.
-pub(crate) struct NodeTextProvider<'a, T: TextSnapshot + ?Sized> {
-    text: &'a T,
-}
-
-impl<'a, T: TextSnapshot + ?Sized> NodeTextProvider<'a, T> {
-    /// Creates a node-text provider over `text`.
-    pub(crate) fn new(text: &'a T) -> Self {
-        Self { text }
-    }
-}
-
-impl<T: TextSnapshot + ?Sized> tree_sitter::TextProvider<Vec<u8>> for NodeTextProvider<'_, T> {
-    type I = std::iter::Once<Vec<u8>>;
-
-    fn text(&mut self, node: Node) -> Self::I {
-        std::iter::once(self.text.node_bytes(node))
-    }
-}
+pub(crate) use node_text_provider::NodeTextProvider;
+mod node_text_provider;

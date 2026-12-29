@@ -1,0 +1,200 @@
+use super::*;
+
+/// Per-plugin host context stored behind the C ABI `host` pointer.
+pub(crate) struct HostContext {
+    pub(crate) plugin_id: String,
+    pub(super) shared: Weak<SharedHostState>,
+}
+
+unsafe impl Send for HostContext {}
+
+unsafe impl Sync for HostContext {}
+
+impl HostContext {
+    pub(crate) fn new(plugin_id: String, shared: &Arc<SharedHostState>) -> Arc<Self> {
+        Arc::new(Self {
+            plugin_id,
+            shared: Arc::downgrade(shared),
+        })
+    }
+
+    pub(crate) fn api_for(context: &Arc<Self>) -> ManjaHostApiV1 {
+        // SAFETY: callers keep `context` alive through the owning PluginHost or
+        // ServiceEntry for as long as the returned table can be invoked.
+        unsafe { HostGlue::<Self>::with_handler(Arc::as_ptr(context).cast_mut()) }
+    }
+
+    pub(super) fn shared_upgrade(&self) -> Option<Arc<SharedHostState>> {
+        self.shared.upgrade()
+    }
+
+    pub(super) fn clone_context_arc(&self) -> Arc<Self> {
+        let pointer = std::ptr::from_ref(self);
+        // SAFETY: HostContext values are only created inside Arc allocations by
+        // `new`, and callback references always point at that inner value.
+        unsafe {
+            Arc::increment_strong_count(pointer);
+            Arc::from_raw(pointer)
+        }
+    }
+}
+
+impl HostHandler for HostContext {
+    fn log(&self, level: i32, message: ManjaString) {
+        let Some(shared) = self.shared_upgrade() else {
+            return;
+        };
+        // SAFETY: message is borrowed for this call.
+        let text = match unsafe { AbiReader::string(message, "log.message") } {
+            Ok(text) => text,
+            Err(_) => "<invalid log message>".to_owned(),
+        };
+        let mut logs = shared
+            .logs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        logs.push(LogEntry {
+            level,
+            plugin_id: Some(self.plugin_id.clone()),
+            message: text,
+        });
+    }
+
+    fn register_language(&self, language: *const ManjaLanguageDescriptorV1) -> i32 {
+        let Some(shared) = self.shared_upgrade() else {
+            return ManjaStatus::INVALID_STATE;
+        };
+        // SAFETY: descriptor is borrowed for this callback.
+        let stored = match unsafe { StoredLanguage::from_ffi(&self.plugin_id, language) } {
+            Ok(stored) => stored,
+            Err(status) => return status,
+        };
+        let mut registry = shared
+            .languages
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match registry.register(stored) {
+            Ok(()) => ManjaStatus::OK,
+            Err(status) => status,
+        }
+    }
+
+    fn register_syntax_service(&self, service: *const ManjaSyntaxServiceV1) -> i32 {
+        let Some(shared) = self.shared_upgrade() else {
+            return ManjaStatus::INVALID_STATE;
+        };
+        // SAFETY: service vtable is borrowed for this callback.
+        let vtable = match unsafe { SyntaxServiceReader::read(service) } {
+            Ok(vtable) => vtable,
+            Err(status) => return status,
+        };
+        let mut guard = shared
+            .syntax_service
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.is_some() {
+            return ManjaStatus::ALREADY_EXISTS;
+        }
+        let context_arc = self.clone_context_arc();
+        let host_api = Self::api_for(&context_arc);
+        let entry = Arc::new(ServiceEntry {
+            plugin_id: self.plugin_id.clone(),
+            _host_context: context_arc,
+            host_api,
+            vtable,
+            active: AtomicBool::new(true),
+        });
+        *guard = Some(entry);
+        ManjaStatus::OK
+    }
+
+    fn find_language(
+        &self,
+        language_id: ManjaString,
+        out_language: *mut *const ManjaLanguageDescriptorV1,
+    ) -> i32 {
+        if out_language.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        let Some(shared) = self.shared_upgrade() else {
+            return ManjaStatus::INVALID_STATE;
+        };
+        // SAFETY: query string is borrowed for this callback.
+        let id = match unsafe { AbiReader::string(language_id, "find_language.id") } {
+            Ok(id) => id,
+            Err(status) => return status,
+        };
+        if id.is_empty() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        let registry = shared
+            .languages
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(entry) = registry.get(&id) else {
+            return ManjaStatus::NOT_FOUND;
+        };
+        let pointer = entry.descriptor_pointer();
+        // SAFETY: out_language is validated non-null; descriptor storage is
+        // kept alive for the runtime lifetime.
+        unsafe { out_language.write(pointer) };
+        ManjaStatus::OK
+    }
+
+    fn document_length(&self, document: u64, version: u64, out_length: *mut u64) -> i32 {
+        if out_length.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        let Some(shared) = self.shared_upgrade() else {
+            return ManjaStatus::INVALID_STATE;
+        };
+        let provider = shared.provider();
+        match provider.length(document, version) {
+            Ok(length) => {
+                // SAFETY: out_length was checked non-null.
+                unsafe { out_length.write(length) };
+                ManjaStatus::OK
+            }
+            Err(error) => error.status(),
+        }
+    }
+
+    fn document_read(
+        &self,
+        document: u64,
+        version: u64,
+        offset: u64,
+        buffer: *mut u8,
+        capacity: usize,
+        out_written: *mut usize,
+    ) -> i32 {
+        if out_written.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        if capacity > 0 && buffer.is_null() {
+            return ManjaStatus::INVALID_ARGUMENT;
+        }
+        let Some(shared) = self.shared_upgrade() else {
+            return ManjaStatus::INVALID_STATE;
+        };
+        let provider = shared.provider();
+        let destination: &mut [u8] = if capacity == 0 {
+            &mut []
+        } else {
+            // SAFETY: buffer and capacity describe the caller's writable
+            // output buffer for the duration of the call.
+            unsafe { std::slice::from_raw_parts_mut(buffer, capacity) }
+        };
+        match provider.read(document, version, offset, destination) {
+            Ok(written) => {
+                if written > capacity {
+                    return ManjaStatus::INTERNAL;
+                }
+                // SAFETY: out_written was checked non-null.
+                unsafe { out_written.write(written) };
+                ManjaStatus::OK
+            }
+            Err(error) => error.status(),
+        }
+    }
+}

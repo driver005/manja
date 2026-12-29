@@ -122,18 +122,6 @@ fn optional_env(name: &str) -> Result<Option<String>, SmokeConfigError> {
     }
 }
 
-/// Error returned for an invalid smoke-test environment.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct SmokeConfigError(String);
-
-impl fmt::Display for SmokeConfigError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(&self.0)
-    }
-}
-
-impl std::error::Error for SmokeConfigError {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,3 +179,6 @@ mod tests {
         }
     }
 }
+
+pub use smoke_config_error::SmokeConfigError;
+mod smoke_config_error;

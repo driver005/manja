@@ -57,25 +57,6 @@ pub struct RenderRow {
     pub spans: Vec<TokenSpan>,
 }
 
-/// Snapshot of everything the editor view needs to paint one frame.
-#[derive(Clone, Debug)]
-pub struct EditorRenderData {
-    /// First visible logical line (top of the editor surface).
-    pub scroll_top: usize,
-    /// Logical line containing the active cursor.
-    pub cursor_line: usize,
-    /// Cursor byte column within its line content.
-    pub cursor_byte_column: usize,
-    /// Selection ranges to highlight (absolute document byte offsets).
-    pub selection_ranges: Vec<TextRange>,
-    /// Find/search match ranges to highlight (absolute document byte offsets).
-    pub search_ranges: Vec<TextRange>,
-    /// Visible lines plus overscan from `Editor::visible_lines`.
-    pub rows: Vec<RenderRow>,
-    /// Whether the editor owns keyboard focus (dims the caret when false).
-    pub focused: bool,
-}
-
 /// Color for a semantic token class. Theme mapping lives in the app, not in
 /// any future syntax provider.
 pub fn token_color(class: TokenClass) -> u32 {
@@ -96,15 +77,6 @@ pub fn token_color(class: TokenClass) -> u32 {
 
 fn color(hex: u32) -> Hsla {
     rgb(hex).into()
-}
-
-/// Focus and entity registration used to install the IME/text input handler
-/// while the editor surface paints.
-pub struct EditorInput<V: EntityInputHandler + 'static> {
-    /// Focused shell handle that receives text input.
-    pub focus_handle: FocusHandle,
-    /// Root shell entity implementing `EntityInputHandler`.
-    pub view: Entity<V>,
 }
 
 /// Builds the GPUI element for one editor surface frame.
@@ -131,25 +103,6 @@ pub fn editor_view<V: EntityInputHandler + 'static>(
         },
     )
     .size_full()
-}
-
-struct PreparedEditor {
-    rows: Vec<PreparedRow>,
-    cursor_line: usize,
-    focused: bool,
-    content_left: Pixels,
-    text_area_width: Pixels,
-}
-
-struct PreparedRow {
-    line: usize,
-    y: Pixels,
-    visible: bool,
-    shaped: ShapedLine,
-    gutter: ShapedLine,
-    selections: Vec<(Pixels, Pixels)>,
-    search_highlights: Vec<(Pixels, Pixels)>,
-    caret_x: Option<Pixels>,
 }
 
 fn prepare_editor(
@@ -429,3 +382,12 @@ mod tests {
         assert!(build_line_runs("", &[], &mono).is_empty());
     }
 }
+
+pub use editor_render_data::EditorRenderData;
+mod editor_render_data;
+pub use editor_input::EditorInput;
+mod editor_input;
+use prepared_editor::PreparedEditor;
+mod prepared_editor;
+use prepared_row::PreparedRow;
+mod prepared_row;

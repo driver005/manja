@@ -1,0 +1,38 @@
+use super::*;
+
+pub(super) struct Commands;
+
+impl Commands {
+    pub(super) fn wrapper() -> PathBuf {
+        PathBuf::from(env!("CARGO_BIN_EXE_wrapper"))
+    }
+
+    pub(super) fn cc(
+        source: &Path,
+        include: &Path,
+        output: &Path,
+        shared: bool,
+    ) -> std::process::Output {
+        let compiler = std::env::var("CC").unwrap_or_else(|_| "cc".to_owned());
+        let mut command = Command::new(compiler);
+        command
+            .arg("-std=c11")
+            .arg("-Wall")
+            .arg("-Wextra")
+            .arg("-Wpedantic")
+            .arg("-Werror")
+            .arg("-I")
+            .arg(include);
+        if shared {
+            command
+                .arg("-shared")
+                .arg("-fPIC")
+                .arg(source)
+                .arg("-o")
+                .arg(output);
+        } else {
+            command.arg(source).arg("-o").arg(output);
+        }
+        command.output().expect("run C compiler")
+    }
+}

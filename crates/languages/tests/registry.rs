@@ -316,16 +316,6 @@ fn every_grammar_and_query_compiles() {
     }
 }
 
-struct ExpectedLanguage {
-    id: &'static str,
-    name: &'static str,
-    extensions: &'static [&'static str],
-    filenames: &'static [&'static str],
-    line_comment: Option<&'static str>,
-    block_comment: Option<(&'static str, &'static str)>,
-    brackets: &'static [(&'static str, &'static str)],
-}
-
 const EXPECTED_LANGUAGES: &[ExpectedLanguage] = &[
     ExpectedLanguage {
         id: "rust",
@@ -621,3 +611,7 @@ fn c_abi_descriptor_layout_matches_abi() {
         assert_eq!(language.grammar_abi_version, 15);
     }
 }
+
+use expected_language::ExpectedLanguage;
+#[path = "registry/expected_language.rs"]
+mod expected_language;

@@ -15,3 +15,4 @@
 - No GPUI, Floem, or tree-sitter Rust types cross the C ABI.
 - Crate names have no project prefix: `app`, `editor`, `syntax`, `languages`,
   `wrapper`, `runtime`.
+- Keep one struct per file.

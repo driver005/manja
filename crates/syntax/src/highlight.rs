@@ -15,12 +15,6 @@ pub(crate) struct HighlightBuilder {
     spans: Vec<HighlightSpan>,
 }
 
-struct InjectionJob {
-    language: String,
-    ranges: Vec<tree_sitter::Range>,
-    visible_range: Range<usize>,
-}
-
 impl HighlightBuilder {
     const MAX_INJECTION_DEPTH: usize = 8;
 
@@ -348,3 +342,6 @@ impl HighlightBuilder {
         result
     }
 }
+
+use injection_job::InjectionJob;
+mod injection_job;

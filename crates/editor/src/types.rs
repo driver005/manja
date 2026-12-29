@@ -136,149 +136,9 @@ impl fmt::Display for LineEnding {
     }
 }
 
-/// A byte range in the document.
-///
-/// Offsets are UTF-8 byte offsets, matching the rope and syntax interfaces.
-/// Ranges produced by this crate are normalized so `start <= end`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct TextRange {
-    /// Inclusive start byte offset.
-    pub start: usize,
-    /// Exclusive end byte offset.
-    pub end: usize,
-}
-
-impl TextRange {
-    /// Creates an ordered range from two endpoints.
-    pub fn new(start: usize, end: usize) -> Self {
-        if start <= end {
-            Self { start, end }
-        } else {
-            Self {
-                start: end,
-                end: start,
-            }
-        }
-    }
-
-    /// Creates an empty range at `offset`.
-    pub const fn caret(offset: usize) -> Self {
-        Self {
-            start: offset,
-            end: offset,
-        }
-    }
-
-    /// Returns whether the range is empty.
-    pub const fn is_empty(self) -> bool {
-        self.start >= self.end
-    }
-
-    /// Returns the number of bytes covered by the range.
-    pub const fn len(self) -> usize {
-        self.end.saturating_sub(self.start)
-    }
-
-    /// Returns the range as a standard library range.
-    pub const fn as_range(self) -> Range<usize> {
-        self.start..self.end
-    }
-}
-
-impl From<Range<usize>> for TextRange {
-    fn from(range: Range<usize>) -> Self {
-        Self::new(range.start, range.end)
-    }
-}
-
 impl From<TextRange> for Range<usize> {
     fn from(range: TextRange) -> Self {
         range.start..range.end
-    }
-}
-
-/// A UTF-8 byte offset expressed as a line and byte column.
-///
-/// `line` is zero-based. `byte_column` is the UTF-8 byte offset from the start
-/// of that line's content, excluding the line ending. Use
-/// [`Editor::offset_to_position`](crate::Editor::offset_to_position) and
-/// [`Editor::position_to_offset`](crate::Editor::position_to_offset) to convert
-/// between representations.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct TextPosition {
-    /// Zero-based logical line index.
-    pub line: usize,
-    /// UTF-8 byte column within the line content.
-    pub byte_column: usize,
-}
-
-/// Snapshot of selection state for rendering and keymap decisions.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SelectionInfo {
-    /// Current editing mode.
-    pub mode: Mode,
-    /// Active cursor byte offset.
-    pub cursor: usize,
-    /// Visual anchor byte offset, when in visual mode.
-    pub anchor: Option<usize>,
-    /// Non-empty selection ranges to highlight, normalized and ordered.
-    pub ranges: Vec<TextRange>,
-    /// One cursor position per selection region.
-    pub carets: Vec<usize>,
-}
-
-impl SelectionInfo {
-    /// Returns `true` when at least one non-empty range is selected.
-    pub fn has_selection(&self) -> bool {
-        !self.ranges.is_empty()
-    }
-}
-
-/// Viewport request expressed in logical display lines.
-///
-/// This layer does not perform soft wrapping or folding, so a display line is
-/// one logical line of the document.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Viewport {
-    /// First logical line to return, zero-based.
-    pub first_line: usize,
-    /// Maximum number of lines to return.
-    pub line_count: usize,
-}
-
-impl Viewport {
-    /// Creates a viewport request.
-    pub const fn new(first_line: usize, line_count: usize) -> Self {
-        Self {
-            first_line,
-            line_count,
-        }
-    }
-}
-
-/// One rendered logical line of document text.
-///
-/// `text` excludes the trailing `\n` or `\r\n`. `range` covers that content,
-/// while `full_range` also covers the line ending when present. Text is a
-/// `Cow` borrowed from the rope when the line lives in a single chunk.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DisplayLine<'a> {
-    /// Zero-based logical line index.
-    pub line: usize,
-    /// Line text without its line ending.
-    pub text: Cow<'a, str>,
-    /// Byte range of `text` (excluding the line ending).
-    pub range: TextRange,
-    /// Byte range of the full line, including the line ending if present.
-    pub full_range: TextRange,
-    /// Whether the line ends with `\n` or `\r\n`.
-    pub has_line_ending: bool,
-}
-
-impl DisplayLine<'_> {
-    /// Returns the line text without its line ending.
-    pub fn as_str(&self) -> &str {
-        &self.text
     }
 }
 
@@ -395,160 +255,6 @@ pub enum Command {
     NormalizeLineEndings,
 }
 
-/// Result of executing a command or editing operation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CommandResult {
-    /// `true` when the document text revision changed.
-    pub changed: bool,
-    /// Document version after the command.
-    pub version: Version,
-    /// Editing mode after the command.
-    pub mode: Mode,
-}
-
-/// Cheap persistent snapshot of the document rope and its version.
-///
-/// Cloning a [`TextSnapshot`] clones the rope's thread-safe reference-counted
-/// tree, not the text bytes. A syntax service can keep the snapshot on a
-/// worker thread while the editor continues editing.
-#[derive(Clone)]
-pub struct TextSnapshot {
-    rope: Rope,
-    version: Version,
-}
-
-impl TextSnapshot {
-    pub(crate) fn new(rope: Rope, version: Version) -> Self {
-        Self { rope, version }
-    }
-
-    /// Returns the version this snapshot was taken at.
-    pub const fn version(&self) -> Version {
-        self.version
-    }
-
-    /// Returns the authoritative rope for this version.
-    pub fn rope(&self) -> &Rope {
-        &self.rope
-    }
-
-    /// Consumes the snapshot and returns the rope.
-    pub fn into_rope(self) -> Rope {
-        self.rope
-    }
-
-    /// Returns the text length in bytes.
-    pub fn len(&self) -> usize {
-        self.rope.len()
-    }
-
-    /// Returns whether the snapshot text is empty.
-    pub fn is_empty(&self) -> bool {
-        self.rope.is_empty()
-    }
-}
-
-impl fmt::Debug for TextSnapshot {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TextSnapshot")
-            .field("version", &self.version)
-            .field("len", &self.rope.len())
-            .finish()
-    }
-}
-
-/// One contiguous text replacement emitted by the editor.
-///
-/// Offsets use the same conventions as `syntax::ByteEdit`:
-/// `start_byte..old_end_byte` is the replaced byte range in the document
-/// immediately before this delta, and `start_byte..new_end_byte` is the
-/// replacement range in the resulting document. `inserted` contains the
-/// replacement bytes (empty for a deletion). `version` is the document
-/// [`Version`] after this delta was applied.
-///
-/// For a single edit revision that contains several disjoint replacements,
-/// all emitted deltas share the same `version`, are ordered by ascending
-/// `start_byte`, and their offsets refer to the document state before that
-/// revision. A later revision's offsets refer to the document after all
-/// earlier revisions' deltas have been applied.
-///
-/// The inserted text is a persistent rope slice that shares structure with
-/// the editor's document where possible, so recording a delta does not copy
-/// the document or the full inserted text.
-#[derive(Clone, Debug)]
-pub struct EditDelta {
-    /// Start byte of the replacement in the old text.
-    pub start_byte: usize,
-    /// End byte (exclusive) of the replaced region in the old text.
-    pub old_end_byte: usize,
-    /// End byte (exclusive) of the replacement in the new text.
-    pub new_end_byte: usize,
-    /// Replacement text inserted at [`EditDelta::start_byte`], empty for a
-    /// pure deletion.
-    pub inserted: Rope,
-    /// Document version after this delta was applied.
-    pub version: Version,
-}
-
-impl EditDelta {
-    /// Number of old bytes removed by this delta.
-    pub fn removed_len(&self) -> usize {
-        self.old_end_byte.saturating_sub(self.start_byte)
-    }
-
-    /// Number of new bytes inserted by this delta.
-    pub fn inserted_len(&self) -> usize {
-        self.new_end_byte.saturating_sub(self.start_byte)
-    }
-
-    /// The replaced byte range in the old text.
-    pub fn old_range(&self) -> TextRange {
-        TextRange::new(self.start_byte, self.old_end_byte)
-    }
-
-    /// The replacement byte range in the new text.
-    pub fn new_range(&self) -> TextRange {
-        TextRange::new(self.start_byte, self.new_end_byte)
-    }
-
-    /// Returns the inserted text as a borrowed or owned string.
-    pub fn inserted_text(&self) -> Cow<'_, str> {
-        self.inserted.slice_to_cow(0..self.inserted.len())
-    }
-
-    /// Returns `true` for a pure insertion (`removed_len() == 0`).
-    pub fn is_insert(&self) -> bool {
-        self.removed_len() == 0 && self.inserted_len() > 0
-    }
-
-    /// Returns `true` for a pure deletion (`inserted_len() == 0`).
-    pub fn is_delete(&self) -> bool {
-        self.inserted_len() == 0 && self.removed_len() > 0
-    }
-
-    /// Returns `true` for a replacement that both removes and inserts bytes.
-    pub fn is_replace(&self) -> bool {
-        self.removed_len() > 0 && self.inserted_len() > 0
-    }
-
-    /// Returns `true` when the delta changes no bytes.
-    pub fn is_empty(&self) -> bool {
-        self.removed_len() == 0 && self.inserted_len() == 0
-    }
-}
-
-impl PartialEq for EditDelta {
-    fn eq(&self, other: &Self) -> bool {
-        self.start_byte == other.start_byte
-            && self.old_end_byte == other.old_end_byte
-            && self.new_end_byte == other.new_end_byte
-            && self.version == other.version
-            && self.inserted_text() == other.inserted_text()
-    }
-}
-
-impl Eq for EditDelta {}
-
 /// Error returned by [`Editor::edits_since`](crate::Editor::edits_since).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditDeltaError {
@@ -592,88 +298,25 @@ impl fmt::Display for EditDeltaError {
 
 impl std::error::Error for EditDeltaError {}
 
-/// Options for literal text search.
-///
-/// Case-insensitive matching compares Unicode scalar values using their
-/// `char::to_lowercase` sequences. It is locale-independent and does not
-/// perform full Unicode case folding or normalization, so `"ß"` does not match
-/// `"SS"` and composed/decomposed forms are not treated as equal. Matches may
-/// span line endings because the search operates on scalars across the whole
-/// rope.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct SearchOptions {
-    /// When `true`, character case must match exactly.
-    pub case_sensitive: bool,
-    /// When `true`, [`Editor::find_next`](crate::Editor::find_next) and
-    /// [`Editor::find_previous`](crate::Editor::find_previous) wrap around the
-    /// document.
-    pub wrap: bool,
-}
-
-impl SearchOptions {
-    /// Creates search options.
-    pub const fn new(case_sensitive: bool, wrap: bool) -> Self {
-        Self {
-            case_sensitive,
-            wrap,
-        }
-    }
-
-    /// Returns options with the requested case sensitivity.
-    pub const fn with_case_sensitive(mut self, case_sensitive: bool) -> Self {
-        self.case_sensitive = case_sensitive;
-        self
-    }
-
-    /// Returns options with wrapping enabled or disabled.
-    pub const fn with_wrap(mut self, wrap: bool) -> Self {
-        self.wrap = wrap;
-        self
-    }
-}
-
-/// One literal search match.
-///
-/// `range` is a byte range valid for the document at `version`. Byte offsets
-/// become stale after any text edit; check [`SearchMatch::is_stale`] or use
-/// [`Editor::select_search_match`](crate::Editor::select_search_match), which
-/// rejects stale matches.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct SearchMatch {
-    /// Matched byte range in the document.
-    pub range: TextRange,
-    /// Position of `range.start` at `version`.
-    pub start: TextPosition,
-    /// Position of `range.end` at `version`.
-    pub end: TextPosition,
-    /// Document version this match was found in.
-    pub version: Version,
-}
-
-impl SearchMatch {
-    /// Returns `true` when `current_version` differs from the match version.
-    pub const fn is_stale(&self, current_version: Version) -> bool {
-        self.version != current_version
-    }
-}
-
-/// Error returned when trying to apply a stale or invalid search match.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StaleSearchMatch {
-    /// Version the search match was computed at.
-    pub match_version: Version,
-    /// Current editor version.
-    pub current_version: Version,
-}
-
-impl fmt::Display for StaleSearchMatch {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "search match is stale: found at version {}, current version is {}",
-            self.match_version, self.current_version
-        )
-    }
-}
-
-impl std::error::Error for StaleSearchMatch {}
+pub use text_range::TextRange;
+mod text_range;
+pub use text_position::TextPosition;
+mod text_position;
+pub use selection_info::SelectionInfo;
+mod selection_info;
+pub use viewport::Viewport;
+mod viewport;
+pub use display_line::DisplayLine;
+mod display_line;
+pub use command_result::CommandResult;
+mod command_result;
+pub use text_snapshot::TextSnapshot;
+mod text_snapshot;
+pub use edit_delta::EditDelta;
+mod edit_delta;
+pub use search_options::SearchOptions;
+mod search_options;
+pub use search_match::SearchMatch;
+mod search_match;
+pub use stale_search_match::StaleSearchMatch;
+mod stale_search_match;

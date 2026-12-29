@@ -1,0 +1,284 @@
+use std::sync::{Mutex, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use editor::Mode;
+use runtime::PluginRuntime;
+
+use super::*;
+
+static RUNTIME_LOCK: Mutex<()> = Mutex::new(());
+
+struct TempFile {
+    path: std::path::PathBuf,
+}
+
+impl TempFile {
+    fn new(extension: &str, text: &str) -> Self {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("clock after epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "manja-highlight-test-{}-{}.{}",
+            std::process::id(),
+            nanos,
+            extension
+        ));
+        std::fs::write(&path, text).expect("write fixture");
+        Self { path }
+    }
+
+    fn editor(&self) -> Editor {
+        Editor::open_file(&self.path).expect("open fixture")
+    }
+}
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+#[test]
+fn normalize_clamps_snaps_sorts_and_deoverlaps() {
+    let text = "éabc"; // 'é' is two bytes
+    let spans = vec![
+        TokenSpan::new(3, 99, TokenClass::Number),
+        TokenSpan::new(0, 1, TokenClass::Keyword), // snaps end to 0, dropped
+        TokenSpan::new(0, 3, TokenClass::String),  // covers 0..3
+        TokenSpan::new(2, 5, TokenClass::Comment), // clipped to 3..5, wins over Number
+        TokenSpan::new(3, 4, TokenClass::Variable), // fully overlapped, dropped
+    ];
+    assert_eq!(
+        TokenSpan::normalize(text, &spans),
+        vec![
+            TokenSpan::new(0, 3, TokenClass::String),
+            TokenSpan::new(3, 5, TokenClass::Comment),
+        ]
+    );
+    assert!(TokenSpan::normalize("", &[TokenSpan::new(0, 5, TokenClass::Other)]).is_empty());
+}
+
+#[test]
+fn highlight_names_map_to_semantic_classes() {
+    assert_eq!(
+        TokenClass::from_highlight_name("keyword"),
+        TokenClass::Keyword
+    );
+    assert_eq!(
+        TokenClass::from_highlight_name("function.method"),
+        TokenClass::Function
+    );
+    assert_eq!(
+        TokenClass::from_highlight_name("string.special.key"),
+        TokenClass::String
+    );
+    assert_eq!(
+        TokenClass::from_highlight_name("constant.builtin"),
+        TokenClass::Constant
+    );
+    assert_eq!(
+        TokenClass::from_highlight_name("text.title"),
+        TokenClass::Keyword
+    );
+    assert_eq!(
+        TokenClass::from_highlight_name("punctuation.bracket"),
+        TokenClass::Punctuation
+    );
+    assert_eq!(
+        TokenClass::from_highlight_name("unknown-name"),
+        TokenClass::Other
+    );
+}
+
+#[test]
+fn syntax_highlighter_colors_visible_rust_line() {
+    let _guard = RUNTIME_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let file = TempFile::new("rs", "fn main() { let value = 42; }\n");
+    let editor = file.editor();
+
+    let mut highlighter = SyntaxHighlighter::new();
+    assert!(
+        highlighter.has_syntax_service(),
+        "{:?}",
+        highlighter.error()
+    );
+    let len = editor.rope().len();
+    highlighter.prepare(&editor, 0..len);
+    let line = editor.line(0).expect("first line");
+    let spans = highlighter.spans(editor.version(), 0, 0, &line.text);
+    assert!(!spans.is_empty());
+    assert!(spans.iter().any(|span| span.class == TokenClass::Keyword));
+    assert!(
+        highlighter
+            .spans(editor.version() + 1, 0, 0, &line.text)
+            .is_empty()
+    );
+}
+
+#[test]
+fn unknown_extension_renders_plain_text() {
+    let _guard = RUNTIME_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let file = TempFile::new("unknownmanja", "fn main() { let value = 42; }\n");
+    let editor = file.editor();
+    let mut highlighter = SyntaxHighlighter::new();
+    highlighter.prepare(&editor, 0..editor.rope().len());
+    let line = editor.line(0).expect("first line");
+    assert!(
+        highlighter
+            .spans(editor.version(), 0, 0, &line.text)
+            .is_empty()
+    );
+    assert!(highlighter.session.is_none());
+    assert!(highlighter.error().is_none());
+
+    let untitled = Editor::new("fn main() {}\n");
+    highlighter.prepare(&untitled, 0..untitled.rope().len());
+    let line = untitled.line(0).expect("line");
+    assert!(
+        highlighter
+            .spans(untitled.version(), 0, 0, &line.text)
+            .is_empty()
+    );
+}
+
+#[test]
+fn language_and_document_switch_reopens_sessions_and_evicts_old_documents() {
+    let _guard = RUNTIME_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let rust_file = TempFile::new("rs", "fn main() { let value = 42; }\n");
+    let json_file = TempFile::new("json", "{\"value\": 42}\n");
+    let rust_editor = rust_file.editor();
+    let json_editor = json_file.editor();
+
+    let mut highlighter = SyntaxHighlighter::new();
+    highlighter.prepare(&rust_editor, 0..rust_editor.rope().len());
+    assert!(highlighter.language.as_deref() == Some("rust"));
+    assert_eq!(highlighter.document, Some(rust_editor.id().get()));
+
+    highlighter.prepare(&json_editor, 0..json_editor.rope().len());
+    assert!(highlighter.language.as_deref() == Some("json"));
+    assert_eq!(highlighter.document, Some(json_editor.id().get()));
+    assert!(
+        !highlighter
+            .document_provider()
+            .contains(rust_editor.id().get(), rust_editor.version())
+    );
+    let json_line = json_editor.line(0).expect("json line");
+    assert!(
+        !highlighter
+            .spans(json_editor.version(), 0, 0, &json_line.text)
+            .is_empty()
+    );
+
+    let second_rust = TempFile::new("rs", "fn other() -> i32 { 7 }\n");
+    let second_editor = second_rust.editor();
+    highlighter.prepare(&second_editor, 0..second_editor.rope().len());
+    assert!(highlighter.language.as_deref() == Some("rust"));
+    assert_eq!(highlighter.document, Some(second_editor.id().get()));
+    let line = second_editor.line(0).expect("line");
+    let spans = highlighter.spans(second_editor.version(), 0, 0, &line.text);
+    assert!(spans.iter().any(|span| span.class == TokenClass::Keyword));
+}
+
+#[test]
+fn snapshot_publish_evicts_old_versions_and_incremental_edit_stays_correct() {
+    let _guard = RUNTIME_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let file = TempFile::new("rs", "");
+    let mut editor = file.editor();
+    editor.set_mode(Mode::Insert);
+    let mut highlighter = SyntaxHighlighter::new();
+    let document = editor.id().get();
+
+    highlighter.prepare(&editor, 0..editor.rope().len());
+    for index in 1..=9_u64 {
+        editor.insert_text("fn f() {}\n");
+        highlighter.prepare(&editor, 0..editor.rope().len());
+        assert_eq!(editor.version(), index);
+        assert!(highlighter.document_provider().contains(document, index));
+    }
+    let versions = highlighter.document_provider().versions(document);
+    assert_eq!(
+        versions.len(),
+        crate::document::DEFAULT_MAX_VERSIONS_PER_DOCUMENT
+    );
+    assert_eq!(versions.first().copied(), Some(2));
+    assert_eq!(
+        highlighter.document_provider().snapshot_len(document, 0),
+        Err(runtime::DocumentError::VersionNotFound)
+    );
+
+    let line = editor.line(0).expect("line");
+    let spans = highlighter.spans(editor.version(), 0, 0, &line.text);
+    assert!(spans.iter().any(|span| span.class == TokenClass::Keyword));
+}
+
+#[test]
+fn missing_syntax_service_falls_back_to_plain_text() {
+    let _guard = RUNTIME_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let file = TempFile::new("rs", "fn main() {}\n");
+    let editor = file.editor();
+    let provider = Arc::new(AppDocumentProvider::new());
+    let mut runtime = PluginRuntime::new();
+    let provider_handle: Arc<dyn RuntimeDocumentProvider> = provider.clone();
+    runtime.register_document_provider(provider_handle);
+    let mut highlighter =
+        SyntaxHighlighter::from_runtime(runtime, provider, None, Some("no service".to_owned()));
+    assert!(!highlighter.has_syntax_service());
+    highlighter.prepare(&editor, 0..editor.rope().len());
+    let line = editor.line(0).expect("line");
+    assert!(
+        highlighter
+            .spans(editor.version(), 0, 0, &line.text)
+            .is_empty()
+    );
+    assert_eq!(highlighter.error(), Some("no service"));
+}
+
+#[test]
+fn shut_down_runtime_clears_spans_without_panicking() {
+    let _guard = RUNTIME_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let file = TempFile::new("rs", "fn main() { let value = 42; }\n");
+    let editor = file.editor();
+    let mut highlighter = SyntaxHighlighter::new();
+    highlighter.prepare(&editor, 0..editor.rope().len());
+    let line = editor.line(0).expect("line");
+    assert!(
+        !highlighter
+            .spans(editor.version(), 0, 0, &line.text)
+            .is_empty()
+    );
+
+    highlighter.runtime.shutdown().expect("shutdown runtime");
+    highlighter.prepare(&editor, 0..editor.rope().len());
+    assert!(
+        highlighter
+            .spans(editor.version(), 0, 0, &line.text)
+            .is_empty()
+    );
+    assert!(highlighter.error().is_some());
+}
+
+#[test]
+fn reset_releases_document_snapshots_but_keeps_runtime_alive() {
+    let _guard = RUNTIME_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let first_file = TempFile::new("rs", "fn first() {}\n");
+    let second_file = TempFile::new("rs", "fn second() {}\n");
+    let first = first_file.editor();
+    let second = second_file.editor();
+    let mut highlighter = SyntaxHighlighter::new();
+    highlighter.prepare(&first, 0..first.rope().len());
+    let first_id = first.id().get();
+    assert!(highlighter.document_provider().contains(first_id, 0));
+
+    highlighter.reset();
+    assert!(!highlighter.document_provider().contains(first_id, 0));
+    assert!(highlighter.has_syntax_service());
+    highlighter.prepare(&second, 0..second.rope().len());
+    let line = second.line(0).expect("line");
+    assert!(
+        highlighter
+            .spans(second.version(), 0, 0, &line.text)
+            .iter()
+            .any(|span| span.class == TokenClass::Keyword)
+    );
+}
