@@ -259,5 +259,5 @@ pub trait HighlightProvider {
 #[cfg(test)]
 mod tests;
 
-pub use highlighter::SyntaxHighlighter;
-mod highlighter;
+pub use core::SyntaxHighlighter;
+mod core;

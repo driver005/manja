@@ -21,3 +21,4 @@
 - All constants belong in the crate-level `src/consts.rs`. `const fn` methods
   and `static` items stay with their owning module.
 - Keep file names to one word and avoid underscores.
+- Do not repeat the parent module name in child file names (use `host/context.rs`, not `host/host_context.rs`).
