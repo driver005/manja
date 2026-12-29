@@ -29,7 +29,7 @@ app (GPUI window/input/rendering, document provider, highlight host)
   └── runtime     dynamic C-ABI plugin host, safe syntax/language/document API
         └── abi
 
-plugins/syntax + plugins/*lang   dynamically loaded cdylib plugins (not linked into app)
+plugins/syntax + plugins/<language>   dynamically loaded cdylib plugins (not linked into app)
   └── abi
 plugins/<name>/plugin.toml      runtime manifests supplied via `--plugins <dir>`
 ```
@@ -47,7 +47,7 @@ Rules:
 - Floem editor types remain inside `editor`.
 - `app` owns the window, key and mouse handling, the custom editor element,
   text shaping/rendering, and conversion from input to editor commands.
-- `plugins/syntax` and every `plugins/*lang` crate are plugins behind the
+- `plugins/syntax` and every `plugins/<language>` crate are plugins behind the
   versioned C ABI in `include/manja/plugin.h`; `runtime` owns the host callbacks, loaded library
   handles, and copied descriptor data. `abi/plugin.v1.toml` is the single
   source of truth; run `cargo run -p wrapper -- generate` after schema changes

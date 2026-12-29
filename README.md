@@ -31,7 +31,7 @@ app (GPUI)
 
 plugins/ (self-contained cdylib plugin crates + manifests)
   ├── syntax/       plugin crate + plugin.toml
-  └── <language>lang/ plugin crate + plugin.toml
+  └── <language>/ plugin crate + plugin.toml
 ```
 
 `app` has no direct dependency on `syntax`, language plugin crates, `abi`, or
@@ -51,7 +51,7 @@ crates/
   wrapper/    ABI generator tool (`cargo run -p wrapper -- generate|check`)
 plugins/
   syntax/     Generic incremental parsing/highlighting plugin crate + manifest
-  *lang/      One self-contained language plugin crate + manifest per language
+  <language>/      One self-contained language plugin crate + manifest per language
 ```
 
 ## Development

@@ -14,7 +14,7 @@
   process lifetime.
 - No GPUI, Floem, or tree-sitter Rust types cross the C ABI.
 - Crate names have no project prefix: `app`, `editor`, `syntax`, `wrapper`, `runtime`;
-  language plugins use `<language>lang`.
+  language plugins use `<language>`.
 - Keep one struct per file for behavior-bearing types.
 - Keep exactly one `src/types.rs` per crate at the crate root. Files containing
   only type definitions with no custom functions go there; do not create
