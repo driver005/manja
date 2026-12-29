@@ -125,6 +125,10 @@ pub enum KeyBehavior {
     Save,
     /// Paste clipboard text into the editor.
     Paste,
+    /// Copy selected text (or the current line in normal mode).
+    Copy,
+    /// Cut selected text through `DeleteSelection`.
+    Cut,
     /// Select the whole document.
     SelectAll,
     /// Scroll the viewport by roughly one page (`-1` up, `1` down).
@@ -177,6 +181,16 @@ pub const DEFAULT_KEYMAP: &[BindingSpec] = &[
         mode: BindingMode::Any,
         chord: "ctrl-a",
         behavior: KeyBehavior::SelectAll,
+    },
+    BindingSpec {
+        mode: BindingMode::Any,
+        chord: "ctrl-c",
+        behavior: KeyBehavior::Copy,
+    },
+    BindingSpec {
+        mode: BindingMode::Any,
+        chord: "ctrl-x",
+        behavior: KeyBehavior::Cut,
     },
     BindingSpec {
         mode: BindingMode::Any,
@@ -383,6 +397,10 @@ pub enum AppCommand {
     AppendAfterCursor,
     /// Read text from the clipboard and insert it.
     Paste,
+    /// Copy selected text, or the current line in normal mode.
+    Copy,
+    /// Cut selected text.
+    Cut,
     /// Save the current document.
     Save,
     /// Scroll the viewport by pages (`-1` up, `1` down).
@@ -437,13 +455,15 @@ fn resolve_behavior(mode: Mode, input: &KeyInput, behavior: KeyBehavior) -> Opti
         KeyBehavior::AppendAfterCursor => return Some(AppCommand::AppendAfterCursor),
         KeyBehavior::Save => return Some(AppCommand::Save),
         KeyBehavior::Paste => return Some(AppCommand::Paste),
+        KeyBehavior::Copy => return Some(AppCommand::Copy),
+        KeyBehavior::Cut => return Some(AppCommand::Cut),
         KeyBehavior::ScrollPage(direction) => return Some(AppCommand::ScrollPage(direction)),
     };
     Some(AppCommand::Editor(command))
 }
 
-/// Extracts typed text for insert mode, rejecting control/meta chords.
-fn plain_text(input: &KeyInput) -> Option<String> {
+/// Extracts typed text for insert/prompt modes, rejecting control/meta chords.
+pub(crate) fn plain_text(input: &KeyInput) -> Option<String> {
     let modifiers = input.modifiers;
     if modifiers.control || modifiers.platform || modifiers.alt || modifiers.function {
         return None;
@@ -488,7 +508,11 @@ pub fn execute_on_editor(editor: &mut Editor, command: &AppCommand) -> bool {
             });
             true
         }
-        AppCommand::Paste | AppCommand::Save | AppCommand::ScrollPage(_) => false,
+        AppCommand::Paste
+        | AppCommand::Copy
+        | AppCommand::Cut
+        | AppCommand::Save
+        | AppCommand::ScrollPage(_) => false,
     }
 }
 

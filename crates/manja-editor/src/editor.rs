@@ -6,20 +6,23 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-use floem_editor_core::buffer::{Buffer, rope_text::RopeText};
+use floem_editor_core::buffer::{Buffer, InvalLines, rope_text::RopeText};
 use floem_editor_core::command::EditCommand;
 use floem_editor_core::cursor::{Cursor, CursorAffinity, CursorMode};
 use floem_editor_core::editor::{Action, EditConf};
 use floem_editor_core::mode::{Mode as CoreMode, VisualMode as CoreVisualMode};
 use floem_editor_core::register::{Clipboard, Register};
-use floem_editor_core::rope::Rope;
+use floem_editor_core::rope::{Rope, RopeDelta};
 use floem_editor_core::selection::Selection;
 use floem_editor_core::word::WordCursor;
 
 use crate::error::EditorError;
+use crate::history::{EditDeltaLog, deltas_from_revision};
+use crate::search::SearchMatches;
 use crate::types::{
-    Command, CommandResult, DisplayLine, DocumentId, LineEnding, Mode, Motion, SelectionInfo,
-    TextPosition, TextRange, TextSnapshot, Version, Viewport, VisualMode,
+    Command, CommandResult, DisplayLine, DocumentId, EditDelta, EditDeltaError, LineEnding, Mode,
+    Motion, SearchMatch, SearchOptions, SelectionInfo, StaleSearchMatch, TextPosition, TextRange,
+    TextSnapshot, Version, Viewport, VisualMode,
 };
 
 /// Clipboard sink used where the core API requires one but Manja exposes no
@@ -48,6 +51,12 @@ pub struct Editor {
     path: Option<PathBuf>,
     /// Preferred grapheme column retained across consecutive vertical moves.
     desired_column: Option<usize>,
+    /// Monotonic version of actual text changes. This stays in sync with the
+    /// core buffer for real edits but ignores identity edits that the core
+    /// records as revisions.
+    version: Version,
+    /// Bounded log of exact text deltas for incremental syntax consumers.
+    edit_log: EditDeltaLog,
 }
 
 impl Editor {
@@ -72,6 +81,8 @@ impl Editor {
             register: Register::default(),
             path: None,
             desired_column: None,
+            version: 0,
+            edit_log: EditDeltaLog::default(),
         }
     }
 
@@ -111,7 +122,7 @@ impl Editor {
     /// The version increases on every text edit, undo, and redo, and stays
     /// unchanged for movement, selection, mode switches, and saves.
     pub fn version(&self) -> Version {
-        self.buffer.rev()
+        self.version
     }
 
     /// Returns the authoritative rope without copying.
@@ -126,6 +137,42 @@ impl Editor {
     /// syntax service or worker thread.
     pub fn snapshot(&self) -> TextSnapshot {
         TextSnapshot::new(self.buffer.text().clone(), self.version())
+    }
+
+    /// Returns the exact text deltas emitted after `from_version`.
+    ///
+    /// - `from_version == self.version()` returns an empty list.
+    /// - Versions increase monotonically. Every emitted [`EditDelta`] carries
+    ///   the document version after that delta.
+    /// - Deltas are ordered as applied. When one edit revision contains several
+    ///   disjoint replacements, all of them share the same version, are ordered
+    ///   by ascending old-document byte offset, and use offsets in the document
+    ///   before that revision. Later revisions use offsets in the document
+    ///   after all previous revisions' deltas.
+    /// - Identity/no-op edits emit no deltas.
+    /// - A fresh editor has complete history from version `0`. The log retains
+    ///   at most 512 delta records and roughly 4 MiB of inserted bytes; trimming
+    ///   drops whole oldest revision groups. The newest revision group is
+    ///   always retained even if a single revision exceeds those budgets.
+    /// - If `from_version` predates retained history,
+    ///   [`EditDeltaError::HistoryUnavailable`] is returned and the caller
+    ///   must take a fresh [`Editor::snapshot`] and reparse. Asking for a
+    ///   version newer than the current version returns
+    ///   [`EditDeltaError::FutureVersion`].
+    ///
+    /// Inserted text uses persistent rope structure shared with the document
+    /// where possible; the log does not keep a second full document copy.
+    pub fn edits_since(&self, from_version: Version) -> Result<Vec<EditDelta>, EditDeltaError> {
+        self.edit_log.edits_since(from_version, self.version())
+    }
+
+    /// Clears retained edit deltas and marks history unavailable before the
+    /// current version.
+    ///
+    /// Syntax consumers must take a new snapshot after this call. The document
+    /// text, version, undo history, and cursor are unchanged.
+    pub fn clear_edit_history(&mut self) {
+        self.edit_log.clear(self.version());
     }
 
     /// Returns the full document text as an owned string.
@@ -313,6 +360,178 @@ impl Editor {
         }
     }
 
+    /// Returns the selected text across all non-empty selection ranges in
+    /// document order.
+    ///
+    /// Returns an empty string when nothing is selected. A single selection is
+    /// borrowed from the rope when it lives in one chunk; multiple selections
+    /// are concatenated without separators into an owned string. Only selected
+    /// ranges are copied, never the whole document.
+    pub fn selected_text(&self) -> Cow<'_, str> {
+        let selection = self.selection();
+        match selection.ranges.as_slice() {
+            [] => Cow::Borrowed(""),
+            [only] => self.text_in_range(*only),
+            ranges => {
+                let mut text = String::new();
+                for range in ranges {
+                    text.push_str(&self.text_in_range(*range));
+                }
+                Cow::Owned(text)
+            }
+        }
+    }
+
+    /// Replaces the current selection using the same edit path as typing.
+    ///
+    /// With no selection and non-empty `text`, this inserts at the cursor and
+    /// enters insert mode. With a selection and empty `text`, this deletes the
+    /// selection. With neither, it is a no-op.
+    pub fn replace_selection(&mut self, text: &str) -> CommandResult {
+        if self.selection().has_selection() {
+            if text.is_empty() {
+                return self.delete_selection();
+            }
+        } else if text.is_empty() {
+            let before = self.version();
+            return self.result(before);
+        }
+        self.insert_text(text)
+    }
+
+    /// Sets the selection to an exact byte range.
+    ///
+    /// Range endpoints are clamped to the document and snapped to UTF-8
+    /// character boundaries. An empty range collapses to a caret. In insert
+    /// mode the selection is exact bytes; in normal/visual mode the range is
+    /// represented by a characterwise visual selection, which snaps to
+    /// grapheme boundaries if the endpoints split a grapheme cluster. This
+    /// does not edit text.
+    pub fn select_range(&mut self, range: TextRange) -> CommandResult {
+        let before = self.version();
+        let low = self.clamp_offset(range.start.min(range.end));
+        let high = self.clamp_offset(range.start.max(range.end)).max(low);
+        let affinity = self.cursor.affinity();
+        let insert = matches!(&self.cursor.mode, CursorMode::Insert(_));
+        if low == high {
+            if insert {
+                self.cursor.mode = CursorMode::Insert(Selection::caret(low, affinity));
+            } else {
+                let offset = self.clamp_cursor_for_mode(low, Mode::Normal);
+                self.cursor.mode = CursorMode::Normal { offset, affinity };
+            }
+        } else if insert {
+            self.cursor.mode = CursorMode::Insert(Selection::region(low, high, affinity));
+        } else {
+            let head = self
+                .buffer
+                .text()
+                .prev_grapheme_offset(high)
+                .unwrap_or(low)
+                .max(low);
+            self.cursor.mode = CursorMode::Visual {
+                start: low,
+                end: head,
+                mode: CoreVisualMode::Normal,
+                affinity,
+            };
+        }
+        self.buffer.reset_edit_type();
+        self.desired_column = None;
+        self.result(before)
+    }
+
+    /// Returns a lazy iterator of non-overlapping literal matches.
+    ///
+    /// The iterator scans rope chunks without copying the document. Matches
+    /// are ordered left-to-right and never overlap. An empty query yields no
+    /// matches. See [`SearchOptions`] for case-insensitivity semantics and
+    /// [`SearchMatches`] for iteration behavior.
+    pub fn search_iter(&self, query: &str, options: SearchOptions) -> SearchMatches<'_> {
+        SearchMatches::new(self.buffer.text(), query, options, self.version())
+    }
+
+    /// Collects all non-overlapping literal matches in document order.
+    ///
+    /// For large documents or large match sets, prefer [`Editor::search_iter`]
+    /// so results can be bounded or consumed lazily. An empty query returns an
+    /// empty vector.
+    pub fn find_all(&self, query: &str, options: SearchOptions) -> Vec<SearchMatch> {
+        self.search_iter(query, options).collect()
+    }
+
+    /// Finds the next literal match starting at or after byte offset `from`.
+    ///
+    /// `from` is clamped and snapped to a UTF-8 boundary. The scan starts at
+    /// `from`, so a match starting exactly at `from` is included. When
+    /// `options.wrap` is true and no match exists from `from` onward, the first
+    /// match in the document is returned. Empty queries return `None`.
+    pub fn find_next(
+        &self,
+        query: &str,
+        from: usize,
+        options: SearchOptions,
+    ) -> Option<SearchMatch> {
+        if query.is_empty() {
+            return None;
+        }
+        let from = self.clamp_offset(from);
+        let mut matches =
+            SearchMatches::starting_at(self.buffer.text(), query, options, self.version(), from);
+        if let Some(found) = matches.next() {
+            return Some(found);
+        }
+        if options.wrap && from > 0 {
+            return self.search_iter(query, options).next();
+        }
+        None
+    }
+
+    /// Finds the previous literal match ending at or before byte offset `from`.
+    ///
+    /// `from` is clamped and snapped to a UTF-8 boundary. When `options.wrap`
+    /// is true and no match ends at or before `from`, the last match in the
+    /// document is returned. Empty queries return `None`.
+    pub fn find_previous(
+        &self,
+        query: &str,
+        from: usize,
+        options: SearchOptions,
+    ) -> Option<SearchMatch> {
+        if query.is_empty() {
+            return None;
+        }
+        let from = self.clamp_offset(from);
+        let mut last_before = None;
+        let mut last_any = None;
+        for found in self.search_iter(query, options) {
+            if found.range.end <= from {
+                last_before = Some(found);
+            }
+            last_any = Some(found);
+        }
+        last_before.or_else(|| options.wrap.then_some(last_any).flatten())
+    }
+
+    /// Selects a search match if it still belongs to the current version.
+    ///
+    /// Returns [`StaleSearchMatch`] when any text edit happened after the
+    /// match was found. The host can use [`SearchMatch::start`] (line and
+    /// column) to scroll the viewport to the match line after selection.
+    pub fn select_search_match(
+        &mut self,
+        found: &SearchMatch,
+    ) -> Result<CommandResult, StaleSearchMatch> {
+        let current = self.version();
+        if found.version != current {
+            return Err(StaleSearchMatch {
+                match_version: found.version,
+                current_version: current,
+            });
+        }
+        Ok(self.select_range(found.range))
+    }
+
     /// Executes a keymap- or plugin-dispatched command.
     pub fn execute(&mut self, command: Command) -> CommandResult {
         let before = self.version();
@@ -466,6 +685,24 @@ impl Editor {
         }
     }
 
+    fn record_core_edits(&mut self, results: Vec<(Rope, RopeDelta, InvalLines)>) {
+        for (old_text, delta, _invalidated) in results {
+            let next_version = self.version + 1;
+            let mut deltas = deltas_from_revision(&delta, next_version);
+            // A replacement can be byte-identical to the old text (for example
+            // replacing a selection with the same string). Treat those hunks as
+            // no-ops so callers never receive a delta that changes nothing.
+            deltas.retain(|change| {
+                old_text.slice_to_cow(change.start_byte..change.old_end_byte)
+                    != change.inserted_text()
+            });
+            if !deltas.is_empty() {
+                self.version = next_version;
+                self.edit_log.push_batch(deltas);
+            }
+        }
+    }
+
     fn execute_inner(&mut self, command: Command) {
         match command {
             Command::InsertText(text) => self.insert_text_inner(&text),
@@ -518,7 +755,7 @@ impl Editor {
         let prev_unmatched = |buffer: &Buffer, c: char, offset: usize| {
             WordCursor::new(buffer.text(), offset).previous_unmatched(c)
         };
-        Action::insert(
+        let results = Action::insert(
             &mut self.cursor,
             &mut self.buffer,
             text,
@@ -526,6 +763,7 @@ impl Editor {
             false,
             false,
         );
+        self.record_core_edits(results);
         self.desired_column = None;
     }
 
@@ -552,7 +790,7 @@ impl Editor {
         let before = self.version();
         let mut clipboard = NullClipboard;
         let conf = Self::edit_conf();
-        let _ = Action::do_edit(
+        let results = Action::do_edit(
             &mut self.cursor,
             &mut self.buffer,
             &edit_command,
@@ -560,6 +798,7 @@ impl Editor {
             &mut self.register,
             conf,
         );
+        self.record_core_edits(results);
         if record_cursor && self.version() != before {
             self.buffer.set_cursor_before(before_mode);
             self.buffer.set_cursor_after(self.cursor.mode.clone());
@@ -588,7 +827,7 @@ impl Editor {
                 };
                 let mut clipboard = NullClipboard;
                 let conf = Self::edit_conf();
-                let _ = Action::do_edit(
+                let results = Action::do_edit(
                     &mut self.cursor,
                     &mut self.buffer,
                     &edit_command,
@@ -596,6 +835,7 @@ impl Editor {
                     &mut self.register,
                     conf,
                 );
+                self.record_core_edits(results);
             }
         }
         self.buffer.reset_edit_type();

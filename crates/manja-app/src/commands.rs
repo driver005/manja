@@ -18,6 +18,10 @@ pub enum ShellCommand {
     OpenDocument,
     /// Placeholder for saving the active buffer.
     SaveDocument,
+    /// Prompt for a path and save the active buffer to it.
+    SaveDocumentAs,
+    /// Open the keyboard-driven find prompt.
+    FindInDocument,
     /// Toggle the (not yet implemented) command palette.
     ToggleCommandPalette,
     /// Fault-injection command. Handled as a clean quit, never a panic.
@@ -103,6 +107,14 @@ impl ShellModel {
             }
             ShellCommand::SaveDocument => {
                 self.status = String::from("Save document requested (editor not attached)");
+                ShellEffect::None
+            }
+            ShellCommand::SaveDocumentAs => {
+                self.status = String::from("Save-as requested");
+                ShellEffect::None
+            }
+            ShellCommand::FindInDocument => {
+                self.status = String::from("Find requested");
                 ShellEffect::None
             }
             ShellCommand::ToggleCommandPalette => {

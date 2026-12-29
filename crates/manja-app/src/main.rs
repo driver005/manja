@@ -1,10 +1,13 @@
 //! Manja desktop application entry point.
 
 mod app;
+mod clipboard;
 mod commands;
 mod editor_view;
+mod find;
 mod highlight;
 mod keymap;
+mod prompt;
 mod shell;
 mod smoke;
 mod view;

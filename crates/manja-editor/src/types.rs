@@ -456,3 +456,224 @@ impl fmt::Debug for TextSnapshot {
             .finish()
     }
 }
+
+/// One contiguous text replacement emitted by the editor.
+///
+/// Offsets use the same conventions as `manja_syntax::ByteEdit`:
+/// `start_byte..old_end_byte` is the replaced byte range in the document
+/// immediately before this delta, and `start_byte..new_end_byte` is the
+/// replacement range in the resulting document. `inserted` contains the
+/// replacement bytes (empty for a deletion). `version` is the document
+/// [`Version`] after this delta was applied.
+///
+/// For a single edit revision that contains several disjoint replacements,
+/// all emitted deltas share the same `version`, are ordered by ascending
+/// `start_byte`, and their offsets refer to the document state before that
+/// revision. A later revision's offsets refer to the document after all
+/// earlier revisions' deltas have been applied.
+///
+/// The inserted text is a persistent rope slice that shares structure with
+/// the editor's document where possible, so recording a delta does not copy
+/// the document or the full inserted text.
+#[derive(Clone, Debug)]
+pub struct EditDelta {
+    /// Start byte of the replacement in the old text.
+    pub start_byte: usize,
+    /// End byte (exclusive) of the replaced region in the old text.
+    pub old_end_byte: usize,
+    /// End byte (exclusive) of the replacement in the new text.
+    pub new_end_byte: usize,
+    /// Replacement text inserted at [`EditDelta::start_byte`], empty for a
+    /// pure deletion.
+    pub inserted: Rope,
+    /// Document version after this delta was applied.
+    pub version: Version,
+}
+
+impl EditDelta {
+    /// Number of old bytes removed by this delta.
+    pub fn removed_len(&self) -> usize {
+        self.old_end_byte.saturating_sub(self.start_byte)
+    }
+
+    /// Number of new bytes inserted by this delta.
+    pub fn inserted_len(&self) -> usize {
+        self.new_end_byte.saturating_sub(self.start_byte)
+    }
+
+    /// The replaced byte range in the old text.
+    pub fn old_range(&self) -> TextRange {
+        TextRange::new(self.start_byte, self.old_end_byte)
+    }
+
+    /// The replacement byte range in the new text.
+    pub fn new_range(&self) -> TextRange {
+        TextRange::new(self.start_byte, self.new_end_byte)
+    }
+
+    /// Returns the inserted text as a borrowed or owned string.
+    pub fn inserted_text(&self) -> Cow<'_, str> {
+        self.inserted.slice_to_cow(0..self.inserted.len())
+    }
+
+    /// Returns `true` for a pure insertion (`removed_len() == 0`).
+    pub fn is_insert(&self) -> bool {
+        self.removed_len() == 0 && self.inserted_len() > 0
+    }
+
+    /// Returns `true` for a pure deletion (`inserted_len() == 0`).
+    pub fn is_delete(&self) -> bool {
+        self.inserted_len() == 0 && self.removed_len() > 0
+    }
+
+    /// Returns `true` for a replacement that both removes and inserts bytes.
+    pub fn is_replace(&self) -> bool {
+        self.removed_len() > 0 && self.inserted_len() > 0
+    }
+
+    /// Returns `true` when the delta changes no bytes.
+    pub fn is_empty(&self) -> bool {
+        self.removed_len() == 0 && self.inserted_len() == 0
+    }
+}
+
+impl PartialEq for EditDelta {
+    fn eq(&self, other: &Self) -> bool {
+        self.start_byte == other.start_byte
+            && self.old_end_byte == other.old_end_byte
+            && self.new_end_byte == other.new_end_byte
+            && self.version == other.version
+            && self.inserted_text() == other.inserted_text()
+    }
+}
+
+impl Eq for EditDelta {}
+
+/// Error returned by [`Editor::edits_since`](crate::Editor::edits_since).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditDeltaError {
+    /// The requested version is newer than the editor's current version.
+    FutureVersion {
+        /// Version requested by the caller.
+        requested: Version,
+        /// Current editor version.
+        current: Version,
+    },
+    /// The requested version predates the retained edit-delta history.
+    HistoryUnavailable {
+        /// Version requested by the caller.
+        requested: Version,
+        /// Oldest version for which complete history is still retained.
+        oldest_available: Version,
+        /// Current editor version.
+        current: Version,
+    },
+}
+
+impl fmt::Display for EditDeltaError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::FutureVersion { requested, current } => write!(
+                f,
+                "requested version {requested} is newer than current version {current}"
+            ),
+            Self::HistoryUnavailable {
+                requested,
+                oldest_available,
+                current,
+            } => write!(
+                f,
+                "edit deltas since version {requested} are unavailable; history starts at \
+                 version {oldest_available} (current {current}); take a fresh snapshot"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for EditDeltaError {}
+
+/// Options for literal text search.
+///
+/// Case-insensitive matching compares Unicode scalar values using their
+/// `char::to_lowercase` sequences. It is locale-independent and does not
+/// perform full Unicode case folding or normalization, so `"ß"` does not match
+/// `"SS"` and composed/decomposed forms are not treated as equal. Matches may
+/// span line endings because the search operates on scalars across the whole
+/// rope.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct SearchOptions {
+    /// When `true`, character case must match exactly.
+    pub case_sensitive: bool,
+    /// When `true`, [`Editor::find_next`](crate::Editor::find_next) and
+    /// [`Editor::find_previous`](crate::Editor::find_previous) wrap around the
+    /// document.
+    pub wrap: bool,
+}
+
+impl SearchOptions {
+    /// Creates search options.
+    pub const fn new(case_sensitive: bool, wrap: bool) -> Self {
+        Self {
+            case_sensitive,
+            wrap,
+        }
+    }
+
+    /// Returns options with the requested case sensitivity.
+    pub const fn with_case_sensitive(mut self, case_sensitive: bool) -> Self {
+        self.case_sensitive = case_sensitive;
+        self
+    }
+
+    /// Returns options with wrapping enabled or disabled.
+    pub const fn with_wrap(mut self, wrap: bool) -> Self {
+        self.wrap = wrap;
+        self
+    }
+}
+
+/// One literal search match.
+///
+/// `range` is a byte range valid for the document at `version`. Byte offsets
+/// become stale after any text edit; check [`SearchMatch::is_stale`] or use
+/// [`Editor::select_search_match`](crate::Editor::select_search_match), which
+/// rejects stale matches.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SearchMatch {
+    /// Matched byte range in the document.
+    pub range: TextRange,
+    /// Position of `range.start` at `version`.
+    pub start: TextPosition,
+    /// Position of `range.end` at `version`.
+    pub end: TextPosition,
+    /// Document version this match was found in.
+    pub version: Version,
+}
+
+impl SearchMatch {
+    /// Returns `true` when `current_version` differs from the match version.
+    pub const fn is_stale(&self, current_version: Version) -> bool {
+        self.version != current_version
+    }
+}
+
+/// Error returned when trying to apply a stale or invalid search match.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StaleSearchMatch {
+    /// Version the search match was computed at.
+    pub match_version: Version,
+    /// Current editor version.
+    pub current_version: Version,
+}
+
+impl fmt::Display for StaleSearchMatch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "search match is stale: found at version {}, current version is {}",
+            self.match_version, self.current_version
+        )
+    }
+}
+
+impl std::error::Error for StaleSearchMatch {}

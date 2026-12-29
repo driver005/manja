@@ -13,8 +13,9 @@
 //!   closure receives the element bounds and the value returned by prepaint.
 
 use gpui::{
-    App, Bounds, Font, Hsla, Pixels, ShapedLine, SharedString, Styled, TextAlign, TextRun, Window,
-    canvas, fill, font, point, px, rgb, size,
+    App, Bounds, ElementInputHandler, Entity, EntityInputHandler, FocusHandle, Font, Hsla, Pixels,
+    ShapedLine, SharedString, Styled, TextAlign, TextRun, Window, canvas, fill, font, point, px,
+    rgb, size,
 };
 
 use manja_editor::TextRange;
@@ -39,6 +40,7 @@ const COLOR_TEXT: u32 = 0xd4d4d4;
 const COLOR_MUTED: u32 = 0x858585;
 const COLOR_CURRENT_LINE: u32 = 0x2a2d2e;
 const COLOR_SELECTION: u32 = 0x264f78;
+const COLOR_SEARCH_MATCH: u32 = 0x5a4a1f;
 const COLOR_CARET: u32 = 0xaeafad;
 const COLOR_CARET_UNFOCUSED: u32 = 0x5a5a5a;
 
@@ -66,6 +68,8 @@ pub struct EditorRenderData {
     pub cursor_byte_column: usize,
     /// Selection ranges to highlight (absolute document byte offsets).
     pub selection_ranges: Vec<TextRange>,
+    /// Find/search match ranges to highlight (absolute document byte offsets).
+    pub search_ranges: Vec<TextRange>,
     /// Visible lines plus overscan from `Editor::visible_lines`.
     pub rows: Vec<RenderRow>,
     /// Whether the editor owns keyboard focus (dims the caret when false).
@@ -94,14 +98,37 @@ fn color(hex: u32) -> Hsla {
     rgb(hex).into()
 }
 
+/// Focus and entity registration used to install the IME/text input handler
+/// while the editor surface paints.
+pub struct EditorInput<V: EntityInputHandler + 'static> {
+    /// Focused shell handle that receives text input.
+    pub focus_handle: FocusHandle,
+    /// Root shell entity implementing `EntityInputHandler`.
+    pub view: Entity<V>,
+}
+
 /// Builds the GPUI element for one editor surface frame.
 ///
 /// The returned element is a single `canvas`; row counts stay bounded by the
-/// viewport plus overscan regardless of document length.
-pub fn editor_view(data: EditorRenderData) -> impl gpui::IntoElement {
+/// viewport plus overscan regardless of document length. When `input` is
+/// supplied, the paint pass registers the shell's `EntityInputHandler` with
+/// `Window::handle_input` for IME composition and platform text input.
+pub fn editor_view<V: EntityInputHandler + 'static>(
+    data: EditorRenderData,
+    input: Option<EditorInput<V>>,
+) -> impl gpui::IntoElement {
     canvas(
         move |bounds, window, _cx| prepare_editor(bounds, &data, window),
-        paint_editor,
+        move |bounds, prepared, window, cx| {
+            if let Some(input) = input.as_ref() {
+                window.handle_input(
+                    &input.focus_handle,
+                    ElementInputHandler::new(bounds, input.view.clone()),
+                    cx,
+                );
+            }
+            paint_editor(bounds, prepared, window, cx);
+        },
     )
     .size_full()
 }
@@ -121,6 +148,7 @@ struct PreparedRow {
     shaped: ShapedLine,
     gutter: ShapedLine,
     selections: Vec<(Pixels, Pixels)>,
+    search_highlights: Vec<(Pixels, Pixels)>,
     caret_x: Option<Pixels>,
 }
 
@@ -163,27 +191,24 @@ fn prepare_editor(
         );
 
         let content_end = row.content_start + row.text.len();
-        let mut selections = Vec::new();
-        for selection in &data.selection_ranges {
-            let sel_start = selection.start.min(selection.end);
-            let sel_end = selection.start.max(selection.end);
-            let lo = sel_start.max(row.content_start);
-            let hi = sel_end.min(content_end);
-            if lo < hi {
-                let local_start = clamp_boundary(&row.text, lo - row.content_start);
-                let local_end = clamp_boundary(&row.text, hi - row.content_start);
-                let x1 = shaped.x_for_index(local_start);
-                let x2 = shaped.x_for_index(local_end);
-                if x2 > x1 {
-                    selections.push((content_left + x1, content_left + x2));
-                }
-            } else if sel_start <= row.content_start && sel_end > content_end && row.text.is_empty()
-            {
-                // Empty selected line: show a small block so linewise/range
-                // selections remain visible.
-                selections.push((content_left, content_left + px(8.0)));
-            }
-        }
+        let selections = clip_highlight_ranges(
+            &row.text,
+            row.content_start,
+            content_end,
+            &data.selection_ranges,
+            &shaped,
+            content_left,
+            true,
+        );
+        let search_highlights = clip_highlight_ranges(
+            &row.text,
+            row.content_start,
+            content_end,
+            &data.search_ranges,
+            &shaped,
+            content_left,
+            false,
+        );
 
         let caret_x = if row.line == data.cursor_line {
             let local = clamp_boundary(&row.text, data.cursor_byte_column);
@@ -199,6 +224,7 @@ fn prepare_editor(
             shaped,
             gutter,
             selections,
+            search_highlights,
             caret_x,
         });
     }
@@ -210,6 +236,40 @@ fn prepare_editor(
         content_left,
         text_area_width,
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn clip_highlight_ranges(
+    text: &str,
+    content_start: usize,
+    content_end: usize,
+    ranges: &[TextRange],
+    shaped: &ShapedLine,
+    content_left: Pixels,
+    show_empty_lines: bool,
+) -> Vec<(Pixels, Pixels)> {
+    let mut highlights = Vec::new();
+    for range in ranges {
+        let start = range.start.min(range.end);
+        let end = range.start.max(range.end);
+        let lo = start.max(content_start);
+        let hi = end.min(content_end);
+        if lo < hi {
+            let local_start = clamp_boundary(text, lo - content_start);
+            let local_end = clamp_boundary(text, hi - content_start);
+            let x1 = shaped.x_for_index(local_start);
+            let x2 = shaped.x_for_index(local_end);
+            if x2 > x1 {
+                highlights.push((content_left + x1, content_left + x2));
+            }
+        } else if show_empty_lines && start <= content_start && end > content_end && text.is_empty()
+        {
+            // Empty selected line: show a small block so linewise/range
+            // selections remain visible.
+            highlights.push((content_left, content_left + px(8.0)));
+        }
+    }
+    highlights
 }
 
 fn clamp_boundary(text: &str, offset: usize) -> usize {
@@ -289,6 +349,10 @@ fn paint_editor(
         );
         if row.line == prepared.cursor_line {
             window.paint_quad(fill(row_bounds, rgb(COLOR_CURRENT_LINE)));
+        }
+        for &(x1, x2) in &row.search_highlights {
+            let highlight = Bounds::new(point(x1, row.y), size(x2 - x1, line_height));
+            window.paint_quad(fill(highlight, rgb(COLOR_SEARCH_MATCH)));
         }
         for &(x1, x2) in &row.selections {
             let selection = Bounds::new(point(x1, row.y), size(x2 - x1, line_height));
