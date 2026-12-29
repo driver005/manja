@@ -4,8 +4,9 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
 use crate::error::GeneratorError;
-use crate::schema::{AbiType, CallbackDef, InterfaceCallback, InterfaceDef, Schema, StructDef};
+use crate::schema::{AbiType, Schema};
 use crate::support::RustSupport;
+use crate::types::{CallbackDef, InterfaceCallback, InterfaceDef, StructDef};
 
 /// Renders `crates/abi/src/glue.rs`.
 pub struct GlueEmitter<'a> {

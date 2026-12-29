@@ -4,8 +4,9 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
 use crate::error::GeneratorError;
-use crate::schema::{AbiType, CallbackDef, ConstantValue, FieldDef, Schema, StructDef};
+use crate::schema::{AbiType, Schema};
 use crate::support::RustSupport;
+use crate::types::{CallbackDef, ConstantValue, FieldDef, StructDef};
 
 /// Renders `crates/abi/src/lib.rs`, `types.rs`, and `consts.rs`.
 pub struct RustEmitter<'a> {

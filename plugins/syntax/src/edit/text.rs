@@ -1,5 +1,6 @@
 use crate::SyntaxError;
-use crate::text::{LineColumn, TextSnapshot};
+use crate::text::TextSnapshot;
+use crate::types::LineColumn;
 
 use super::byte::ByteEdit;
 

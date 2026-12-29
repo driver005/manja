@@ -5,20 +5,14 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::alias::TypeAliasDef;
-use crate::callback::CallbackDef;
-use crate::constant::Constant;
 use crate::consts::REQUIRED_STRUCTS;
 use crate::error::GeneratorError;
-use crate::interface::InterfaceDef;
-use crate::mapping::InterfaceCallback;
-use crate::param::ParamDef;
-use crate::status::StatusCode;
-use crate::structure::StructDef;
-use crate::types::{ConstantValue, Scalar};
+use crate::types::{
+    CallbackDef, Constant, ConstantValue, InterfaceCallback, InterfaceDef, NameTables, ParamDef,
+    Scalar, StatusCode, StructDef, TypeAliasDef,
+};
 
 use super::abi::AbiType;
-use super::names::NameTables;
 use super::outputs::Outputs;
 
 /// Root schema document from `abi/plugin.v1.toml`.

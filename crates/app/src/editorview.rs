@@ -26,48 +26,12 @@ use crate::consts::{
 };
 use crate::highlight::{TokenClass, TokenSpan};
 
-pub use crate::types::{EditorInput, EditorRenderData};
+pub use crate::types::{EditorInput, EditorRenderData, RenderRow};
 use crate::types::{PreparedEditor, PreparedRow};
 
 #[cfg(test)]
 #[path = "../tests/editorview.rs"]
 mod tests;
-
-/// One logical line passed to the editor view for painting.
-#[derive(Clone, Debug)]
-pub struct RenderRow {
-    /// Zero-based logical line number.
-    pub line: usize,
-    /// Line text without its line ending.
-    pub text: String,
-    /// Absolute byte offset of the line content start in the document.
-    pub content_start: usize,
-    /// Semantic highlight spans for this line, relative to the line text.
-    pub spans: Vec<TokenSpan>,
-}
-
-impl RenderRow {
-    /// Creates one render row from its document position, text, and spans.
-    pub fn new(
-        line: usize,
-        text: impl Into<String>,
-        content_start: usize,
-        spans: Vec<TokenSpan>,
-    ) -> Self {
-        Self {
-            line,
-            text: text.into(),
-            content_start,
-            spans,
-        }
-    }
-
-    /// Drops this render row; its fields need no explicit cleanup.
-    #[allow(dead_code)]
-    pub fn destroy(self) {
-        let _ = self;
-    }
-}
 
 /// Color for a semantic token class. Theme mapping lives in the app, not in
 /// any future syntax provider.

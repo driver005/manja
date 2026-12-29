@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use abi::{ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaStatus, ManjaString, PluginAbi};
 
 use crate::runtime::{LanguageRuntime, RuntimeResolver};
-use crate::text::{LineColumn, TextSnapshot};
+use crate::text::TextSnapshot;
+use crate::types::LineColumn;
 
 pub(crate) use text::HostText;
 mod text;

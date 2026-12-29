@@ -5,7 +5,7 @@ use std::ops::Range;
 use abi::{ManjaLanguageDescriptorV1, ManjaString};
 use tree_sitter::Parser;
 
-use crate::text::LineColumn;
+use crate::types::LineColumn;
 
 use super::*;
 

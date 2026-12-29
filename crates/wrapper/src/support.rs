@@ -5,7 +5,8 @@ use quote::{format_ident, quote, quote_spanned};
 use syn::LitByteStr;
 
 use crate::error::GeneratorError;
-use crate::schema::{AbiType, Scalar, Schema};
+use crate::schema::{AbiType, Schema};
+use crate::types::Scalar;
 
 /// Token construction and pretty-printing helpers shared by Rust emitters.
 pub(crate) struct RustSupport;

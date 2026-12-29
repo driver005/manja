@@ -21,9 +21,12 @@
   use a no-op `destroy(self)`; `Drop` remains a fallback and cleanup must be
   safe if both run. Generated ABI structs, test code, and test fixtures are
   exempt.
-- Keep exactly one `src/types.rs` per crate at the crate root. Files containing
-  only type definitions with no custom functions go there; do not create
-  nested `types.rs` files.
+- Keep exactly one `src/types.rs` per crate at the crate root. Put plain
+  data/value structs and type-only definitions there, including structs whose
+  only inherent methods are boilerplate `new`/`destroy` (DTOs such as
+  `TypeAliasDef`). Do not split those into one-file modules; one struct per file
+  is for behavior-bearing types with domain logic beyond `new`/`destroy`. Do not
+  create nested `types.rs` files.
 - Keep exactly one `src/consts.rs` per crate at the crate root. All constants
   belong there; `const fn` methods and `static` items stay with their owning
   module.

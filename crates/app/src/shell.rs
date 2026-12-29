@@ -44,7 +44,7 @@ use crate::{
     highlight::{HighlightProvider, SyntaxHighlighter, TokenSpan},
     keymap::{self, AppCommand, KeyInput, KeyModifiers},
     prompt::{self, PromptBuffer, PromptKeyEvent, PromptKind},
-    types::FindSession,
+    types::{FindSession, PromptSession},
     view::{self, ViewportState},
 };
 
@@ -113,33 +113,6 @@ pub fn window_options(cx: &App) -> WindowOptions {
         }),
         app_id: Some(String::from("manja")),
         ..Default::default()
-    }
-}
-
-struct PromptSession {
-    kind: PromptKind,
-    buffer: PromptBuffer,
-    find: Option<FindSession>,
-}
-
-impl PromptSession {
-    /// Creates an active prompt session from its kind, buffer, and optional
-    /// find state.
-    pub(super) fn new(kind: PromptKind, buffer: PromptBuffer, find: Option<FindSession>) -> Self {
-        Self { kind, buffer, find }
-    }
-
-    /// Releases the prompt buffer and any find state owned by the session.
-    pub(super) fn destroy(self) {
-        let Self {
-            kind: _,
-            buffer,
-            find,
-        } = self;
-        buffer.destroy();
-        if let Some(find) = find {
-            find.destroy();
-        }
     }
 }
 

@@ -1,7 +1,7 @@
 use abi::{ManjaHostApiV1, ManjaPluginDescriptorV1, ManjaString};
 
 use crate::plugin::LanguagePlugin;
-use crate::source::QuerySource;
+use crate::types::QuerySource;
 
 pub(crate) struct DescriptorFactory;
 

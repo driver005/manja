@@ -60,6 +60,7 @@ pub use snapshot::{
     FoldRegion, HighlightId, HighlightSet, HighlightSpan, OutlineItem, SnapshotOptions,
     SyntaxSnapshot,
 };
-pub use text::{LineColumn, TextSnapshot};
+pub use text::TextSnapshot;
+pub use types::LineColumn;
 
 abi::export_plugin_descriptor!(SyntaxPlugin::descriptor);

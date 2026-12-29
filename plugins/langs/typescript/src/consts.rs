@@ -5,8 +5,8 @@ use std::ffi::c_void;
 use abi::{ManjaBracketPairV1, ManjaString};
 
 use crate::grammar::GrammarCallbacks;
-use crate::source::QuerySource;
 use crate::types::QuerySet;
+use crate::types::QuerySource;
 
 pub(crate) const PLUGIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub(crate) const PLUGIN_ID: &str = "language.typescript";

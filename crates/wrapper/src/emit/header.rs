@@ -1,9 +1,8 @@
 //! C header emitter.
 
 use crate::error::GeneratorError;
-use crate::schema::{
-    AbiType, CallbackDef, ConstantValue, ParamDef, Schema, StructDef, TypeAliasDef,
-};
+use crate::schema::{AbiType, Schema};
+use crate::types::{CallbackDef, ConstantValue, ParamDef, StructDef, TypeAliasDef};
 
 use super::c::SourceWriter;
 

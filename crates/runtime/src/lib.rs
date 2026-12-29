@@ -22,8 +22,8 @@ pub use error::{DocumentError, RuntimeError};
 pub use host::LogEntry;
 pub use manifest::{ActivationPolicy, PluginKind, PluginManifest};
 pub use runtime::PluginRuntime;
-pub use syntax::{HighlightBatch, SyntaxEdit, SyntaxService, SyntaxSession};
-pub use types::{BracketPairInfo, HighlightSpan, LanguageInfo, PluginInfo};
+pub use syntax::{HighlightBatch, SyntaxService, SyntaxSession};
+pub use types::{BracketPairInfo, HighlightSpan, LanguageInfo, PluginInfo, SyntaxEdit};
 
 /// Grammar ABI versions accepted by the runtime (tree-sitter 0.25 range).
 #[derive(Default)]

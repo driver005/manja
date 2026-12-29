@@ -10,7 +10,6 @@ mod consts;
 mod factory;
 mod grammar;
 mod plugin;
-mod source;
 mod spec;
 mod types;
 
@@ -30,9 +29,6 @@ mod testgrammar;
 #[path = "../tests/plugin.rs"]
 mod testplugin;
 #[cfg(test)]
-#[path = "../tests/source.rs"]
-mod testsource;
-#[cfg(test)]
 #[path = "../tests/spec.rs"]
 mod testspec;
 #[cfg(test)]
@@ -40,7 +36,6 @@ mod testspec;
 mod testtypes;
 
 pub use plugin::LanguagePlugin;
-pub use source::QuerySource;
-pub use types::QuerySet;
+pub use types::{QuerySet, QuerySource};
 
 abi::export_plugin_descriptor!(LanguagePlugin::descriptor);

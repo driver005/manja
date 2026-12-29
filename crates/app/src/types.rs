@@ -3,9 +3,10 @@
 use editor::{Motion, Rope, TextRange, VisualMode};
 use gpui::{Entity, EntityInputHandler, FocusHandle, Pixels, ShapedLine};
 
-use crate::editorview::RenderRow;
 use crate::find::{FindResults, SelectionSnapshot};
+use crate::highlight::TokenSpan;
 use crate::keymap::BindingMode;
+use crate::prompt::{PromptBuffer, PromptKind};
 
 #[cfg(test)]
 #[path = "../tests/types.rs"]
@@ -28,6 +29,42 @@ impl<V: EntityInputHandler + 'static> EditorInput<V> {
 
     /// Drops the focus handle and entity reference; no external resource is
     /// owned beyond those handles.
+    #[allow(dead_code)]
+    pub fn destroy(self) {
+        let _ = self;
+    }
+}
+
+/// One logical line passed to the editor view for painting.
+#[derive(Clone, Debug)]
+pub struct RenderRow {
+    /// Zero-based logical line number.
+    pub line: usize,
+    /// Line text without its line ending.
+    pub text: String,
+    /// Absolute byte offset of the line content start in the document.
+    pub content_start: usize,
+    /// Semantic highlight spans for this line, relative to the line text.
+    pub spans: Vec<TokenSpan>,
+}
+
+impl RenderRow {
+    /// Creates one render row from its document position, text, and spans.
+    pub fn new(
+        line: usize,
+        text: impl Into<String>,
+        content_start: usize,
+        spans: Vec<TokenSpan>,
+    ) -> Self {
+        Self {
+            line,
+            text: text.into(),
+            content_start,
+            spans,
+        }
+    }
+
+    /// Drops this render row; its fields need no explicit cleanup.
     #[allow(dead_code)]
     pub fn destroy(self) {
         let _ = self;
@@ -221,6 +258,33 @@ impl FindSession {
         } = self;
         results.destroy();
         prior_selection.destroy();
+    }
+}
+
+pub(crate) struct PromptSession {
+    pub(crate) kind: PromptKind,
+    pub(crate) buffer: PromptBuffer,
+    pub(crate) find: Option<FindSession>,
+}
+
+impl PromptSession {
+    /// Creates an active prompt session from its kind, buffer, and optional
+    /// find state.
+    pub(crate) fn new(kind: PromptKind, buffer: PromptBuffer, find: Option<FindSession>) -> Self {
+        Self { kind, buffer, find }
+    }
+
+    /// Releases the prompt buffer and any find state owned by the session.
+    pub(crate) fn destroy(self) {
+        let Self {
+            kind: _,
+            buffer,
+            find,
+        } = self;
+        buffer.destroy();
+        if let Some(find) = find {
+            find.destroy();
+        }
     }
 }
 

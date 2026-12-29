@@ -5,9 +5,9 @@ use abi::{
     PluginAbi,
 };
 
+use crate::QuerySource;
 use crate::factory::DescriptorFactory;
 use crate::plugin::LanguagePlugin;
-use crate::source::QuerySource;
 
 struct FactoryCallbacks;
 

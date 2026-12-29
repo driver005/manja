@@ -3,7 +3,7 @@ use std::mem::size_of;
 
 use abi::{ManjaBracketPairV1, ManjaLanguageDescriptorV1, ManjaString, PluginAbi};
 
-use crate::source::QuerySource;
+use crate::QuerySource;
 use crate::spec::LanguageSpec;
 use crate::types::QuerySet;
 

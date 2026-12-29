@@ -6,8 +6,9 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
 use crate::error::GeneratorError;
-use crate::schema::{AbiType, ConstantValue, Schema};
+use crate::schema::{AbiType, Schema};
 use crate::support::RustSupport;
+use crate::types::ConstantValue;
 
 /// Renders the generated integration test contract and its helper modules.
 pub struct ContractEmitter<'a> {
