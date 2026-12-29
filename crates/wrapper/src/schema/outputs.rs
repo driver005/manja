@@ -48,6 +48,12 @@ impl Outputs {
         Self::sibling_path(&self.rust_lib, "consts.rs")
     }
 
+    /// Derived path for generated Rust descriptor conversion code.
+    #[must_use]
+    pub fn rust_convert(&self) -> String {
+        Self::sibling_path(&self.rust_lib, "convert.rs")
+    }
+
     fn sibling_path(output_file: &str, file_name: &str) -> String {
         let path = std::path::Path::new(output_file);
         let directory = path.parent().map_or_else(

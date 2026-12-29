@@ -2,11 +2,12 @@
 
 use editor::{Motion, Rope, TextRange, VisualMode};
 use gpui::{Entity, EntityInputHandler, FocusHandle, Pixels, ShapedLine};
+use strum::{Display, EnumString, IntoStaticStr};
 
 use crate::find::{FindResults, SelectionSnapshot};
 use crate::highlight::TokenSpan;
 use crate::keymap::BindingMode;
-use crate::prompt::{PromptBuffer, PromptKind};
+use crate::prompt::PromptBuffer;
 
 #[cfg(test)]
 #[path = "../tests/types.rs"]
@@ -472,4 +473,36 @@ pub enum PromptKeyEvent {
     ToggleCase,
     /// Key not handled by the prompt.
     Ignore,
+}
+
+/// Which keyboard workflow a prompt belongs to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, IntoStaticStr)]
+pub enum PromptKind {
+    /// Incremental literal document search.
+    #[strum(serialize = "Find")]
+    Find,
+    /// Prompt for a path passed to `Editor::save_to`.
+    #[strum(serialize = "Save as")]
+    SaveAs,
+    /// Prompt for a path passed to `Editor::open_file`.
+    #[strum(serialize = "Open")]
+    Open,
+}
+
+/// Which shell exit path a smoke run should exercise.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Display, EnumString, IntoStaticStr)]
+#[strum(ascii_case_insensitive)]
+pub enum SmokeTrigger {
+    /// Close the window after the requested number of frames.
+    #[strum(serialize = "frames", serialize = "frame")]
+    Frames,
+    /// Dispatch the Escape-bound `Quit` action.
+    #[strum(serialize = "escape")]
+    Escape,
+    /// Simulate a user closing the window.
+    #[strum(serialize = "close")]
+    Close,
+    /// Dispatch the `boom` fault-injection command.
+    #[strum(serialize = "boom")]
+    Boom,
 }

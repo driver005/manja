@@ -383,6 +383,196 @@ impl StructDef {
     pub fn destroy(self) {}
 }
 
+/// One schema-driven Rust owned-struct conversion definition.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RustStructDef {
+    /// Generated owned Rust struct name.
+    pub name: String,
+    /// Source C ABI struct name.
+    pub source: String,
+    /// Documentation comment for the generated owned struct.
+    #[serde(default)]
+    pub doc: String,
+    /// Optional field holding the copied raw source descriptor.
+    #[serde(default)]
+    pub raw_field: Option<String>,
+    /// Optional first field supplying plugin context for error attribution.
+    #[serde(default)]
+    pub context_field: Option<String>,
+    /// Whether the source descriptor carries a validated ABI header.
+    #[serde(default = "RustStructDef::default_header")]
+    pub header: bool,
+    /// Human-readable target label used in header errors.
+    pub target: String,
+    /// Rust derives for the generated owned struct.
+    #[serde(default)]
+    pub derives: Vec<String>,
+    /// Owned fields copied from the source ABI struct.
+    pub fields: Vec<RustFieldDef>,
+    /// Field validation rules run once in `validate`.
+    #[serde(default)]
+    pub validate: Vec<RustValidateDef>,
+    /// Required-callback rules run once in `require`.
+    #[serde(default)]
+    pub require: Vec<RustRequireDef>,
+}
+
+impl RustStructDef {
+    /// Default for the optional `header` flag.
+    #[must_use]
+    pub fn default_header() -> bool {
+        true
+    }
+
+    /// Creates a Rust owned-struct definition with its name, source ABI struct, target label, and
+    /// ordered fields; optional metadata and rules start empty and the ABI header defaults on.
+    #[must_use]
+    pub fn new(
+        name: impl Into<String>,
+        source: impl Into<String>,
+        target: impl Into<String>,
+        fields: Vec<RustFieldDef>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            source: source.into(),
+            doc: String::new(),
+            raw_field: None,
+            context_field: None,
+            header: true,
+            target: target.into(),
+            derives: Vec::new(),
+            fields,
+            validate: Vec::new(),
+            require: Vec::new(),
+        }
+    }
+
+    /// Consumes the definition; it is a pure value with no external resources.
+    pub fn destroy(self) {}
+}
+
+/// One copied field of a schema-driven Rust owned struct.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RustFieldDef {
+    /// Field name on the generated owned struct.
+    pub name: String,
+    /// Source field name on the ABI struct.
+    pub from: String,
+    /// Conversion kind: `string`, `strings`, `structs`, or `copy`.
+    pub kind: String,
+    /// Source array count field for `strings` and `structs`.
+    #[serde(default)]
+    pub count: Option<String>,
+    /// Referenced Rust owned struct for `structs`.
+    #[serde(default)]
+    pub item: Option<String>,
+    /// Documentation comment for the generated field.
+    #[serde(default)]
+    pub doc: String,
+}
+
+impl RustFieldDef {
+    /// Creates a copied-field definition with its owned name, source field, conversion kind, and
+    /// documentation; count and item references start unset.
+    #[must_use]
+    pub fn new(
+        name: impl Into<String>,
+        from: impl Into<String>,
+        kind: impl Into<String>,
+        doc: impl Into<String>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            from: from.into(),
+            kind: kind.into(),
+            count: None,
+            item: None,
+            doc: doc.into(),
+        }
+    }
+
+    /// Consumes the definition; it is a pure value with no external resources.
+    pub fn destroy(self) {}
+}
+
+/// One validation rule executed by a generated owned struct's `validate` method.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RustValidateDef {
+    /// Owned field validated by the rule.
+    pub field: String,
+    /// Rule name: `plugin_id`, `semver`, `non_empty`, `extensions`, `non_empty_items`,
+    /// `non_empty_pairs`, or `range`.
+    pub rule: String,
+    /// Optional ABI field label reported in errors instead of `field`.
+    #[serde(default)]
+    pub error_field: Option<String>,
+    /// Optional fixed error message instead of the rule default.
+    #[serde(default)]
+    pub message: Option<String>,
+    /// Optional C ABI status name reported in errors.
+    #[serde(default)]
+    pub status: Option<String>,
+    /// Inclusive lower bound for `range`.
+    #[serde(default)]
+    pub min: Option<u32>,
+    /// Inclusive upper bound for `range`.
+    #[serde(default)]
+    pub max: Option<u32>,
+}
+
+impl RustValidateDef {
+    /// Creates a field validation rule with its field and rule names; overrides and bounds start
+    /// unset.
+    #[must_use]
+    pub fn new(field: impl Into<String>, rule: impl Into<String>) -> Self {
+        Self {
+            field: field.into(),
+            rule: rule.into(),
+            error_field: None,
+            message: None,
+            status: None,
+            min: None,
+            max: None,
+        }
+    }
+
+    /// Consumes the rule; it is a pure value with no external resources.
+    pub fn destroy(self) {}
+}
+
+/// One required-callback rule executed by a generated owned struct's `require` method.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RustRequireDef {
+    /// Owned or raw source callback field checked by the rule.
+    pub field: String,
+    /// Rule name: `callback` or `grammar`.
+    pub rule: String,
+    /// Optional fixed error message instead of the rule default.
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+impl RustRequireDef {
+    /// Creates a required-callback rule with its field and rule names; the message override starts
+    /// unset.
+    #[must_use]
+    pub fn new(field: impl Into<String>, rule: impl Into<String>) -> Self {
+        Self {
+            field: field.into(),
+            rule: rule.into(),
+            message: None,
+        }
+    }
+
+    /// Consumes the rule; it is a pure value with no external resources.
+    pub fn destroy(self) {}
+}
+
 /// Names of every declared ABI type that can be referenced by name.
 #[derive(Debug, Clone)]
 pub(crate) struct NameTables<'a> {

@@ -66,6 +66,11 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(types.contains("pub struct PluginAbi;"));
     assert!(types.contains("pub struct ManjaStatus;"));
     assert!(types.contains("pub struct ManjaString"));
+    assert!(types.contains("pub struct BracketPairInfo"));
+    assert!(types.contains("pub struct PluginDescriptor"));
+    assert!(types.contains("pub struct LanguageDescriptor"));
+    assert!(types.contains("pub struct SyntaxService"));
+    assert!(types.contains("pub enum AbiError"));
     assert!(types.contains("pub type ManjaSyntaxSession"));
     assert!(types.contains("pub type ManjaPluginDescriptorFn"));
     assert!(
@@ -83,6 +88,8 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(consts.contains("impl PluginAbi"));
     assert!(consts.contains("impl ManjaStatus"));
     assert!(consts.contains("pub const EMPTY_STRING: ManjaString = ManjaString::empty();"));
+    assert!(consts.contains("pub const MAX_STRING_BYTES: usize = 16 * 1024 * 1024;"));
+    assert!(consts.contains("pub const MAX_ARRAY_ITEMS: usize = 65_536;"));
     assert!(consts.contains("pub const MAJOR: u32 = 1;"));
     assert!(consts.contains("include_str!("));
     assert!(
@@ -95,8 +102,10 @@ fn generation_is_deterministic_and_marked_generated() {
         .expect("generated lib present");
     assert!(lib.contains("mod consts;"));
     assert!(lib.contains("mod types;"));
+    assert!(lib.contains("mod convert;"));
     assert!(lib.contains("pub use consts::*;"));
     assert!(lib.contains("pub use types::*;"));
+    assert!(lib.contains("pub use convert::*;"));
     assert!(lib.contains("impl ManjaString"));
     assert!(lib.contains("impl ManjaPluginDescriptorV1"));
     assert!(lib.contains("export_plugin_descriptor"));
@@ -116,6 +125,17 @@ fn generation_is_deterministic_and_marked_generated() {
         })
         .count();
     assert_eq!(lib_constants, 0, "lib.rs must not define constants");
+
+    let convert = first
+        .get("crates/abi/src/convert.rs")
+        .expect("generated conversion module present");
+    assert!(convert.contains("pub struct AbiConvert;"));
+    assert!(convert.contains("impl AbiError"));
+    assert!(convert.contains("impl ManjaPluginDescriptorV1"));
+    assert!(convert.contains("impl PluginDescriptor"));
+    assert!(convert.contains("pub unsafe fn to_rust"));
+    assert!(convert.contains("pub fn validate(&self)"));
+    assert!(convert.contains("pub fn require(&self)"));
 
     let glue = first
         .get("crates/abi/src/glue.rs")
@@ -140,7 +160,7 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(tests.contains("ManjaString::from_text"));
     assert!(!first.contains_key("crates/abi/src/tests.rs"));
     assert!(!first.contains_key("crates/abi/tests/contract/types.rs"));
-    for module in ["callbacks", "source", "host", "syntax", "traits"] {
+    for module in ["callbacks", "source", "host", "syntax", "traits", "convert"] {
         let path = format!("crates/abi/tests/contract/{module}.rs");
         assert!(first.contains_key(&path), "missing generated helper {path}");
     }

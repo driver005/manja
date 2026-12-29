@@ -2,6 +2,8 @@
 
 #[path = "contract/callbacks.rs"]
 mod callbacks;
+#[path = "contract/convert.rs"]
+mod convert;
 #[path = "contract/host.rs"]
 mod host;
 #[path = "contract/source.rs"]
@@ -24,6 +26,8 @@ unsafe impl Sync for ExportDescriptor {}
 #[test]
 fn abi_constants_and_header_match_schema() {
     assert!(PluginAbi::HEADER.starts_with("// @generated"));
+    assert_eq!(MAX_STRING_BYTES, 16 * 1024 * 1024);
+    assert_eq!(MAX_ARRAY_ITEMS, 65_536);
     assert_eq!(PluginAbi::MAJOR, 1);
     assert!(PluginAbi::HEADER.contains("#define MANJA_PLUGIN_ABI_MAJOR 1u"));
     assert_eq!(PluginAbi::MINOR, 0);

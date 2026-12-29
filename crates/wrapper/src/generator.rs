@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::emit::contract::ContractEmitter;
+use crate::emit::convert::ConvertEmitter;
 use crate::emit::glue::GlueEmitter;
 use crate::emit::header::HeaderEmitter;
 use crate::emit::rust::RustEmitter;
@@ -61,6 +62,9 @@ impl Generator {
             HeaderEmitter::new(&self.schema).render()?,
         );
         for (path, content) in RustEmitter::new(&self.schema, &include_path).render()? {
+            files.insert(path, self.format_rust(content)?);
+        }
+        for (path, content) in ConvertEmitter::new(&self.schema).render()? {
             files.insert(path, self.format_rust(content)?);
         }
         for (path, content) in GlueEmitter::new(&self.schema).render()? {

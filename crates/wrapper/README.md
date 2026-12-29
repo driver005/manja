@@ -7,14 +7,20 @@ at `abi/plugin.v1.toml` and renders:
 - `crates/abi/src/lib.rs`, `crates/abi/src/types.rs`, and
   `crates/abi/src/consts.rs`: crate root with helper impls and export macro,
   all Rust type declarations (ABI structs, marker structs, aliases, callback
-  aliases), and all constants (`PluginAbi`, `ManjaStatus`, `EMPTY_STRING`)
+  aliases, owned descriptor types, `AbiError`), and all constants (`PluginAbi`,
+  `ManjaStatus`, `EMPTY_STRING`, string/array conversion limits)
+- `crates/abi/src/convert.rs`: schema-driven `to_rust()` descriptor
+  conversion, generated `copy_*` field helpers, single `validate()` and
+  `require()` methods per owned descriptor type, and `AbiConvert`/`AbiError`
+  helpers
 - `crates/abi/src/glue.rs` and `crates/abi/src/syntaxglue.rs` (generated
   `HostHandler`/`HostGlue` and `SyntaxServiceHandler`/`SyntaxServiceGlue`
   trampolines; one behavior-bearing struct per file)
 - `crates/abi/tests/contract.rs` and helper modules under
   `crates/abi/tests/contract/` (integration tests for layout, derives,
-  constants, header coupling, string/descriptor helpers, glue dispatch, null
-  context handling, panic containment, and the descriptor export macro)
+  constants, header coupling, string/descriptor helpers, conversion,
+  validation/require rules, glue dispatch, null context handling, panic
+  containment, and the descriptor export macro)
 
 ```sh
 cargo run -p wrapper -- generate
@@ -31,8 +37,9 @@ function in production code. Dependencies (`serde`, `toml`, `proc-macro2`,
 `quote`, `syn`, `prettyplease`) are generator-only and are not dependencies of
 `abi`, runtime, or plugins.
 
-Rust output pipeline: `emit::rust`, `emit::glue`, and `emit::contract` build
-`proc_macro2::TokenStream` values with `quote!` and `format_ident!`. The shared
+Rust output pipeline: `emit::rust`, `emit::convert`, `emit::glue`, and
+`emit::contract` build `proc_macro2::TokenStream` values with `quote!` and
+`format_ident!`. The shared
 `RustSupport::finish` helper parses the tokens into a `syn::File`, renders via
 `prettyplease::unparse`, and prepends the `// @generated` header. `Generator`
 then passes the Rust source through the workspace's pinned `rustfmt` (edition
@@ -49,5 +56,7 @@ generated contract tests.
 
 Schema sections: `constants` (`PluginAbi`/C macros), `status_codes`
 (`ManjaStatus`/C macros), `aliases`, `callbacks` (function-pointer typedefs),
-`structs` (exact field order, derives, helper templates), and `interfaces`
-(callback field to handler trait/glue mapping, panic policy).
+`structs` (exact field order, derives, helper templates), `rust_structs`
+(owned descriptor fields, copy kinds, validation/require rules, raw/context
+field metadata, header validation target), and `interfaces` (callback field to
+handler trait/glue mapping, panic policy).

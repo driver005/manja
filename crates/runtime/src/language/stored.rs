@@ -24,20 +24,16 @@ impl StoredLanguage {
         owner: &str,
         pointer: *const ManjaLanguageDescriptorV1,
     ) -> Result<Box<Self>, i32> {
-        let validated = unsafe { PluginLoader::read::<ManjaLanguageDescriptorV1>(pointer) }?;
-        Self::from_validated(owner, validated)
+        // SAFETY: pointer is a borrowed plugin descriptor valid for this call.
+        let language = unsafe { ManjaLanguageDescriptorV1::to_rust(pointer) }
+            .map_err(|error| error.status())?;
+        Ok(Self::new(owner, language))
     }
 
-    pub(super) fn from_validated(
-        owner: &str,
-        validated: ValidatedLanguage,
-    ) -> Result<Box<Self>, i32> {
-        Self::new(owner, validated)
-    }
-
-    /// Builds stable host-owned descriptor storage from validated metadata.
-    pub(crate) fn new(owner: &str, validated: ValidatedLanguage) -> Result<Box<Self>, i32> {
-        let ValidatedLanguage { info, get_grammar } = validated;
+    /// Builds stable host-owned descriptor storage from a converted language.
+    pub(crate) fn new(owner: &str, language: abi::LanguageDescriptor) -> Box<Self> {
+        let get_grammar = language.get_grammar;
+        let info = LanguageInfo::from(language);
         let extension_views = info
             .extensions
             .iter()
@@ -99,7 +95,7 @@ impl StoredLanguage {
             get_grammar,
         };
         stored.descriptor = descriptor;
-        Ok(stored)
+        stored
     }
 
     pub(crate) fn descriptor_pointer(&self) -> *const ManjaLanguageDescriptorV1 {

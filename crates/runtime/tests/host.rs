@@ -231,6 +231,20 @@ fn host_api_built_by_glue_fields_and_handler_dispatch() {
         unsafe { register_syntax_service(api.host, &bad_service) },
         ManjaStatus::ABI_MISMATCH
     );
+    let mut bad_major = service;
+    bad_major.abi_major = PluginAbi::MAJOR + 1;
+    // SAFETY: incompatible service ABI major is validated by the callback.
+    assert_eq!(
+        unsafe { register_syntax_service(api.host, &bad_major) },
+        ManjaStatus::ABI_MISMATCH
+    );
+    let mut missing_create = service;
+    missing_create.create_session = None;
+    // SAFETY: incomplete service vtable is validated by the callback.
+    assert_eq!(
+        unsafe { register_syntax_service(api.host, &missing_create) },
+        ManjaStatus::INVALID_ARGUMENT
+    );
     // SAFETY: service vtable is borrowed for the duration of the call.
     assert_eq!(
         unsafe { register_syntax_service(api.host, &service) },

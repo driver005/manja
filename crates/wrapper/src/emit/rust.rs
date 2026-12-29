@@ -6,7 +6,7 @@ use quote::{format_ident, quote};
 use crate::error::GeneratorError;
 use crate::schema::{AbiType, Schema};
 use crate::support::RustSupport;
-use crate::types::{CallbackDef, ConstantValue, FieldDef, StructDef};
+use crate::types::{CallbackDef, ConstantValue, FieldDef, RustFieldDef, RustStructDef, StructDef};
 
 /// Renders `crates/abi/src/lib.rs`, `types.rs`, and `consts.rs`.
 pub struct RustEmitter<'a> {
@@ -52,8 +52,10 @@ impl<'a> RustEmitter<'a> {
 
             mod consts;
             mod types;
+            mod convert;
             pub use consts::*;
             pub use types::*;
+            pub use convert::*;
             mod glue;
             pub use glue::*;
 
@@ -107,12 +109,168 @@ impl<'a> RustEmitter<'a> {
         for item in &self.schema.structs {
             tokens.extend(self.emit_struct(item)?);
         }
+        tokens.extend(self.emit_abi_error());
+        for item in &self.schema.rust_structs {
+            tokens.extend(self.emit_rust_struct(item)?);
+        }
         Ok(tokens)
+    }
+
+    fn emit_abi_error(&self) -> TokenStream {
+        let enum_doc = RustSupport::doc(
+            "Descriptor conversion error preserving field, plugin context, and C ABI status.",
+        );
+        let invalid_doc = RustSupport::doc("Malformed field or invalid descriptor value.");
+        let plugin_doc = RustSupport::doc("Plugin identifier context when known.");
+        let field_doc = RustSupport::doc("Field or descriptor name that failed validation.");
+        let message_doc = RustSupport::doc("Human-readable failure description.");
+        let status_doc = RustSupport::doc("C ABI status code matching the failure.");
+        let size_doc =
+            RustSupport::doc("Descriptor struct size did not match the expected layout.");
+        let major_doc = RustSupport::doc("Descriptor ABI major version mismatch.");
+        let minor_doc = RustSupport::doc("Descriptor ABI minor version is newer than supported.");
+        let target_doc = RustSupport::doc("Descriptor target label.");
+        let expected_doc = RustSupport::doc("Expected value.");
+        let found_doc = RustSupport::doc("Value supplied by the descriptor.");
+        quote! {
+            #enum_doc
+            #[derive(Clone, Debug, PartialEq, Eq)]
+            pub enum AbiError {
+                #invalid_doc
+                Invalid {
+                    #plugin_doc
+                    plugin: Option<String>,
+                    #field_doc
+                    field: &'static str,
+                    #message_doc
+                    message: String,
+                    #status_doc
+                    status: i32,
+                },
+                #size_doc
+                Size {
+                    #target_doc
+                    target: &'static str,
+                    #expected_doc
+                    expected: u32,
+                    #found_doc
+                    found: u32,
+                },
+                #major_doc
+                Major {
+                    #target_doc
+                    target: &'static str,
+                    #expected_doc
+                    expected: u32,
+                    #found_doc
+                    found: u32,
+                },
+                #minor_doc
+                Minor {
+                    #target_doc
+                    target: &'static str,
+                    #expected_doc
+                    expected: u32,
+                    #found_doc
+                    found: u32,
+                },
+            }
+        }
+    }
+
+    fn emit_rust_struct(&self, item: &RustStructDef) -> Result<TokenStream, GeneratorError> {
+        let doc = RustSupport::doc(&item.doc);
+        let name = format_ident!("{}", item.name);
+        let derives = if item.derives.is_empty() {
+            TokenStream::new()
+        } else {
+            let derives = item
+                .derives
+                .iter()
+                .map(|derive| format_ident!("{}", derive));
+            quote! { #[derive(#(#derives),*)] }
+        };
+        let mut fields = Vec::new();
+        if let Some(raw_field) = &item.raw_field {
+            let raw_ident = format_ident!("{}", raw_field);
+            let source_ident = format_ident!("{}", item.source);
+            let raw_doc = RustSupport::doc(&format!(
+                "Raw `{}` descriptor copied from the plugin.",
+                item.source
+            ));
+            fields.push(quote! { #raw_doc pub #raw_ident: #source_ident, });
+        }
+        for field in &item.fields {
+            let field_doc = RustSupport::doc(&field.doc);
+            let field_name = format_ident!("{}", field.name);
+            let field_type = self.rust_field_type(item, field)?;
+            fields.push(quote! { #field_doc pub #field_name: #field_type, });
+        }
+        let struct_keyword = syn::token::Struct::default();
+        Ok(quote! {
+            #doc
+            #derives
+            pub #struct_keyword #name {
+                #(#fields)*
+            }
+        })
+    }
+
+    fn rust_field_type(
+        &self,
+        item: &RustStructDef,
+        field: &RustFieldDef,
+    ) -> Result<TokenStream, GeneratorError> {
+        match field.kind.as_str() {
+            "string" => Ok(quote! { String }),
+            "strings" => Ok(quote! { Vec<String> }),
+            "structs" => {
+                let item_name = field.item.as_deref().ok_or_else(|| {
+                    GeneratorError::schema(format!(
+                        "rust struct {} field `{}` kind structs requires item",
+                        item.name, field.name
+                    ))
+                })?;
+                let item_ident = format_ident!("{}", item_name);
+                Ok(quote! { Vec<#item_ident> })
+            }
+            "copy" => {
+                let source_def = self.schema.find_struct(&item.source).ok_or_else(|| {
+                    GeneratorError::schema(format!(
+                        "rust struct {} references unknown source struct `{}`",
+                        item.name, item.source
+                    ))
+                })?;
+                let source_field = source_def
+                    .fields
+                    .iter()
+                    .find(|candidate| candidate.name == field.from)
+                    .ok_or_else(|| {
+                        GeneratorError::schema(format!(
+                            "rust struct {} field `{}` references missing source field `{}`",
+                            item.name, field.name, field.from
+                        ))
+                    })?;
+                let ty = AbiType::parse(&source_field.abi_type)?;
+                if let AbiType::Named(name) = &ty
+                    && self.schema.find_callback(name).is_some()
+                {
+                    let name = format_ident!("{}", name);
+                    return Ok(quote! { Option<#name> });
+                }
+                Ok(RustSupport::type_tokens(&ty))
+            }
+            other => Err(GeneratorError::schema(format!(
+                "rust struct {} field `{}` has unknown kind `{other}`",
+                item.name, field.name
+            ))),
+        }
     }
 
     fn emit_consts(&self) -> Result<TokenStream, GeneratorError> {
         let plugin_constants = self.emit_plugin_abi_constants()?;
         let statuses = self.emit_statuses();
+        let limits = self.emit_limits();
         let empty_string = self.emit_empty_string();
         Ok(quote! {
             #plugin_constants
@@ -121,6 +279,7 @@ impl<'a> RustEmitter<'a> {
                 #(#statuses)*
             }
 
+            #limits
             #empty_string
         })
     }
@@ -177,6 +336,19 @@ impl<'a> RustEmitter<'a> {
                 #(#constants)*
             }
         })
+    }
+
+    fn emit_limits(&self) -> TokenStream {
+        let string_doc =
+            RustSupport::doc("Maximum number of bytes copied from one borrowed ABI string.");
+        let array_doc =
+            RustSupport::doc("Maximum number of entries copied from one borrowed ABI array.");
+        quote! {
+            #string_doc
+            pub const MAX_STRING_BYTES: usize = 16 * 1024 * 1024;
+            #array_doc
+            pub const MAX_ARRAY_ITEMS: usize = 65_536;
+        }
     }
 
     fn emit_empty_string(&self) -> TokenStream {

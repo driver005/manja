@@ -9,7 +9,7 @@ use crate::consts::REQUIRED_STRUCTS;
 use crate::error::GeneratorError;
 use crate::types::{
     CallbackDef, Constant, ConstantValue, InterfaceCallback, InterfaceDef, NameTables, ParamDef,
-    Scalar, StatusCode, StructDef, TypeAliasDef,
+    RustStructDef, Scalar, StatusCode, StructDef, TypeAliasDef,
 };
 
 use super::abi::AbiType;
@@ -40,6 +40,9 @@ pub struct Schema {
     /// C ABI structs in exact field/layout order.
     #[serde(default)]
     pub structs: Vec<StructDef>,
+    /// Schema-driven Rust owned structs and conversion rules.
+    #[serde(default)]
+    pub rust_structs: Vec<RustStructDef>,
     /// Callback-to-handler interface mappings for generated glue.
     #[serde(default)]
     pub interfaces: Vec<InterfaceDef>,
@@ -59,6 +62,7 @@ impl Schema {
             aliases: Vec::new(),
             callbacks: Vec::new(),
             structs: Vec::new(),
+            rust_structs: Vec::new(),
             interfaces: Vec::new(),
         }
     }
@@ -102,6 +106,12 @@ impl Schema {
     #[must_use]
     pub fn find_callback(&self, name: &str) -> Option<&CallbackDef> {
         self.callbacks.iter().find(|item| item.name == name)
+    }
+
+    /// Finds a schema-driven Rust owned-struct definition by name.
+    #[must_use]
+    pub fn find_rust_struct(&self, name: &str) -> Option<&RustStructDef> {
+        self.rust_structs.iter().find(|item| item.name == name)
     }
 
     /// Finds an interface definition by name.
@@ -168,6 +178,7 @@ impl Schema {
         self.validate_aliases(&names)?;
         self.validate_callbacks(&names)?;
         self.validate_structs(&names)?;
+        self.validate_rust_structs(&names)?;
         self.validate_required_types()?;
         self.validate_interfaces(&names)?;
         Ok(())
@@ -652,6 +663,464 @@ impl Schema {
                     item.name
                 )));
             }
+        }
+        Ok(())
+    }
+
+    fn validate_rust_structs(&self, tables: &NameTables) -> Result<(), GeneratorError> {
+        let allowed_derives = ["Clone", "Copy", "Debug", "Default", "Eq", "PartialEq"];
+        let allowed_kinds = ["string", "strings", "structs", "copy"];
+        let allowed_validate = [
+            "plugin_id",
+            "semver",
+            "non_empty",
+            "extensions",
+            "non_empty_items",
+            "non_empty_pairs",
+            "range",
+        ];
+        let allowed_require = ["callback", "grammar"];
+        let mut rust_names = HashSet::new();
+        for item in &self.rust_structs {
+            if !Self::is_identifier(&item.name) {
+                return Err(GeneratorError::schema(format!(
+                    "invalid rust struct name `{}`",
+                    item.name
+                )));
+            }
+            if !rust_names.insert(item.name.as_str()) {
+                return Err(GeneratorError::schema(format!(
+                    "duplicate rust struct `{}`",
+                    item.name
+                )));
+            }
+            if tables.structs.contains(item.name.as_str())
+                || tables.aliases.contains(item.name.as_str())
+                || tables.callbacks.contains(item.name.as_str())
+                || matches!(item.name.as_str(), "PluginAbi" | "ManjaStatus" | "AbiError")
+            {
+                return Err(GeneratorError::schema(format!(
+                    "rust struct `{}` conflicts with an existing type name",
+                    item.name
+                )));
+            }
+        }
+        for item in &self.rust_structs {
+            if item.target.trim().is_empty() {
+                return Err(GeneratorError::schema(format!(
+                    "rust struct {} is missing a target label",
+                    item.name
+                )));
+            }
+            if let Some(raw_field) = &item.raw_field {
+                if !Self::is_identifier(raw_field) {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} has invalid raw_field `{raw_field}`",
+                        item.name
+                    )));
+                }
+                if !item.header {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} raw_field requires a header source",
+                        item.name
+                    )));
+                }
+            }
+            let Some(source_def) = self.find_struct(&item.source) else {
+                return Err(GeneratorError::schema(format!(
+                    "rust struct {} references unknown source struct `{}`",
+                    item.name, item.source
+                )));
+            };
+            if item.header {
+                for required in ["struct_size", "abi_major", "abi_minor"] {
+                    if source_def.fields.iter().all(|field| field.name != required) {
+                        return Err(GeneratorError::schema(format!(
+                            "rust struct {} header source {} is missing `{required}`",
+                            item.name, item.source
+                        )));
+                    }
+                }
+            }
+            if item.fields.is_empty() {
+                return Err(GeneratorError::schema(format!(
+                    "rust struct {} must have at least one field",
+                    item.name
+                )));
+            }
+            let mut seen_derives = HashSet::new();
+            for derive in &item.derives {
+                if !allowed_derives.contains(&derive.as_str()) {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} has unsupported derive `{derive}`",
+                        item.name
+                    )));
+                }
+                if !seen_derives.insert(derive.as_str()) {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} has duplicate derive `{derive}`",
+                        item.name
+                    )));
+                }
+            }
+            let mut field_names = HashSet::new();
+            for field in &item.fields {
+                if !Self::is_identifier(&field.name) {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} has invalid field name `{}`",
+                        item.name, field.name
+                    )));
+                }
+                if !field_names.insert(field.name.as_str()) {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} has duplicate field `{}`",
+                        item.name, field.name
+                    )));
+                }
+                if item.raw_field.as_deref() == Some(field.name.as_str()) {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} field `{}` conflicts with raw_field",
+                        item.name, field.name
+                    )));
+                }
+                if !allowed_kinds.contains(&field.kind.as_str()) {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} field `{}` has unknown kind `{}`",
+                        item.name, field.name, field.kind
+                    )));
+                }
+                let Some(source_field) = source_def
+                    .fields
+                    .iter()
+                    .find(|source_field| source_field.name == field.from)
+                else {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} field `{}` references missing source field `{}`",
+                        item.name, field.name, field.from
+                    )));
+                };
+                let source_type = AbiType::parse(&source_field.abi_type)?;
+                match field.kind.as_str() {
+                    "string" => {
+                        if !matches!(&source_type, AbiType::Named(name) if name == "ManjaString") {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} field `{}` kind string requires ManjaString source",
+                                item.name, field.name
+                            )));
+                        }
+                        if field.count.is_some() || field.item.is_some() {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} field `{}` kind string must not define count or item",
+                                item.name, field.name
+                            )));
+                        }
+                    }
+                    "strings" => {
+                        if !matches!(
+                            &source_type,
+                            AbiType::Pointer { mutable: false, target }
+                                if matches!(target.as_ref(), AbiType::Named(name) if name == "ManjaString")
+                        ) {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} field `{}` kind strings requires *const ManjaString source",
+                                item.name, field.name
+                            )));
+                        }
+                        if field.item.is_some() {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} field `{}` kind strings must not define item",
+                                item.name, field.name
+                            )));
+                        }
+                        let Some(count) = field.count.as_deref() else {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} field `{}` kind strings requires count",
+                                item.name, field.name
+                            )));
+                        };
+                        self.validate_rust_count_field(
+                            source_def,
+                            item,
+                            field.name.as_str(),
+                            count,
+                        )?;
+                    }
+                    "structs" => {
+                        let Some(count) = field.count.as_deref() else {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} field `{}` kind structs requires count",
+                                item.name, field.name
+                            )));
+                        };
+                        self.validate_rust_count_field(
+                            source_def,
+                            item,
+                            field.name.as_str(),
+                            count,
+                        )?;
+                        let Some(item_name) = field.item.as_deref() else {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} field `{}` kind structs requires item",
+                                item.name, field.name
+                            )));
+                        };
+                        if !rust_names.contains(item_name) {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} field `{}` references unknown rust struct `{item_name}`",
+                                item.name, field.name
+                            )));
+                        }
+                        let item_def = self
+                            .find_rust_struct(item_name)
+                            .ok_or_else(|| GeneratorError::schema("missing rust struct"))?;
+                        if !matches!(
+                            &source_type,
+                            AbiType::Pointer { mutable: false, target }
+                                if matches!(target.as_ref(), AbiType::Named(name) if name == &item_def.source)
+                        ) {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} field `{}` must be *const {} to match item {item_name}",
+                                item.name, field.name, item_def.source
+                            )));
+                        }
+                    }
+                    "copy" => {
+                        if field.count.is_some() || field.item.is_some() {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} field `{}` kind copy must not define count or item",
+                                item.name, field.name
+                            )));
+                        }
+                        let copyable = match &source_type {
+                            AbiType::Scalar(_) | AbiType::Pointer { .. } => true,
+                            AbiType::Named(name) => tables.callbacks.contains(name.as_str()),
+                            _ => false,
+                        };
+                        if !copyable {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} field `{}` kind copy requires a scalar, pointer, or callback source",
+                                item.name, field.name
+                            )));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(context) = &item.context_field {
+                if !Self::is_identifier(context) {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} has invalid context_field `{context}`",
+                        item.name
+                    )));
+                }
+                let Some(first) = item.fields.first() else {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} context_field `{context}` must be the first field",
+                        item.name
+                    )));
+                };
+                if first.name != *context {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} context_field `{context}` must be the first field",
+                        item.name
+                    )));
+                }
+                if first.kind != "string" {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} context_field `{context}` must be a string field",
+                        item.name
+                    )));
+                }
+            }
+            for rule in &item.validate {
+                let Some(field) = item.fields.iter().find(|field| field.name == rule.field) else {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} validate references missing field `{}`",
+                        item.name, rule.field
+                    )));
+                };
+                if !allowed_validate.contains(&rule.rule.as_str()) {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} has unknown validation rule `{}`",
+                        item.name, rule.rule
+                    )));
+                }
+                if let Some(error_field) = &rule.error_field
+                    && !Self::is_identifier(error_field)
+                {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} validate field `{}` has invalid error_field `{error_field}`",
+                        item.name, rule.field
+                    )));
+                }
+                if let Some(message) = &rule.message
+                    && message.is_empty()
+                {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} validate field `{}` has empty message",
+                        item.name, rule.field
+                    )));
+                }
+                if let Some(status) = &rule.status
+                    && !self.status_codes.iter().any(|code| code.name == *status)
+                {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} validate field `{}` references unknown status `{status}`",
+                        item.name, rule.field
+                    )));
+                }
+                match rule.rule.as_str() {
+                    "plugin_id" | "semver" | "non_empty" if field.kind != "string" => {
+                        return Err(GeneratorError::schema(format!(
+                            "rust struct {} validation rule `{}` on `{}` requires kind string",
+                            item.name, rule.rule, rule.field
+                        )));
+                    }
+                    "extensions" | "non_empty_items" if field.kind != "strings" => {
+                        return Err(GeneratorError::schema(format!(
+                            "rust struct {} validation rule `{}` on `{}` requires kind strings",
+                            item.name, rule.rule, rule.field
+                        )));
+                    }
+                    "non_empty_pairs" if field.kind != "structs" => {
+                        return Err(GeneratorError::schema(format!(
+                            "rust struct {} validation rule `{}` on `{}` requires kind structs",
+                            item.name, rule.rule, rule.field
+                        )));
+                    }
+                    "range" => {
+                        let Some(min) = rule.min else {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} range validation on `{}` requires min",
+                                item.name, rule.field
+                            )));
+                        };
+                        let Some(max) = rule.max else {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} range validation on `{}` requires max",
+                                item.name, rule.field
+                            )));
+                        };
+                        if min > max {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} range validation on `{}` has min greater than max",
+                                item.name, rule.field
+                            )));
+                        }
+                    }
+                    _ => {}
+                }
+                if rule.rule != "range" && (rule.min.is_some() || rule.max.is_some()) {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} validation rule `{}` on `{}` may only use min/max with range",
+                        item.name, rule.rule, rule.field
+                    )));
+                }
+            }
+            for rule in &item.require {
+                if !allowed_require.contains(&rule.rule.as_str()) {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} has unknown require rule `{}`",
+                        item.name, rule.rule
+                    )));
+                }
+                if !Self::is_identifier(&rule.field) {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} require has invalid field `{}`",
+                        item.name, rule.field
+                    )));
+                }
+                if let Some(message) = &rule.message
+                    && message.is_empty()
+                {
+                    return Err(GeneratorError::schema(format!(
+                        "rust struct {} require field `{}` has empty message",
+                        item.name, rule.field
+                    )));
+                }
+                let owned = item.fields.iter().find(|field| field.name == rule.field);
+                let source_field = source_def
+                    .fields
+                    .iter()
+                    .find(|field| field.name == rule.field);
+                match owned {
+                    Some(field) => {
+                        if field.kind != "copy" {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} require field `{}` must be kind copy",
+                                item.name, rule.field
+                            )));
+                        }
+                        let source_field = source_def
+                            .fields
+                            .iter()
+                            .find(|source_field| source_field.name == field.from)
+                            .ok_or_else(|| {
+                                GeneratorError::schema(format!(
+                                    "rust struct {} require field `{}` is missing its source",
+                                    item.name, rule.field
+                                ))
+                            })?;
+                        let source_type = AbiType::parse(&source_field.abi_type)?;
+                        if !matches!(&source_type, AbiType::Named(name) if tables.callbacks.contains(name.as_str()))
+                        {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} require field `{}` must reference a callback",
+                                item.name, rule.field
+                            )));
+                        }
+                    }
+                    None => {
+                        if item.raw_field.is_none() {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} require references missing owned field `{}`",
+                                item.name, rule.field
+                            )));
+                        }
+                        let Some(source_field) = source_field else {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} require references missing field `{}`",
+                                item.name, rule.field
+                            )));
+                        };
+                        let source_type = AbiType::parse(&source_field.abi_type)?;
+                        if !matches!(&source_type, AbiType::Named(name) if tables.callbacks.contains(name.as_str()))
+                        {
+                            return Err(GeneratorError::schema(format!(
+                                "rust struct {} require field `{}` must reference a callback",
+                                item.name, rule.field
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_rust_count_field(
+        &self,
+        source_def: &StructDef,
+        item: &RustStructDef,
+        field: &str,
+        count: &str,
+    ) -> Result<(), GeneratorError> {
+        let Some(count_field) = source_def
+            .fields
+            .iter()
+            .find(|source_field| source_field.name == count)
+        else {
+            return Err(GeneratorError::schema(format!(
+                "rust struct {} field `{field}` references missing count field `{count}`",
+                item.name
+            )));
+        };
+        let count_type = AbiType::parse(&count_field.abi_type)?;
+        if count_type != AbiType::Scalar(Scalar::Usize) {
+            return Err(GeneratorError::schema(format!(
+                "rust struct {} field `{field}` count `{count}` must be usize",
+                item.name
+            )));
         }
         Ok(())
     }

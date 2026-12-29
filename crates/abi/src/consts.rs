@@ -35,5 +35,9 @@ impl ManjaStatus {
     /// Plugin-side failure.
     pub const PLUGIN: i32 = -9;
 }
+/// Maximum number of bytes copied from one borrowed ABI string.
+pub const MAX_STRING_BYTES: usize = 16 * 1024 * 1024;
+/// Maximum number of entries copied from one borrowed ABI array.
+pub const MAX_ARRAY_ITEMS: usize = 65_536;
 /// A borrowed UTF-8 string with a NULL pointer and zero length.
 pub const EMPTY_STRING: ManjaString = ManjaString::empty();

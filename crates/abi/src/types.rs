@@ -257,3 +257,109 @@ pub struct ManjaPluginDescriptorV1 {
     /// Releases plugin-owned contributions.
     pub deactivate: Option<ManjaPluginDeactivateFn>,
 }
+/// Descriptor conversion error preserving field, plugin context, and C ABI status.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AbiError {
+    /// Malformed field or invalid descriptor value.
+    Invalid {
+        /// Plugin identifier context when known.
+        plugin: Option<String>,
+        /// Field or descriptor name that failed validation.
+        field: &'static str,
+        /// Human-readable failure description.
+        message: String,
+        /// C ABI status code matching the failure.
+        status: i32,
+    },
+    /// Descriptor struct size did not match the expected layout.
+    Size {
+        /// Descriptor target label.
+        target: &'static str,
+        /// Expected value.
+        expected: u32,
+        /// Value supplied by the descriptor.
+        found: u32,
+    },
+    /// Descriptor ABI major version mismatch.
+    Major {
+        /// Descriptor target label.
+        target: &'static str,
+        /// Expected value.
+        expected: u32,
+        /// Value supplied by the descriptor.
+        found: u32,
+    },
+    /// Descriptor ABI minor version is newer than supported.
+    Minor {
+        /// Descriptor target label.
+        target: &'static str,
+        /// Expected value.
+        expected: u32,
+        /// Value supplied by the descriptor.
+        found: u32,
+    },
+}
+/// Owned bracket pair copied from a C ABI bracket descriptor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BracketPairInfo {
+    /// Opening delimiter.
+    pub open: String,
+    /// Closing delimiter.
+    pub close: String,
+}
+/// Validated plugin descriptor with owned identifier and version metadata.
+#[derive(Clone)]
+pub struct PluginDescriptor {
+    /// Raw `ManjaPluginDescriptorV1` descriptor copied from the plugin.
+    pub descriptor: ManjaPluginDescriptorV1,
+    /// Stable plugin identifier copied into owned storage.
+    pub id: String,
+    /// Plugin version string copied into owned storage.
+    pub version: String,
+}
+/// Validated language descriptor with owned metadata and grammar callback.
+#[derive(Clone)]
+pub struct LanguageDescriptor {
+    /// Stable language identifier.
+    pub id: String,
+    /// Human-readable language name.
+    pub display_name: String,
+    /// File extensions without a leading dot.
+    pub extensions: Vec<String>,
+    /// Exact file names.
+    pub filenames: Vec<String>,
+    /// Line comment prefix.
+    pub line_comment: String,
+    /// Block comment opening delimiter.
+    pub block_comment_start: String,
+    /// Block comment closing delimiter.
+    pub block_comment_end: String,
+    /// Bracket pairs.
+    pub brackets: Vec<BracketPairInfo>,
+    /// Highlight query source.
+    pub highlights_query: String,
+    /// Injection query source.
+    pub injections_query: String,
+    /// Locals query source.
+    pub locals_query: String,
+    /// Tags/outline query source.
+    pub tags_query: String,
+    /// Tree-sitter language ABI version supplied by the grammar.
+    pub grammar_abi_version: u32,
+    /// Returns a borrowed tree-sitter TSLanguage pointer.
+    pub get_grammar: Option<ManjaGetGrammarFn>,
+}
+/// Validated syntax service vtable with owned instance pointer and callbacks.
+#[derive(Clone, Copy)]
+pub struct SyntaxService {
+    /// Plugin-owned instance passed to every function.
+    pub instance: *mut c_void,
+    /// Starts a syntax session for a language and document version.
+    pub create_session: Option<ManjaSyntaxCreateSessionFn>,
+    /// Applies an incremental edit and reparses the document version.
+    pub apply_edit: Option<ManjaSyntaxApplyEditFn>,
+    /// Queries highlights for a visible byte range.
+    pub highlight: Option<ManjaSyntaxHighlightFn>,
+    /// Releases a plugin-owned syntax session.
+    pub destroy_session: Option<ManjaSyntaxDestroySessionFn>,
+}

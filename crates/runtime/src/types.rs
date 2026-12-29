@@ -1,10 +1,10 @@
 //! Crate-wide type definitions.
 
-use abi::{ManjaHostApiV1, ManjaPluginDescriptorV1};
+use abi::{BracketPairInfo, LanguageDescriptor, ManjaHostApiV1};
 
 use crate::host::HostContext;
 use crate::loader::PluginLoader;
-use crate::manifest::{ActivationPolicy, PluginKind, PluginManifest};
+use crate::manifest::PluginManifest;
 
 /// One captured host log line.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,83 +28,6 @@ impl LogEntry {
     pub fn destroy(mut self) {
         self.plugin_id = None;
         self.message.clear();
-    }
-}
-
-/// Validated plugin descriptor with host-owned metadata.
-pub(crate) struct CopiedPluginDescriptor {
-    pub(crate) descriptor: ManjaPluginDescriptorV1,
-    pub(crate) id: String,
-    pub(crate) version: String,
-}
-
-impl CopiedPluginDescriptor {
-    /// Creates a copied descriptor with host-owned metadata.
-    pub(crate) fn new(descriptor: ManjaPluginDescriptorV1, id: String, version: String) -> Self {
-        Self {
-            descriptor,
-            id,
-            version,
-        }
-    }
-
-    /// Releases copied descriptor metadata.
-    pub(crate) fn destroy(self) {
-        let Self {
-            descriptor,
-            mut id,
-            mut version,
-        } = self;
-        id.clear();
-        version.clear();
-        let _ = descriptor;
-    }
-}
-
-/// Validated language metadata plus grammar callback.
-pub(crate) struct ValidatedLanguage {
-    pub(crate) info: crate::language::LanguageInfo,
-    pub(crate) get_grammar: Option<unsafe extern "C" fn() -> *const std::ffi::c_void>,
-}
-
-impl ValidatedLanguage {
-    /// Creates validated language metadata and optional grammar callback.
-    pub(crate) fn new(
-        info: crate::language::LanguageInfo,
-        get_grammar: Option<unsafe extern "C" fn() -> *const std::ffi::c_void>,
-    ) -> Self {
-        Self { info, get_grammar }
-    }
-
-    /// Consumes the validated metadata and releases owned language details.
-    #[allow(dead_code)]
-    pub(crate) fn destroy(self) {
-        let Self { info, get_grammar } = self;
-        info.destroy();
-        let _ = get_grammar;
-    }
-}
-
-/// One bracket pair in a language description.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BracketPairInfo {
-    pub open: String,
-    pub close: String,
-}
-
-impl BracketPairInfo {
-    /// Creates a bracket pair.
-    pub fn new(open: impl Into<String>, close: impl Into<String>) -> Self {
-        Self {
-            open: open.into(),
-            close: close.into(),
-        }
-    }
-
-    /// Releases the bracket pair's strings.
-    pub fn destroy(mut self) {
-        self.open.clear();
-        self.close.clear();
     }
 }
 
@@ -164,6 +87,26 @@ impl LanguageInfo {
         self.injections_query.clear();
         self.locals_query.clear();
         self.tags_query.clear();
+    }
+}
+
+impl From<LanguageDescriptor> for LanguageInfo {
+    fn from(value: LanguageDescriptor) -> Self {
+        Self {
+            id: value.id,
+            display_name: value.display_name,
+            extensions: value.extensions,
+            filenames: value.filenames,
+            line_comment: value.line_comment,
+            block_comment_start: value.block_comment_start,
+            block_comment_end: value.block_comment_end,
+            brackets: value.brackets,
+            highlights_query: value.highlights_query,
+            injections_query: value.injections_query,
+            locals_query: value.locals_query,
+            tags_query: value.tags_query,
+            grammar_abi_version: value.grammar_abi_version,
+        }
     }
 }
 
@@ -326,4 +269,37 @@ impl HighlightSpan {
     pub fn destroy(self) {
         let _ = self;
     }
+}
+
+/// Declared plugin role.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, strum::Display, strum::EnumString, strum::IntoStaticStr,
+)]
+#[strum(serialize_all = "lowercase")]
+pub enum PluginKind {
+    Language,
+    Syntax,
+    Mixed,
+    General,
+}
+
+/// When the runtime should activate a loaded plugin.
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, strum::Display, strum::EnumString, strum::IntoStaticStr,
+)]
+#[strum(serialize_all = "lowercase")]
+pub enum ActivationPolicy {
+    /// Activated by [`crate::PluginRuntime::activate_eager`].
+    Eager,
+    /// Kept inactive until an explicit activation request.
+    Lazy,
+    /// Kept inactive until an explicit activation request.
+    Explicit,
+}
+
+/// Lexed value in the `[plugin]` table.
+#[derive(Clone, Debug)]
+pub(crate) enum ManifestValue {
+    Text(String),
+    Array(Vec<String>),
 }

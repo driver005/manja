@@ -75,8 +75,35 @@ fn schema_accessors_find_declarations_and_constants() {
 
     assert!(schema.find_struct("ManjaString").is_some());
     assert!(schema.find_struct("MissingStruct").is_none());
+    assert!(schema.find_rust_struct("PluginDescriptor").is_some());
+    assert!(schema.find_rust_struct("MissingRustStruct").is_none());
     assert!(schema.find_callback("ManjaHostLogFn").is_some());
     assert!(schema.find_callback("MissingCallback").is_none());
+
+    let plugin = schema
+        .find_rust_struct("PluginDescriptor")
+        .expect("plugin descriptor conversion");
+    assert_eq!(plugin.source, "ManjaPluginDescriptorV1");
+    assert_eq!(plugin.raw_field.as_deref(), Some("descriptor"));
+    assert_eq!(plugin.context_field.as_deref(), Some("id"));
+    assert!(plugin.header);
+    assert_eq!(plugin.target, "plugin descriptor");
+    let bracket = schema
+        .find_rust_struct("BracketPairInfo")
+        .expect("bracket pair conversion");
+    assert!(!bracket.header);
+    assert_eq!(bracket.derives, ["Clone", "Debug", "PartialEq", "Eq"]);
+    let language = schema
+        .find_rust_struct("LanguageDescriptor")
+        .expect("language conversion");
+    assert_eq!(
+        language
+            .fields
+            .iter()
+            .find(|field| field.name == "brackets")
+            .and_then(|field| field.item.as_deref()),
+        Some("BracketPairInfo")
+    );
     let host = schema.find_interface("host").expect("host interface");
     assert!(schema.find_interface("missing").is_none());
     assert!(schema.find_interface_callback(host, "log").is_some());
@@ -108,6 +135,7 @@ fn schema_accessors_find_declarations_and_constants() {
     };
     assert_eq!(outputs.rust_types(), "crates/abi/src/types.rs");
     assert_eq!(outputs.rust_consts(), "crates/abi/src/consts.rs");
+    assert_eq!(outputs.rust_convert(), "crates/abi/src/convert.rs");
 }
 
 #[test]
@@ -644,4 +672,200 @@ fn schema_validates_required_types_and_interfaces() {
         "    { name = \"document_read\", type = \"ManjaHostDocumentReadFn\", doc = \"Copies bytes from a document version into the caller's buffer.\" },\n    { name = \"extra\", type = \"u32\", doc = \"Unexpected field.\" },\n",
     );
     fixture.expect_error("has unsupported field `extra`");
+}
+
+#[test]
+fn schema_validates_rust_structs_fields_and_conversion_references() {
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("name = \"BracketPairInfo\"", "name = \"Bad-RustName\"");
+    fixture.expect_error("invalid rust struct name");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("name = \"PluginDescriptor\"", "name = \"BracketPairInfo\"");
+    fixture.expect_error("duplicate rust struct");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("name = \"BracketPairInfo\"", "name = \"ManjaString\"");
+    fixture.expect_error("conflicts with an existing type name");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("target = \"bracket pair\"", "target = \" \"");
+    fixture.expect_error("missing a target label");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "source = \"ManjaBracketPairV1\"",
+        "source = \"MissingStruct\"",
+    );
+    fixture.expect_error("references unknown source struct");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("raw_field = \"descriptor\"", "raw_field = \"bad-name\"");
+    fixture.expect_error("invalid raw_field");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("header = false\n", "");
+    fixture.expect_error("header source ManjaBracketPairV1 is missing `struct_size`");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "derives = [\"Clone\", \"Debug\", \"PartialEq\", \"Eq\"]",
+        "derives = [\"Clone\", \"Debug\", \"PartialEq\", \"Eq\", \"Hash\"]",
+    );
+    fixture.expect_error("unsupported derive");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "derives = [\"Clone\", \"Debug\", \"PartialEq\", \"Eq\"]",
+        "derives = [\"Clone\", \"Clone\"]",
+    );
+    fixture.expect_error("duplicate derive");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "fields = [\n    { name = \"open\", from = \"open\", kind = \"string\", doc = \"Opening delimiter.\" },\n    { name = \"close\", from = \"close\", kind = \"string\", doc = \"Closing delimiter.\" },\n]",
+        "fields = []",
+    );
+    fixture.expect_error("must have at least one field");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("kind = \"string\"", "kind = \"mystery\"");
+    fixture.expect_error("unknown kind");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ name = \"open\", from = \"open\", kind = \"string\"",
+        "{ name = \"open\", from = \"missing\", kind = \"string\"",
+    );
+    fixture.expect_error("references missing source field");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ name = \"id\", from = \"id\", kind = \"string\"",
+        "{ name = \"id\", from = \"grammar_abi_version\", kind = \"string\"",
+    );
+    fixture.expect_error("kind string requires ManjaString source");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ name = \"open\", from = \"open\", kind = \"string\"",
+        "{ name = \"close\", from = \"open\", kind = \"string\"",
+    );
+    fixture.expect_error("duplicate field");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ name = \"id\", from = \"plugin_id\", kind = \"string\"",
+        "{ name = \"descriptor\", from = \"plugin_id\", kind = \"string\"",
+    );
+    fixture.expect_error("conflicts with raw_field");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "kind = \"strings\", count = \"extension_count\", doc = \"File extensions without a leading dot.\"",
+        "kind = \"strings\", doc = \"File extensions without a leading dot.\"",
+    );
+    fixture.expect_error("kind strings requires count");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("count = \"extension_count\"", "count = \"missing_count\"");
+    fixture.expect_error("references missing count field");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "count = \"extension_count\"",
+        "count = \"grammar_abi_version\"",
+    );
+    fixture.expect_error("count `grammar_abi_version` must be usize");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("item = \"BracketPairInfo\"", "item = \"MissingItem\"");
+    fixture.expect_error("references unknown rust struct");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ name = \"brackets\", from = \"brackets\", kind = \"structs\"",
+        "{ name = \"brackets\", from = \"extensions\", kind = \"structs\"",
+    );
+    fixture.expect_error("must be *const ManjaBracketPairV1");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ name = \"grammar_abi_version\", from = \"grammar_abi_version\", kind = \"copy\"",
+        "{ name = \"grammar_abi_version\", from = \"id\", kind = \"copy\"",
+    );
+    fixture.expect_error("kind copy requires a scalar, pointer, or callback source");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("context_field = \"id\"", "context_field = \"version\"");
+    fixture.expect_error("must be the first field");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("context_field = \"id\"", "context_field = \"bad-name\"");
+    fixture.expect_error("invalid context_field");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ field = \"display_name\", rule = \"non_empty\"",
+        "{ field = \"missing\", rule = \"non_empty\"",
+    );
+    fixture.expect_error("validate references missing field");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ field = \"display_name\", rule = \"non_empty\"",
+        "{ field = \"display_name\", rule = \"mystery\"",
+    );
+    fixture.expect_error("unknown validation rule");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("error_field = \"plugin_id\"", "error_field = \"bad-name\"");
+    fixture.expect_error("invalid error_field");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("status = \"ABI_MISMATCH\"", "status = \"MISSING_STATUS\"");
+    fixture.expect_error("unknown status");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("min = 13, max = 15", "max = 15");
+    fixture.expect_error("requires min");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate("min = 13, max = 15", "min = 16, max = 15");
+    fixture.expect_error("min greater than max");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ field = \"display_name\", rule = \"non_empty\"",
+        "{ field = \"display_name\", rule = \"non_empty\", min = 1",
+    );
+    fixture.expect_error("may only use min/max with range");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ field = \"create_session\", rule = \"callback\" }",
+        "{ field = \"create_session\", rule = \"mystery\" }",
+    );
+    fixture.expect_error("unknown require rule");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ field = \"get_grammar\", rule = \"grammar\"",
+        "{ field = \"missing\", rule = \"grammar\"",
+    );
+    fixture.expect_error("require references missing owned field");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "{ field = \"create_session\", rule = \"callback\" }",
+        "{ field = \"instance\", rule = \"callback\" }",
+    );
+    fixture.expect_error("must reference a callback");
+
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "message = \"activate function pointer must not be null\"",
+        "message = \"\"",
+    );
+    fixture.expect_error("has empty message");
 }

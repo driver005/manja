@@ -7,8 +7,10 @@
 #![allow(non_camel_case_types)]
 use std::ffi::c_char;
 mod consts;
+mod convert;
 mod types;
 pub use consts::*;
+pub use convert::*;
 pub use types::*;
 mod glue;
 pub use glue::*;

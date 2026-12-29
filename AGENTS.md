@@ -23,11 +23,11 @@
   safe if both run. Generated ABI structs, test code, and test fixtures are
   exempt.
 - Keep exactly one `src/types.rs` per crate at the crate root. Put plain
-  data/value structs and type-only definitions there, including structs whose
-  only inherent methods are boilerplate `new`/`destroy` (DTOs such as
-  `TypeAliasDef`). Do not split those into one-file modules; one struct per file
-  is for behavior-bearing types with domain logic beyond `new`/`destroy`. Do not
-  create nested `types.rs` files.
+  data/value structs, plain enums, and type-only definitions there, including
+  structs/enums whose only behavior is derives or boilerplate `new`/`destroy`
+  (DTOs such as `TypeAliasDef`, enums such as `PluginKind`). Do not split those
+  into one-file modules; one type per file is for behavior-bearing types with
+  domain logic beyond `new`/`destroy`. Do not create nested `types.rs` files.
 - Keep exactly one `src/consts.rs` per crate at the crate root. All constants
   belong there; `const fn` methods and `static` items stay with their owning
   module.

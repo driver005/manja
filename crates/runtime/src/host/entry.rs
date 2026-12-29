@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use abi::{ManjaHostApiV1, ManjaSyntaxServiceV1};
+use abi::{ManjaHostApiV1, SyntaxService};
 
 use super::HostContext;
 
@@ -10,7 +10,7 @@ pub(crate) struct ServiceEntry {
     pub(crate) plugin_id: String,
     pub(crate) _host_context: Arc<HostContext>,
     pub(crate) host_api: ManjaHostApiV1,
-    pub(crate) vtable: ManjaSyntaxServiceV1,
+    pub(crate) vtable: SyntaxService,
     pub(crate) active: AtomicBool,
 }
 
@@ -24,7 +24,7 @@ impl ServiceEntry {
         plugin_id: String,
         host_context: Arc<HostContext>,
         host_api: ManjaHostApiV1,
-        vtable: ManjaSyntaxServiceV1,
+        vtable: SyntaxService,
     ) -> Self {
         Self {
             plugin_id,

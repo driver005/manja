@@ -1,12 +1,11 @@
 use std::sync::{Arc, OnceLock, Weak};
 
 use abi::{
-    HostGlue, HostHandler, ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaStatus, ManjaString,
-    ManjaSyntaxServiceV1,
+    AbiConvert, HostGlue, HostHandler, ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaStatus,
+    ManjaString, ManjaSyntaxServiceV1,
 };
 
 use crate::language::StoredLanguage;
-use crate::loader::PluginLoader;
 
 use super::{LogEntry, ServiceEntry, SharedHostState};
 
@@ -66,7 +65,7 @@ impl HostHandler for HostContext {
             return;
         };
         // SAFETY: message is borrowed for this call.
-        let text = match unsafe { PluginLoader::string(message) } {
+        let text = match unsafe { AbiConvert::string("message", message) } {
             Ok(text) => text,
             Err(_) => "<invalid log message>".to_owned(),
         };
@@ -101,9 +100,9 @@ impl HostHandler for HostContext {
             return ManjaStatus::INVALID_STATE;
         };
         // SAFETY: service vtable is borrowed for this callback.
-        let vtable = match unsafe { PluginLoader::read::<ManjaSyntaxServiceV1>(service) } {
+        let vtable = match unsafe { ManjaSyntaxServiceV1::to_rust(service) } {
             Ok(vtable) => vtable,
-            Err(status) => return status,
+            Err(error) => return error.status(),
         };
         let mut guard = shared
             .syntax_service
@@ -138,9 +137,9 @@ impl HostHandler for HostContext {
             return ManjaStatus::INVALID_STATE;
         };
         // SAFETY: query string is borrowed for this callback.
-        let id = match unsafe { PluginLoader::string(language_id) } {
+        let id = match unsafe { AbiConvert::string("language_id", language_id) } {
             Ok(id) => id,
-            Err(status) => return status,
+            Err(error) => return error.status(),
         };
         if id.is_empty() {
             return ManjaStatus::INVALID_ARGUMENT;

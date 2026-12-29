@@ -16,8 +16,10 @@ fn generated_rust_library_contains_helpers_macros_and_no_test_module() {
 
     assert!(lib.contains("mod consts;"));
     assert!(lib.contains("mod types;"));
+    assert!(lib.contains("mod convert;"));
     assert!(lib.contains("pub use consts::*;"));
     assert!(lib.contains("pub use types::*;"));
+    assert!(lib.contains("pub use convert::*;"));
     assert!(lib.contains("mod glue;"));
     assert!(!lib.contains("#[cfg(test)]"));
     assert!(!lib.contains("mod tests;"));
@@ -55,6 +57,8 @@ fn generated_rust_library_contains_helpers_macros_and_no_test_module() {
     assert!(consts.contains("pub const HEADER: &'static str = include_str!("));
     assert!(consts.contains("impl ManjaStatus"));
     assert!(consts.contains("pub const EMPTY_STRING: ManjaString = ManjaString::empty();"));
+    assert!(consts.contains("pub const MAX_STRING_BYTES: usize = 16 * 1024 * 1024;"));
+    assert!(consts.contains("pub const MAX_ARRAY_ITEMS: usize = 65_536;"));
 
     let types = rendered
         .get("crates/abi/src/types.rs")
@@ -64,8 +68,74 @@ fn generated_rust_library_contains_helpers_macros_and_no_test_module() {
     assert!(types.contains("#[repr(C)]"));
     assert!(types.contains("#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]"));
     assert!(types.contains("pub type ManjaHostLogFn = unsafe extern \"C\" fn("));
+    assert!(types.contains("pub struct BracketPairInfo"));
+    assert!(types.contains("pub struct PluginDescriptor"));
+    assert!(types.contains("pub struct LanguageDescriptor"));
+    assert!(types.contains("pub struct SyntaxService"));
+    assert!(types.contains("pub enum AbiError"));
+    assert!(types.contains("Invalid {"));
+    assert!(types.contains("Size {"));
+    assert!(types.contains("Major {"));
+    assert!(types.contains("Minor {"));
     assert!(!types.contains("impl "));
     assert!(!types.contains("pub const "));
+}
+
+#[test]
+fn generated_conversion_module_splits_copy_helpers_validate_and_require() {
+    let root = TestDir::workspace_root();
+    let generator = Generator::open(&root).expect("open workspace generator");
+    let rendered = generator.render().expect("render workspace");
+    let convert = rendered
+        .get("crates/abi/src/convert.rs")
+        .expect("generated conversion module present");
+
+    for marker in [
+        "pub struct AbiConvert;",
+        "impl AbiError",
+        "pub fn status(&self) -> i32",
+        "pub fn with_plugin(self, plugin: impl Into<String>) -> Self",
+        "pub fn invalid(",
+        "pub unsafe fn string(",
+        "pub unsafe fn strings(",
+        "pub unsafe fn structs<T, R>(",
+        "pub fn valid_plugin_id(value: &str) -> bool",
+        "pub fn valid_semver(value: &str) -> bool",
+        "impl ManjaPluginDescriptorV1",
+        "impl ManjaLanguageDescriptorV1",
+        "impl ManjaSyntaxServiceV1",
+        "impl ManjaBracketPairV1",
+        "pub unsafe fn to_rust",
+        "unsafe fn copy_validated(pointer: *const Self)",
+        "unsafe fn copy_id(&self) -> Result<String, AbiError>",
+        "unsafe fn copy_version(&self) -> Result<String, AbiError>",
+        "unsafe fn copy_extensions(&self) -> Result<Vec<String>, AbiError>",
+        "unsafe fn copy_brackets(&self) -> Result<Vec<BracketPairInfo>, AbiError>",
+        "impl PluginDescriptor",
+        "impl LanguageDescriptor",
+        "impl SyntaxService",
+        "impl BracketPairInfo",
+        "pub fn validate(&self) -> Result<(), AbiError>",
+        "pub fn require(&self) -> Result<(), AbiError>",
+        "error.with_plugin(id.clone())",
+        "activate function pointer must not be null",
+        "grammar ABI version is not supported",
+    ] {
+        assert!(convert.contains(marker), "convert missing {marker}");
+    }
+    assert!(!convert.contains("fn validate_id"));
+    assert!(!convert.contains("fn require_activate"));
+    assert!(!convert.contains("fn validate_plugin"));
+    let to_rust_count = convert.matches("pub unsafe fn to_rust").count();
+    assert_eq!(to_rust_count, 4);
+    let validate_count = convert
+        .matches("pub fn validate(&self) -> Result<(), AbiError>")
+        .count();
+    assert_eq!(validate_count, 4);
+    let require_count = convert
+        .matches("pub fn require(&self) -> Result<(), AbiError>")
+        .count();
+    assert_eq!(require_count, 4);
 }
 
 #[test]
@@ -164,6 +234,26 @@ fn generated_tests_live_under_tests_and_cover_abi_capabilities() {
     ] {
         assert!(tests.contains(test), "generated test missing {test}");
     }
+    let convert_tests = rendered
+        .get("crates/abi/tests/contract/convert.rs")
+        .expect("generated conversion tests present");
+    for test in [
+        "fn abi_error_status_and_plugin_context_map_variants()",
+        "fn abi_convert_plugin_id_and_semver_rules_match_contract()",
+        "fn abi_convert_string_and_array_helpers_enforce_limits_and_errors()",
+        "fn bracket_pair_to_rust_and_validate_errors()",
+        "fn plugin_to_rust_copies_valid_descriptor()",
+        "fn plugin_to_rust_header_errors_map_size_and_versions()",
+        "fn plugin_to_rust_validation_and_require_errors_keep_plugin_context()",
+        "fn language_to_rust_copies_metadata_and_brackets()",
+        "fn language_to_rust_header_errors_map_size_and_versions()",
+        "fn language_validate_and_require_cover_every_rule()",
+        "fn language_to_rust_copy_errors_cover_strings_arrays_and_grammar()",
+        "fn syntax_service_to_rust_copies_callbacks_and_validates_requirements()",
+        "fn syntax_service_to_rust_header_and_require_errors()",
+    ] {
+        assert!(convert_tests.contains(test), "convert test missing {test}");
+    }
 
     let host = rendered
         .get("crates/abi/tests/contract/host.rs")
@@ -203,6 +293,7 @@ fn generated_tests_live_under_tests_and_cover_abi_capabilities() {
     }
 
     assert!(rendered.contains_key("crates/abi/tests/contract.rs"));
+    assert!(rendered.contains_key("crates/abi/tests/contract/convert.rs"));
     assert!(!rendered.contains_key("crates/abi/src/tests.rs"));
     assert!(!rendered.contains_key("crates/abi/tests/contract/types.rs"));
     for path in rendered.keys() {

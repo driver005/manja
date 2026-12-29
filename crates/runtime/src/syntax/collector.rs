@@ -1,4 +1,5 @@
 use super::*;
+use abi::AbiConvert;
 
 /// Sink-side accumulator used by the safe highlight wrapper.
 pub(super) struct HighlightCollector {
@@ -70,7 +71,8 @@ impl HighlightCollector {
         let mut local_names = Vec::with_capacity(name_count);
         for raw_name in raw_names {
             // SAFETY: name string is borrowed for this callback.
-            let text = unsafe { PluginLoader::string(*raw_name) }?;
+            let text =
+                unsafe { AbiConvert::string("name", *raw_name) }.map_err(|error| error.status())?;
             local_names.push(text);
         }
         let offset = u32::try_from(self.names.len()).map_err(|_| ManjaStatus::LIMIT)?;

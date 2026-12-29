@@ -7,12 +7,18 @@ under `src/` or `tests/` by hand; edit `abi/plugin.v1.toml` and run
 The crate contains:
 
 - `src/types.rs`: all `#[repr(C)]` ABI structs, marker structs, aliases, and
-  function-pointer callback aliases matching `include/manja/plugin.h`
+  function-pointer callback aliases matching `include/manja/plugin.h`, plus
+  owned descriptor types (`BracketPairInfo`, `PluginDescriptor`,
+  `LanguageDescriptor`, `SyntaxService`) and `AbiError`
 - `src/consts.rs`: `PluginAbi` and `ManjaStatus` associated constants,
   including `PluginAbi::ENTRY_SYMBOL` and `PluginAbi::HEADER`, plus
-  `EMPTY_STRING`
+  `EMPTY_STRING`, `MAX_STRING_BYTES`, and `MAX_ARRAY_ITEMS`
 - `src/lib.rs`: crate root re-exports, `ManjaString` helpers, descriptor
   `empty()`/`new()` constructors, and the `export_plugin_descriptor!` macro
+- `src/convert.rs`: generated schema-driven conversion with `to_rust()` on
+  descriptor ABI structs, per-field `copy_*` helpers, one `validate()` and one
+  `require()` per owned descriptor type, `AbiError` status/plugin-context
+  methods, and `AbiConvert` string/array/callback helpers
 - `src/glue.rs` and `src/syntaxglue.rs`: generated glue with
   `HostHandler`/`HostGlue<H>` for host callback tables and
   `SyntaxServiceHandler`/`SyntaxServiceGlue<H>` for plugin syntax vtables.
@@ -20,9 +26,10 @@ The crate contains:
   (`MANJA_ERR_INTERNAL` for i32 callbacks, guarded ignore for void callbacks)
 - `tests/contract.rs` and helper modules under `tests/contract/`: generated
   integration tests covering constants/header/statuses, struct layout and
-  derives, `ManjaString`/`ManjaByteRange`/descriptor helpers, every host and
-  syntax-service callback dispatch, null-context handling, panic containment,
-  and the descriptor export macro symbol.
+  derives, `ManjaString`/`ManjaByteRange`/descriptor helpers, descriptor
+  conversion/validation/require rules, every host and syntax-service callback
+  dispatch, null-context handling, panic containment, and the descriptor
+  export macro symbol.
 
 All test code lives outside `src/` in the crate's `tests/` folder. `abi` has no
 runtime dependencies and is not a dependency of `wrapper`.

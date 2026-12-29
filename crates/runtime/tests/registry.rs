@@ -2,7 +2,7 @@ use std::ffi::c_void;
 use std::mem::size_of;
 use std::ptr;
 
-use ::abi::ManjaStatus;
+use ::abi::{BracketPairInfo, ManjaStatus};
 
 use super::*;
 
@@ -16,8 +16,13 @@ impl TestGrammar {
     }
 }
 
-fn language_info(id: &str, extensions: &[&str], filenames: &[&str]) -> LanguageInfo {
-    LanguageInfo {
+fn language_descriptor(
+    id: &str,
+    extensions: &[&str],
+    filenames: &[&str],
+    with_grammar: bool,
+) -> ::abi::LanguageDescriptor {
+    ::abi::LanguageDescriptor {
         id: id.to_owned(),
         display_name: format!("{id} display"),
         extensions: extensions.iter().map(|value| (*value).to_owned()).collect(),
@@ -34,22 +39,12 @@ fn language_info(id: &str, extensions: &[&str], filenames: &[&str]) -> LanguageI
         locals_query: String::new(),
         tags_query: String::new(),
         grammar_abi_version: 15,
-    }
-}
-
-fn validated(info: LanguageInfo, with_grammar: bool) -> ValidatedLanguage {
-    ValidatedLanguage {
-        info,
         get_grammar: with_grammar.then_some(TestGrammar::get_grammar),
     }
 }
 
 fn stored(id: &str, owner: &str, extensions: &[&str], filenames: &[&str]) -> Box<StoredLanguage> {
-    StoredLanguage::from_validated(
-        owner,
-        validated(language_info(id, extensions, filenames), true),
-    )
-    .expect("stored language")
+    StoredLanguage::new(owner, language_descriptor(id, extensions, filenames, true))
 }
 
 fn assert_send_sync<T: Send + Sync>() {}
@@ -254,10 +249,9 @@ fn stored_language_builds_stable_owned_descriptor() {
         ptr::from_ref(&GRAMMAR_MARKER).cast::<c_void>()
     );
 
-    let mut empty_info = language_info("empty", &[], &[]);
-    empty_info.brackets.clear();
-    let empty = StoredLanguage::from_validated("empty_owner", validated(empty_info, false))
-        .expect("empty stored");
+    let mut empty_descriptor = language_descriptor("empty", &[], &[], false);
+    empty_descriptor.brackets.clear();
+    let empty = StoredLanguage::new("empty_owner", empty_descriptor);
     // SAFETY: descriptor lives inside the live boxed stored language.
     let descriptor = unsafe { &*empty.descriptor_pointer() };
     assert!(descriptor.extensions.is_null());
@@ -319,11 +313,39 @@ fn stored_language_from_ffi_validates_descriptor() {
         unsafe { StoredLanguage::from_ffi("owner", &bad_size) }.err(),
         Some(ManjaStatus::ABI_MISMATCH)
     );
+    let mut bad_major = descriptor;
+    bad_major.abi_major = PluginAbi::MAJOR + 1;
+    // SAFETY: incompatible ABI major is rejected.
+    assert_eq!(
+        unsafe { StoredLanguage::from_ffi("owner", &bad_major) }.err(),
+        Some(ManjaStatus::ABI_MISMATCH)
+    );
+    let mut bad_minor = descriptor;
+    bad_minor.abi_minor = PluginAbi::MINOR + 1;
+    // SAFETY: newer ABI minor is rejected.
+    assert_eq!(
+        unsafe { StoredLanguage::from_ffi("owner", &bad_minor) }.err(),
+        Some(ManjaStatus::ABI_MISMATCH)
+    );
     let mut bad_id = descriptor;
     bad_id.id = ManjaString::empty();
     // SAFETY: invalid language id is rejected.
     assert_eq!(
         unsafe { StoredLanguage::from_ffi("owner", &bad_id) }.err(),
+        Some(ManjaStatus::INVALID_ARGUMENT)
+    );
+    let mut bad_grammar = descriptor;
+    bad_grammar.grammar_abi_version = 12;
+    // SAFETY: unsupported grammar ABI is rejected.
+    assert_eq!(
+        unsafe { StoredLanguage::from_ffi("owner", &bad_grammar) }.err(),
+        Some(ManjaStatus::ABI_MISMATCH)
+    );
+    let mut no_grammar = descriptor;
+    no_grammar.get_grammar = None;
+    // SAFETY: missing grammar callback is rejected.
+    assert_eq!(
+        unsafe { StoredLanguage::from_ffi("owner", &no_grammar) }.err(),
         Some(ManjaStatus::INVALID_ARGUMENT)
     );
 }

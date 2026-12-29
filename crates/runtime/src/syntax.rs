@@ -14,7 +14,6 @@ use abi::{
 
 use crate::error::RuntimeError;
 use crate::host::ServiceEntry;
-use crate::loader::PluginLoader;
 
 pub use crate::types::{HighlightSpan, SyntaxEdit};
 pub use batch::HighlightBatch;

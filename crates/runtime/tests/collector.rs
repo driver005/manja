@@ -1,7 +1,7 @@
 use std::ptr;
 
 use super::*;
-use crate::consts::MAX_STRING_BYTES;
+use ::abi::MAX_STRING_BYTES;
 
 fn raw_span(start: u64, end: u64, highlight_id: u32, flags: u32) -> ManjaHighlightSpanV1 {
     ManjaHighlightSpanV1 {

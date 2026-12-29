@@ -3,6 +3,9 @@
 # `wrapper generate` renders:
 #   - include/manja/plugin.h
 #   - crates/abi/src/lib.rs
+#   - crates/abi/src/types.rs
+#   - crates/abi/src/consts.rs
+#   - crates/abi/src/convert.rs
 #   - crates/abi/src/glue.rs
 #   - crates/abi/tests/contract.rs (plus helper modules under crates/abi/tests/contract/)
 #
@@ -408,6 +411,96 @@ fields = [
     { name = "version", type = "ManjaString", doc = "Plugin version string." },
     { name = "activate", type = "ManjaPluginActivateFn", doc = "Registers contributions with the host." },
     { name = "deactivate", type = "ManjaPluginDeactivateFn", doc = "Releases plugin-owned contributions." },
+]
+
+[[rust_structs]]
+name = "BracketPairInfo"
+source = "ManjaBracketPairV1"
+doc = "Owned bracket pair copied from a C ABI bracket descriptor."
+header = false
+target = "bracket pair"
+derives = ["Clone", "Debug", "PartialEq", "Eq"]
+fields = [
+    { name = "open", from = "open", kind = "string", doc = "Opening delimiter." },
+    { name = "close", from = "close", kind = "string", doc = "Closing delimiter." },
+]
+validate = [
+    { field = "open", rule = "non_empty", message = "bracket open delimiter must not be empty" },
+    { field = "close", rule = "non_empty", message = "bracket close delimiter must not be empty" },
+]
+
+[[rust_structs]]
+name = "PluginDescriptor"
+source = "ManjaPluginDescriptorV1"
+doc = "Validated plugin descriptor with owned identifier and version metadata."
+raw_field = "descriptor"
+context_field = "id"
+target = "plugin descriptor"
+derives = ["Clone"]
+fields = [
+    { name = "id", from = "plugin_id", kind = "string", doc = "Stable plugin identifier copied into owned storage." },
+    { name = "version", from = "version", kind = "string", doc = "Plugin version string copied into owned storage." },
+]
+validate = [
+    { field = "id", rule = "plugin_id", error_field = "plugin_id" },
+    { field = "version", rule = "semver", error_field = "version" },
+]
+require = [
+    { field = "activate", rule = "callback", message = "activate function pointer must not be null" },
+]
+
+[[rust_structs]]
+name = "LanguageDescriptor"
+source = "ManjaLanguageDescriptorV1"
+doc = "Validated language descriptor with owned metadata and grammar callback."
+target = "language descriptor"
+derives = ["Clone"]
+fields = [
+    { name = "id", from = "id", kind = "string", doc = "Stable language identifier." },
+    { name = "display_name", from = "display_name", kind = "string", doc = "Human-readable language name." },
+    { name = "extensions", from = "extensions", kind = "strings", count = "extension_count", doc = "File extensions without a leading dot." },
+    { name = "filenames", from = "filenames", kind = "strings", count = "filename_count", doc = "Exact file names." },
+    { name = "line_comment", from = "line_comment", kind = "string", doc = "Line comment prefix." },
+    { name = "block_comment_start", from = "block_comment_start", kind = "string", doc = "Block comment opening delimiter." },
+    { name = "block_comment_end", from = "block_comment_end", kind = "string", doc = "Block comment closing delimiter." },
+    { name = "brackets", from = "brackets", kind = "structs", count = "bracket_count", item = "BracketPairInfo", doc = "Bracket pairs." },
+    { name = "highlights_query", from = "highlights_query", kind = "string", doc = "Highlight query source." },
+    { name = "injections_query", from = "injections_query", kind = "string", doc = "Injection query source." },
+    { name = "locals_query", from = "locals_query", kind = "string", doc = "Locals query source." },
+    { name = "tags_query", from = "tags_query", kind = "string", doc = "Tags/outline query source." },
+    { name = "grammar_abi_version", from = "grammar_abi_version", kind = "copy", doc = "Tree-sitter language ABI version supplied by the grammar." },
+    { name = "get_grammar", from = "get_grammar", kind = "copy", doc = "Returns a borrowed tree-sitter TSLanguage pointer." },
+]
+validate = [
+    { field = "id", rule = "plugin_id" },
+    { field = "display_name", rule = "non_empty", message = "language display name must not be empty" },
+    { field = "extensions", rule = "extensions" },
+    { field = "filenames", rule = "non_empty_items" },
+    { field = "brackets", rule = "non_empty_pairs" },
+    { field = "grammar_abi_version", rule = "range", min = 13, max = 15, status = "ABI_MISMATCH", message = "grammar ABI version is not supported" },
+]
+require = [
+    { field = "get_grammar", rule = "grammar", message = "get_grammar function pointer must not be null" },
+]
+
+[[rust_structs]]
+name = "SyntaxService"
+source = "ManjaSyntaxServiceV1"
+doc = "Validated syntax service vtable with owned instance pointer and callbacks."
+target = "syntax service"
+derives = ["Clone", "Copy"]
+fields = [
+    { name = "instance", from = "instance", kind = "copy", doc = "Plugin-owned instance passed to every function." },
+    { name = "create_session", from = "create_session", kind = "copy", doc = "Starts a syntax session for a language and document version." },
+    { name = "apply_edit", from = "apply_edit", kind = "copy", doc = "Applies an incremental edit and reparses the document version." },
+    { name = "highlight", from = "highlight", kind = "copy", doc = "Queries highlights for a visible byte range." },
+    { name = "destroy_session", from = "destroy_session", kind = "copy", doc = "Releases a plugin-owned syntax session." },
+]
+require = [
+    { field = "create_session", rule = "callback" },
+    { field = "apply_edit", rule = "callback" },
+    { field = "highlight", rule = "callback" },
+    { field = "destroy_session", rule = "callback" },
 ]
 
 [[interfaces]]
