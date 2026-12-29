@@ -6,11 +6,12 @@
 //! and is not linked into runtime, app, or plugins.
 
 mod cli;
+mod consts;
 mod emit;
 mod error;
 mod generator;
-mod rust_support;
 mod schema;
+mod support;
 
 pub use cli::Cli;
 pub use error::GeneratorError;

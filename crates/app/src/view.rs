@@ -7,8 +7,7 @@ use std::path::Path;
 
 use editor::{Editor, Mode, Viewport};
 
-/// Number of extra logical lines requested around the visible window.
-pub const OVERSCAN_LINES: usize = 2;
+use crate::consts::OVERSCAN_LINES;
 
 /// First visible logical line and virtual scrolling state.
 #[derive(Clone, Debug, PartialEq)]

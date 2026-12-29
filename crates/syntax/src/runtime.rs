@@ -7,63 +7,6 @@ use tree_sitter_highlight::HighlightConfiguration;
 
 use crate::SyntaxError;
 
-/// Standard semantic capture names understood by `tree-sitter-highlight`.
-pub(crate) const STANDARD_HIGHLIGHT_NAMES: &[&str] = &[
-    "attribute",
-    "boolean",
-    "carriage-return",
-    "comment",
-    "comment.documentation",
-    "constant",
-    "constant.builtin",
-    "constructor",
-    "constructor.builtin",
-    "embedded",
-    "error",
-    "escape",
-    "function",
-    "function.builtin",
-    "function.method",
-    "keyword",
-    "markup",
-    "markup.bold",
-    "markup.heading",
-    "markup.italic",
-    "markup.link",
-    "markup.link.url",
-    "markup.list",
-    "markup.list.checked",
-    "markup.list.numbered",
-    "markup.list.unchecked",
-    "markup.list.unnumbered",
-    "markup.quote",
-    "markup.raw",
-    "markup.raw.block",
-    "markup.raw.inline",
-    "markup.strikethrough",
-    "module",
-    "number",
-    "operator",
-    "property",
-    "property.builtin",
-    "punctuation",
-    "punctuation.bracket",
-    "punctuation.delimiter",
-    "punctuation.special",
-    "string",
-    "string.escape",
-    "string.regexp",
-    "string.special",
-    "string.special.symbol",
-    "tag",
-    "type",
-    "type.builtin",
-    "variable",
-    "variable.builtin",
-    "variable.member",
-    "variable.parameter",
-];
-
 /// Owned, validated grammar handle loaded from a host language descriptor.
 pub(crate) struct GrammarHandle {
     language: Language,
@@ -148,7 +91,7 @@ pub(crate) trait RuntimeResolver: Send + Sync {
     fn resolve(&self, language_id: &str) -> Option<Arc<LanguageRuntime>>;
 }
 
-pub(crate) use language_runtime::LanguageRuntime;
-mod language_runtime;
-pub(crate) use empty_resolver::EmptyResolver;
-mod empty_resolver;
+pub(crate) use language::LanguageRuntime;
+mod language;
+pub(crate) use empty::EmptyResolver;
+mod empty;

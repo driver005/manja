@@ -4,10 +4,10 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
 use crate::error::GeneratorError;
-use crate::rust_support::RustSupport;
 use crate::schema::{AbiType, CallbackDef, ConstantValue, FieldDef, Schema, StructDef};
+use crate::support::RustSupport;
 
-/// Renders `crates/abi/src/lib.rs`.
+/// Renders `crates/abi/src/lib.rs`, `types.rs`, and `consts.rs`.
 pub struct RustEmitter<'a> {
     schema: &'a Schema,
     include_path: &'a str,
@@ -23,74 +23,34 @@ impl<'a> RustEmitter<'a> {
         }
     }
 
-    /// Renders the complete deterministic Rust library and per-struct modules.
+    /// Renders the complete deterministic Rust library, type module, and constants module.
     pub fn render(&self) -> Result<Vec<(String, String)>, GeneratorError> {
-        let root_path = self.schema.outputs.rust_lib.clone();
+        let lib_path = self.schema.outputs.rust_lib.clone();
+        let types_path = self.schema.outputs.rust_types();
+        let consts_path = self.schema.outputs.rust_consts();
         let crate_docs = RustSupport::inner_doc(
             "Rust definitions and glue for the Manja C plugin ABI.\n\nGenerated from `abi/plugin.v1.toml`. Keep C ABI names in their C\nspelling so bindings and `include/manja/plugin.h` compare directly.",
         );
-        let constants = self.emit_constants()?;
-        let aliases = self.emit_aliases()?;
-        let callbacks = self.emit_callbacks()?;
+        let types = self.emit_types()?;
+        let constants = self.emit_consts()?;
+        let helpers = self.emit_helpers()?;
         let descriptor_macro = self.emit_macro();
+        let char_import = self
+            .has_manja_string_helper()
+            .then(|| quote! { use std::ffi::c_char; });
 
-        let mut files = Vec::new();
-        let mut modules = Vec::new();
-
-        let status_doc = RustSupport::doc("Status and error codes from `include/manja/plugin.h`.");
-        let statuses = self.emit_statuses();
-        let status_module = RustSupport::snake_case("ManjaStatus");
-        let status_module_ident = format_ident!("{}", status_module);
-        let struct_keyword = syn::token::Struct::default();
-        let status_tokens = quote! {
-            #[allow(unused_imports)]
-            use super::*;
-
-            #status_doc
-            pub #struct_keyword ManjaStatus;
-
-            impl ManjaStatus {
-                #(#statuses)*
-            }
-        };
-        files.push((
-            RustSupport::module_path(&root_path, false, &status_module),
-            RustSupport::finish(status_tokens)?,
-        ));
-        modules.push(quote! {
-            mod #status_module_ident;
-            pub use #status_module_ident::*;
-        });
-
-        for item in &self.schema.structs {
-            let module = RustSupport::snake_case(&item.name);
-            let module_ident = format_ident!("{}", module);
-            let mut emitted = TokenStream::new();
-            emitted.extend(quote! {
-                #[allow(unused_imports)]
-                use super::*;
-            });
-            emitted.extend(self.emit_struct(item)?);
-            files.push((
-                RustSupport::module_path(&root_path, false, &module),
-                RustSupport::finish(emitted)?,
-            ));
-            modules.push(quote! {
-                mod #module_ident;
-                pub use #module_ident::*;
-            });
-        }
-
-        let tokens = quote! {
+        let lib_tokens = quote! {
             #crate_docs
             #![allow(non_camel_case_types)]
 
-            use std::ffi::{c_char, c_void};
+            #char_import
 
-            #constants
-            #aliases
-            #callbacks
-            #(#modules)*
+            mod consts;
+            mod types;
+            pub use consts::*;
+            pub use types::*;
+
+            #helpers
             #descriptor_macro
 
             mod glue;
@@ -99,12 +59,72 @@ impl<'a> RustEmitter<'a> {
             #[cfg(test)]
             mod tests;
         };
-        let mut result = vec![(root_path, RustSupport::finish(tokens)?)];
-        result.extend(files);
-        Ok(result)
+        let types_tokens = quote! {
+            #[allow(unused_imports)]
+            use std::ffi::{c_char, c_void};
+
+            #types
+        };
+        let consts_import = if self.has_manja_string_helper() {
+            quote! { use crate::{ManjaStatus, ManjaString, PluginAbi}; }
+        } else {
+            quote! { use crate::{ManjaStatus, PluginAbi}; }
+        };
+        let consts_tokens = quote! {
+            #consts_import
+
+            #constants
+        };
+        Ok(vec![
+            (lib_path, RustSupport::finish(lib_tokens)?),
+            (types_path, RustSupport::finish(types_tokens)?),
+            (consts_path, RustSupport::finish(consts_tokens)?),
+        ])
     }
 
-    fn emit_constants(&self) -> Result<TokenStream, GeneratorError> {
+    fn has_manja_string_helper(&self) -> bool {
+        self.schema
+            .structs
+            .iter()
+            .any(|item| item.helpers.iter().any(|helper| helper == "manja_string"))
+    }
+
+    fn emit_types(&self) -> Result<TokenStream, GeneratorError> {
+        let abi_doc =
+            RustSupport::doc("ABI-wide constants mirrored from `include/manja/plugin.h`.");
+        let status_doc = RustSupport::doc("Status and error codes from `include/manja/plugin.h`.");
+        let struct_keyword = syn::token::Struct::default();
+        let mut tokens = quote! {
+            #abi_doc
+            pub #struct_keyword PluginAbi;
+
+            #status_doc
+            pub #struct_keyword ManjaStatus;
+        };
+        tokens.extend(self.emit_aliases()?);
+        tokens.extend(self.emit_callbacks()?);
+        for item in &self.schema.structs {
+            tokens.extend(self.emit_struct(item)?);
+        }
+        Ok(tokens)
+    }
+
+    fn emit_consts(&self) -> Result<TokenStream, GeneratorError> {
+        let plugin_constants = self.emit_plugin_abi_constants()?;
+        let statuses = self.emit_statuses();
+        let empty_string = self.emit_empty_string();
+        Ok(quote! {
+            #plugin_constants
+
+            impl ManjaStatus {
+                #(#statuses)*
+            }
+
+            #empty_string
+        })
+    }
+
+    fn emit_plugin_abi_constants(&self) -> Result<TokenStream, GeneratorError> {
         let mut constants = Vec::new();
         for constant in &self.schema.constants {
             if constant.group != "PluginAbi" {
@@ -151,18 +171,22 @@ impl<'a> RustEmitter<'a> {
             };
             constants.push(item);
         }
-
-        let abi_doc =
-            RustSupport::doc("ABI-wide constants mirrored from `include/manja/plugin.h`.");
-        let struct_keyword = syn::token::Struct::default();
         Ok(quote! {
-            #abi_doc
-            pub #struct_keyword PluginAbi;
-
             impl PluginAbi {
                 #(#constants)*
             }
         })
+    }
+
+    fn emit_empty_string(&self) -> TokenStream {
+        if !self.has_manja_string_helper() {
+            return TokenStream::new();
+        }
+        let doc = RustSupport::doc("A borrowed UTF-8 string with a NULL pointer and zero length.");
+        quote! {
+            #doc
+            pub const EMPTY_STRING: ManjaString = ManjaString::empty();
+        }
     }
 
     fn emit_statuses(&self) -> Vec<TokenStream> {
@@ -241,18 +265,13 @@ impl<'a> RustEmitter<'a> {
             fields.push(quote! { #field_doc pub #field_name: #field_type, });
         }
         let struct_keyword = syn::token::Struct::default();
-        let struct_item = quote! {
+        Ok(quote! {
             #doc
             #[repr(C)]
             #derives
             pub #struct_keyword #name {
                 #(#fields)*
             }
-        };
-        let helpers = self.emit_helpers(item)?;
-        Ok(quote! {
-            #struct_item
-            #helpers
         })
     }
 
@@ -267,7 +286,15 @@ impl<'a> RustEmitter<'a> {
         Ok(RustSupport::type_tokens(&ty))
     }
 
-    fn emit_helpers(&self, item: &StructDef) -> Result<TokenStream, GeneratorError> {
+    fn emit_helpers(&self) -> Result<TokenStream, GeneratorError> {
+        let mut tokens = TokenStream::new();
+        for item in &self.schema.structs {
+            tokens.extend(self.emit_struct_helpers(item)?);
+        }
+        Ok(tokens)
+    }
+
+    fn emit_struct_helpers(&self, item: &StructDef) -> Result<TokenStream, GeneratorError> {
         let mut tokens = TokenStream::new();
         if item.helpers.iter().any(|helper| helper == "manja_string") {
             tokens.extend(self.manja_string_tokens());
@@ -379,8 +406,6 @@ impl<'a> RustEmitter<'a> {
             "Returns the borrowed byte slice. A null pointer with nonzero length is\ntreated as empty; callers validate descriptors before trusting them.",
         );
         let to_str_doc = RustSupport::doc("Returns borrowed UTF-8 when the bytes are valid UTF-8.");
-        let empty_string_doc =
-            RustSupport::doc("A borrowed UTF-8 string with a NULL pointer and zero length.");
         quote! {
             impl ManjaString {
                 #empty_doc
@@ -427,9 +452,6 @@ impl<'a> RustEmitter<'a> {
                     std::str::from_utf8(self.as_bytes()).ok()
                 }
             }
-
-            #empty_string_doc
-            pub const EMPTY_STRING: ManjaString = ManjaString::empty();
         }
     }
 

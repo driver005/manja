@@ -44,7 +44,7 @@ Editor view APIs used from the published `gpui` 0.3.0 crate:
 
 - `canvas(prepaint, paint)` with `Window::text_system().shape_line(...)`,
   `ShapedLine::paint(...)`, and `Window::paint_quad(fill(...))` for the
-  virtualized editor surface (`src/editor_view.rs`).
+  virtualized editor surface (`src/editorview.rs`).
 - `Div::on_key_down` for text/modal input and `InteractiveElement::on_scroll`
   for wheel scrolling (the older `on_scroll_wheel` name is deprecated in 0.3).
 - `Window::set_window_title` updates the title when path/modified state changes.

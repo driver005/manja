@@ -16,8 +16,6 @@ pub(crate) struct HighlightBuilder {
 }
 
 impl HighlightBuilder {
-    const MAX_INJECTION_DEPTH: usize = 8;
-
     fn new() -> Self {
         Self {
             name_to_id: HashMap::new(),
@@ -343,5 +341,5 @@ impl HighlightBuilder {
     }
 }
 
-use injection_job::InjectionJob;
-mod injection_job;
+use types::InjectionJob;
+mod types;

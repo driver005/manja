@@ -186,5 +186,5 @@ impl<H: HostHandler> HostGlue<H> {
         }
     }
 }
-mod syntax_service_glue;
-pub use syntax_service_glue::*;
+mod syntax;
+pub use syntax::*;

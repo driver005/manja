@@ -5,6 +5,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::consts::REQUIRED_STRUCTS;
 use crate::error::GeneratorError;
 
 /// Root schema document from `abi/plugin.v1.toml`.
@@ -778,18 +779,6 @@ impl Schema {
     }
 
     fn validate_required_types(&self) -> Result<(), GeneratorError> {
-        const REQUIRED_STRUCTS: &[&str] = &[
-            "ManjaString",
-            "ManjaByteRange",
-            "ManjaBracketPairV1",
-            "ManjaLanguageDescriptorV1",
-            "ManjaEditDeltaV1",
-            "ManjaHighlightSpanV1",
-            "ManjaHighlightSinkV1",
-            "ManjaSyntaxServiceV1",
-            "ManjaHostApiV1",
-            "ManjaPluginDescriptorV1",
-        ];
         for required in REQUIRED_STRUCTS {
             if self.find_struct(required).is_none() {
                 return Err(GeneratorError::schema(format!(
@@ -1014,23 +1003,9 @@ impl Schema {
 
 pub use outputs::Outputs;
 mod outputs;
-pub use constant::Constant;
-mod constant;
-pub use status_code::StatusCode;
-mod status_code;
-pub use type_alias_def::TypeAliasDef;
-mod type_alias_def;
-pub use callback_def::CallbackDef;
-mod callback_def;
-pub use param_def::ParamDef;
-mod param_def;
-pub use struct_def::StructDef;
-mod struct_def;
-pub use field_def::FieldDef;
-mod field_def;
-pub use interface_def::InterfaceDef;
-mod interface_def;
-pub use interface_callback::InterfaceCallback;
-mod interface_callback;
-use name_tables::NameTables;
-mod name_tables;
+use types::NameTables;
+mod types;
+pub use types::{
+    CallbackDef, Constant, FieldDef, InterfaceCallback, InterfaceDef, ParamDef, StatusCode,
+    StructDef, TypeAliasDef,
+};

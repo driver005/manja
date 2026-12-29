@@ -195,9 +195,9 @@ impl PluginManifest {
     }
 }
 
-use version_check::VersionCheck;
-mod version_check;
-pub(crate) use plugin_ids::PluginIds;
-mod plugin_ids;
-use manifest_parser::ManifestParser;
-mod manifest_parser;
+use version::VersionCheck;
+mod version;
+pub(crate) use ids::PluginIds;
+mod ids;
+use parser::ManifestParser;
+mod parser;

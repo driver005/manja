@@ -60,6 +60,7 @@
 //! assert_eq!(rows[0].text, "hello!");
 //! ```
 
+mod consts;
 mod editor;
 mod error;
 mod history;

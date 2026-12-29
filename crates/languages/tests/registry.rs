@@ -612,6 +612,6 @@ fn c_abi_descriptor_layout_matches_abi() {
     }
 }
 
-use expected_language::ExpectedLanguage;
-#[path = "registry/expected_language.rs"]
-mod expected_language;
+use types::ExpectedLanguage;
+#[path = "registry/types.rs"]
+mod types;

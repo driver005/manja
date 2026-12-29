@@ -184,5 +184,5 @@ pub(crate) trait TextSnapshotExt: TextSnapshot {
 
 impl<T: TextSnapshot + ?Sized> TextSnapshotExt for T {}
 
-pub(crate) use node_text_provider::NodeTextProvider;
-mod node_text_provider;
+pub(crate) use provider::NodeTextProvider;
+mod provider;

@@ -298,25 +298,47 @@ impl fmt::Display for EditDeltaError {
 
 impl std::error::Error for EditDeltaError {}
 
-pub use text_range::TextRange;
-mod text_range;
-pub use text_position::TextPosition;
-mod text_position;
-pub use selection_info::SelectionInfo;
-mod selection_info;
+pub use range::TextRange;
+mod range;
+pub use selection::SelectionInfo;
+mod selection;
 pub use viewport::Viewport;
 mod viewport;
-pub use display_line::DisplayLine;
-mod display_line;
-pub use command_result::CommandResult;
-mod command_result;
-pub use text_snapshot::TextSnapshot;
-mod text_snapshot;
-pub use edit_delta::EditDelta;
-mod edit_delta;
-pub use search_options::SearchOptions;
-mod search_options;
-pub use search_match::SearchMatch;
-mod search_match;
-pub use stale_search_match::StaleSearchMatch;
-mod stale_search_match;
+pub use line::DisplayLine;
+mod line;
+pub use snapshot::TextSnapshot;
+mod snapshot;
+pub use delta::EditDelta;
+mod delta;
+pub use options::SearchOptions;
+mod options;
+pub use matches::SearchMatch;
+mod matches;
+pub use stale::StaleSearchMatch;
+mod stale;
+
+/// A UTF-8 byte offset expressed as a line and byte column.
+///
+/// `line` is zero-based. `byte_column` is the UTF-8 byte offset from the start
+/// of that line's content, excluding the line ending. Use
+/// [`Editor::offset_to_position`](crate::Editor::offset_to_position) and
+/// [`Editor::position_to_offset`](crate::Editor::position_to_offset) to convert
+/// between representations.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TextPosition {
+    /// Zero-based logical line index.
+    pub line: usize,
+    /// UTF-8 byte column within the line content.
+    pub byte_column: usize,
+}
+
+/// Result of executing a command or editing operation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommandResult {
+    /// `true` when the document text revision changed.
+    pub changed: bool,
+    /// Document version after the command.
+    pub version: Version,
+    /// Editing mode after the command.
+    pub mode: Mode,
+}

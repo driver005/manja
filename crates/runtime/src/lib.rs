@@ -6,6 +6,7 @@
 //! Rust API to the application. Plugin libraries are never unloaded.
 
 mod abi;
+mod consts;
 mod document;
 mod error;
 mod host;
@@ -27,11 +28,6 @@ pub use syntax::{HighlightBatch, HighlightSpan, SyntaxEdit, SyntaxService, Synta
 pub struct GrammarAbi;
 
 impl GrammarAbi {
-    /// Oldest tree-sitter grammar ABI accepted by this host.
-    pub const MIN: u32 = 13;
-    /// Newest tree-sitter grammar ABI accepted by this host.
-    pub const MAX: u32 = ::abi::PluginAbi::GRAMMAR_ABI_VERSION;
-
     /// Returns whether a declared grammar ABI version is accepted.
     #[must_use]
     pub fn supports(version: u32) -> bool {

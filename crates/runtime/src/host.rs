@@ -54,9 +54,9 @@ impl ProviderSlot {
 #[cfg(test)]
 mod tests;
 
-pub(crate) use shared_host_state::SharedHostState;
-mod shared_host_state;
-pub(crate) use host_context::HostContext;
-mod host_context;
-pub(crate) use service_entry::ServiceEntry;
-mod service_entry;
+pub(crate) use state::SharedHostState;
+mod state;
+pub(crate) use context::HostContext;
+mod context;
+pub(crate) use entry::ServiceEntry;
+mod entry;

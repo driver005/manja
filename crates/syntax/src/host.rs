@@ -152,7 +152,7 @@ impl HostBinding {
     }
 }
 
-pub(crate) use host_text::HostText;
-mod host_text;
-pub(crate) use host_runtime_resolver::HostRuntimeResolver;
-mod host_runtime_resolver;
+pub(crate) use text::HostText;
+mod text;
+pub(crate) use resolver::HostRuntimeResolver;
+mod resolver;

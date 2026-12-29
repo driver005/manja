@@ -43,5 +43,5 @@ impl SourceWriter {
     }
 }
 
-pub use header_emitter::HeaderEmitter;
-mod header_emitter;
+pub use header::HeaderEmitter;
+mod header;

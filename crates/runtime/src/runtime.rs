@@ -16,24 +16,11 @@ use crate::language::LanguageInfo;
 use crate::manifest::{ActivationPolicy, PluginKind, PluginManifest};
 use crate::syntax::SyntaxService;
 
-/// Metadata about a registered plugin.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PluginInfo {
-    pub id: String,
-    pub version: String,
-    pub kind: PluginKind,
-    pub activation: ActivationPolicy,
-    pub active: bool,
-    pub dependencies: Vec<String>,
-    pub extensions: Vec<String>,
-    pub entry: Option<std::path::PathBuf>,
-}
+pub use types::PluginInfo;
+mod types;
+use types::{PluginHost, PluginRecord};
 
-use descriptor_loader::DescriptorLoader;
-mod descriptor_loader;
-use plugin_host::PluginHost;
-mod plugin_host;
-use plugin_record::PluginRecord;
-mod plugin_record;
-pub use plugin_runtime::PluginRuntime;
-mod plugin_runtime;
+use loader::DescriptorLoader;
+mod loader;
+pub use plugin::PluginRuntime;
+mod plugin;

@@ -65,8 +65,8 @@ fn generation_is_deterministic_and_marked_generated() {
     let second = generator.render().expect("second render");
     assert_eq!(first, second, "generation must be deterministic");
     assert!(
-        first.len() > 4,
-        "generated output includes per-struct modules"
+        first.len() > 6,
+        "generated output includes split types, constants, glue, and test modules"
     );
     let struct_pattern = "struct ";
     for (path, contents) in &first {
@@ -78,7 +78,7 @@ fn generation_is_deterministic_and_marked_generated() {
             !contents.contains("Generated on"),
             "{path} contains a timestamp"
         );
-        if path.ends_with(".rs") {
+        if path.ends_with(".rs") && !path.ends_with("/types.rs") {
             let struct_count = contents
                 .lines()
                 .filter(|line| {
@@ -88,7 +88,7 @@ fn generation_is_deterministic_and_marked_generated() {
                 .count();
             assert!(
                 struct_count <= 1,
-                "{path} defines {struct_count} structs; keep one struct per file"
+                "{path} defines {struct_count} structs; keep one behavior-bearing struct per file"
             );
         }
     }
@@ -97,12 +97,64 @@ fn generation_is_deterministic_and_marked_generated() {
         .expect("generated header present");
     assert!(header.contains("#define MANJA_PLUGIN_ABI_MAJOR 1u"));
     assert!(header.contains("struct ManjaHostApiV1"));
+    let types = first
+        .get("crates/abi/src/types.rs")
+        .expect("generated types module present");
+    let types_struct_count = types
+        .lines()
+        .filter(|line| line.trim_start().starts_with("pub struct "))
+        .count();
+    assert!(
+        types_struct_count > 1,
+        "types.rs must consolidate all ABI type declarations"
+    );
+    assert!(types.contains("pub struct PluginAbi;"));
+    assert!(types.contains("pub struct ManjaStatus;"));
+    assert!(types.contains("pub struct ManjaString"));
+    assert!(types.contains("pub type ManjaSyntaxSession"));
+    assert!(types.contains("pub type ManjaPluginDescriptorFn"));
+    assert!(
+        !types.contains("impl "),
+        "types.rs must not contain functions"
+    );
+    assert!(
+        !types.contains("pub const "),
+        "types.rs must not contain constants"
+    );
+    let consts = first
+        .get("crates/abi/src/consts.rs")
+        .expect("generated constants module present");
+    assert!(consts.contains("impl PluginAbi"));
+    assert!(consts.contains("impl ManjaStatus"));
+    assert!(consts.contains("pub const EMPTY_STRING: ManjaString = ManjaString::empty();"));
+    assert!(consts.contains("pub const MAJOR: u32 = 1;"));
+    assert!(consts.contains("include_str!("));
+    assert!(
+        !consts.contains("pub struct "),
+        "consts.rs must not define types"
+    );
     let lib = first
         .get("crates/abi/src/lib.rs")
         .expect("generated lib present");
-    assert!(lib.contains("pub struct PluginAbi;"));
-    assert!(lib.contains("pub type ManjaPluginDescriptorFn"));
+    assert!(lib.contains("mod consts;"));
+    assert!(lib.contains("mod types;"));
+    assert!(lib.contains("pub use consts::*;"));
+    assert!(lib.contains("pub use types::*;"));
+    assert!(lib.contains("impl ManjaString"));
+    assert!(lib.contains("impl ManjaPluginDescriptorV1"));
     assert!(lib.contains("export_plugin_descriptor"));
+    assert!(
+        !lib.contains("pub struct "),
+        "lib.rs must not define structs"
+    );
+    let lib_constants = lib
+        .lines()
+        .filter(|line| {
+            let trimmed = line.trim_start();
+            trimmed.starts_with("pub const ") && !trimmed.contains(" fn ")
+        })
+        .count();
+    assert_eq!(lib_constants, 0, "lib.rs must not define constants");
     let glue = first
         .get("crates/abi/src/glue.rs")
         .expect("generated glue present");
@@ -110,7 +162,7 @@ fn generation_is_deterministic_and_marked_generated() {
     assert!(glue.contains("pub struct HostGlue<H>"));
     assert!(glue.contains("pub trait SyntaxServiceHandler"));
     let syntax_glue = first
-        .get("crates/abi/src/glue/syntax_service_glue.rs")
+        .get("crates/abi/src/glue/syntax.rs")
         .expect("generated syntax glue module present");
     assert!(syntax_glue.contains("pub struct SyntaxServiceGlue<H>"));
 }
@@ -181,6 +233,92 @@ fn cli_generate_and_check_round_trip_and_detect_stale_outputs() {
 }
 
 #[test]
+fn cli_generate_removes_stale_generated_files_and_check_reports_them() {
+    let dir = TestDir::new("stale-generated");
+    dir.copy_schema();
+    let binary = Commands::wrapper();
+
+    let output = Command::new(&binary)
+        .arg("--root")
+        .arg(dir.path())
+        .arg("generate")
+        .output()
+        .expect("run wrapper generate");
+    assert!(
+        output.status.success(),
+        "wrapper generate failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let stale = dir.write(
+        "crates/abi/src/obsolete.rs",
+        "// @generated by wrapper from abi/plugin.v1.toml - do not edit.\n\npub struct Obsolete;\n",
+    );
+    let nested_stale = dir.write(
+        "crates/abi/src/glue/obsolete.rs",
+        "// @generated by wrapper from abi/plugin.v1.toml - do not edit.\n\npub struct ObsoleteGlue;\n",
+    );
+    let handwritten = dir.write(
+        "crates/abi/src/handwritten.rs",
+        "// hand-written module retained by generator cleanup.\n",
+    );
+
+    let output = Command::new(&binary)
+        .arg("check")
+        .arg("--root")
+        .arg(dir.path())
+        .output()
+        .expect("run wrapper check with stale generated files");
+    assert!(
+        !output.status.success(),
+        "check must fail when stale generated files exist"
+    );
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("crates/abi/src/obsolete.rs")
+            && stderr.contains("crates/abi/src/glue/obsolete.rs"),
+        "stale files must be reported: {stderr}"
+    );
+    assert!(
+        stderr.contains("out of date"),
+        "stale generated files must be reported as out of date: {stderr}"
+    );
+
+    let output = Command::new(&binary)
+        .arg("--root")
+        .arg(dir.path())
+        .arg("generate")
+        .output()
+        .expect("run wrapper generate to clean stale files");
+    assert!(
+        output.status.success(),
+        "wrapper generate cleanup failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(!stale.exists(), "stale generated file must be removed");
+    assert!(
+        !nested_stale.exists(),
+        "nested stale generated file must be removed"
+    );
+    assert!(
+        handwritten.exists(),
+        "non-generated hand-written file must be retained"
+    );
+
+    let output = Command::new(&binary)
+        .arg("check")
+        .arg("--root")
+        .arg(dir.path())
+        .output()
+        .expect("run wrapper check after cleanup");
+    assert!(
+        output.status.success(),
+        "wrapper check failed after cleanup: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn schema_validation_reports_parse_and_semantic_errors() {
     let root = TestDir::workspace_root();
     let source = fs::read_to_string(root.join("abi/plugin.v1.toml")).expect("read schema");
@@ -247,7 +385,7 @@ int main(void) { return 0; }
         String::from_utf8_lossy(&output.stderr)
     );
 
-    let fixture = TestDir::workspace_root().join("crates/runtime/fixtures/c_plugin.c");
+    let fixture = TestDir::workspace_root().join("crates/runtime/fixtures/cplugin.c");
     let library = dir.path().join("libc_fixture.so");
     let output = Commands::cc(&fixture, &include, &library, true);
     assert!(
@@ -306,7 +444,7 @@ fn generator_sources_avoid_direct_line_formatting_and_use_prettyplease() {
         );
     }
     let support =
-        fs::read_to_string(src_root.join("rust_support.rs")).expect("read Rust support module");
+        fs::read_to_string(src_root.join("support.rs")).expect("read Rust support module");
     assert!(support.contains("prettyplease::unparse"));
     assert!(support.contains("syn::parse2"));
     assert!(support.contains("quote_spanned!"));

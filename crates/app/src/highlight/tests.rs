@@ -199,7 +199,7 @@ fn snapshot_publish_evicts_old_versions_and_incremental_edit_stays_correct() {
     let versions = highlighter.document_provider().versions(document);
     assert_eq!(
         versions.len(),
-        crate::document::DEFAULT_MAX_VERSIONS_PER_DOCUMENT
+        crate::consts::DEFAULT_MAX_VERSIONS_PER_DOCUMENT
     );
     assert_eq!(versions.first().copied(), Some(2));
     assert_eq!(

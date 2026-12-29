@@ -39,6 +39,7 @@
 //! [`TextSnapshot`] (`str`, `String`, `floem_rope::Rope`, or the host-backed
 //! document view used by the FFI service).
 
+mod consts;
 mod edit;
 mod error;
 mod folds;

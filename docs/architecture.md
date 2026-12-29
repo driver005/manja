@@ -116,7 +116,7 @@ carry the version they were built from; stale results are discarded.
   over incremental reuse.
 - `SyntaxHighlighter` maps `HighlightBatch` capture names to app semantic
   `TokenClass` values and produces the same non-overlapping, line-local
-  `TokenSpan`s as before. Theme colors stay in `editor_view`; no syntax,
+  `TokenSpan`s as before. Theme colors stay in `editorview`; no syntax,
   runtime FFI, or tree-sitter types leak into `editor` or the GPUI view.
 - Keyboard Escape is handled by the editor (insert/visual to normal). Quit is
   Ctrl/Cmd+Q, window close, or the explicit Quit action used by smoke mode.

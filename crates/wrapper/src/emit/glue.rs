@@ -4,8 +4,8 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
 use crate::error::GeneratorError;
-use crate::rust_support::RustSupport;
 use crate::schema::{AbiType, CallbackDef, InterfaceCallback, InterfaceDef, Schema, StructDef};
+use crate::support::RustSupport;
 
 /// Renders `crates/abi/src/glue.rs`.
 pub struct GlueEmitter<'a> {
@@ -32,7 +32,7 @@ impl<'a> GlueEmitter<'a> {
             if index == 0 {
                 root_glues.push(glue);
             } else {
-                let module = RustSupport::snake_case(&interface.glue_name);
+                let module = RustSupport::file_stem(&interface.glue_name);
                 let module_ident = format_ident!("{}", module);
                 let mut tokens = TokenStream::new();
                 tokens.extend(quote! {

@@ -69,7 +69,7 @@ impl TestWorkspace {
     }
 
     fn compile_rust_fixture(&self, output: &str) -> PathBuf {
-        let source = Self::fixtures_dir().join("rust_plugin.rs");
+        let source = Self::fixtures_dir().join("plugin.rs");
         let output_path = self.dir.join(output);
         let compiler = std::env::var("RUSTC").unwrap_or_else(|_| "rustc".to_owned());
         let result = Command::new(compiler)
@@ -747,7 +747,7 @@ fn custom_document_provider_is_used_from_callbacks() {
 #[test]
 fn dynamic_c_plugin_registers_services_and_runs_from_workers() {
     let workspace = TestWorkspace::new("c_plugin");
-    workspace.compile_c("c_plugin.c", "libc_fixture.so", &[]);
+    workspace.compile_c("cplugin.c", "libc_fixture.so", &[]);
     let manifest_path = workspace.write_manifest(
         "plugin.toml",
         "c_fixture",
@@ -905,9 +905,9 @@ fn dynamic_rust_cdylib_plugin_registers_language_and_reads_documents() {
 #[test]
 fn dynamic_descriptor_rejections_missing_symbol_abi_size_and_mismatch() {
     let workspace = TestWorkspace::new("rejections");
-    workspace.compile_c("missing_symbol.c", "libmissing.so", &[]);
-    workspace.compile_c("bad_abi_plugin.c", "libbad_abi.so", &[]);
-    workspace.compile_c("bad_abi_plugin.c", "libbad_size.so", &["-DBAD_STRUCT_SIZE"]);
+    workspace.compile_c("missing.c", "libmissing.so", &[]);
+    workspace.compile_c("badabi.c", "libbad_abi.so", &[]);
+    workspace.compile_c("badabi.c", "libbad_size.so", &["-DBAD_STRUCT_SIZE"]);
 
     let mut runtime = PluginRuntime::new();
     let missing_manifest = workspace.write_manifest(
@@ -958,7 +958,7 @@ fn dynamic_descriptor_rejections_missing_symbol_abi_size_and_mismatch() {
 #[test]
 fn dynamic_manifest_descriptor_mismatch_is_rejected() {
     let workspace = TestWorkspace::new("mismatch");
-    workspace.compile_c("c_plugin.c", "libc_fixture.so", &[]);
+    workspace.compile_c("cplugin.c", "libc_fixture.so", &[]);
     let manifest_path = workspace.write_manifest(
         "plugin.toml",
         "different_id",
@@ -993,36 +993,36 @@ fn highlight_batch_helpers_and_grammar_support() {
     assert!(GrammarAbi::supports(PluginAbi::GRAMMAR_ABI_VERSION));
 }
 
-use test_plugins::TestPlugins;
-#[path = "runtime/test_plugins.rs"]
-mod test_plugins;
-use test_grammar::TestGrammar;
-#[path = "runtime/test_grammar.rs"]
-mod test_grammar;
-use language_plugin::LanguagePlugin;
-#[path = "runtime/language_plugin.rs"]
-mod language_plugin;
-use fake_session::FakeSession;
-#[path = "runtime/fake_session.rs"]
-mod fake_session;
-use fake_syntax::FakeSyntax;
-#[path = "runtime/fake_syntax.rs"]
-mod fake_syntax;
-use failing_plugin::FailingPlugin;
-#[path = "runtime/failing_plugin.rs"]
-mod failing_plugin;
-use duplicate_service_plugin::DuplicateServicePlugin;
-#[path = "runtime/duplicate_service_plugin.rs"]
-mod duplicate_service_plugin;
-use probe_plugin::ProbePlugin;
-#[path = "runtime/probe_plugin.rs"]
-mod probe_plugin;
-use recording_plugin::RecordingPlugin;
-#[path = "runtime/recording_plugin.rs"]
-mod recording_plugin;
-use counting_provider::CountingProvider;
-#[path = "runtime/counting_provider.rs"]
-mod counting_provider;
-use builtin_fixture::BuiltinFixture;
-#[path = "runtime/builtin_fixture.rs"]
-mod builtin_fixture;
+use plugins::TestPlugins;
+#[path = "runtime/plugins.rs"]
+mod plugins;
+use grammar::TestGrammar;
+#[path = "runtime/grammar.rs"]
+mod grammar;
+use language::LanguagePlugin;
+#[path = "runtime/language.rs"]
+mod language;
+use types::FakeSession;
+#[path = "runtime/types.rs"]
+mod types;
+use syntax::FakeSyntax;
+#[path = "runtime/syntax.rs"]
+mod syntax;
+use failing::FailingPlugin;
+#[path = "runtime/failing.rs"]
+mod failing;
+use duplicate::DuplicateServicePlugin;
+#[path = "runtime/duplicate.rs"]
+mod duplicate;
+use probe::ProbePlugin;
+#[path = "runtime/probe.rs"]
+mod probe;
+use recording::RecordingPlugin;
+#[path = "runtime/recording.rs"]
+mod recording;
+use provider::CountingProvider;
+#[path = "runtime/provider.rs"]
+mod provider;
+use builtin::BuiltinFixture;
+#[path = "runtime/builtin.rs"]
+mod builtin;

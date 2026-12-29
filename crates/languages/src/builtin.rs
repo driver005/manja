@@ -14,7 +14,6 @@ use crate::grammar::GrammarCallbacks;
 mod types;
 use types::SyncStatic;
 
-
 static RUST_LANGUAGE: SyncStatic<ManjaLanguageDescriptorV1> = SyncStatic(
     LanguageSpec {
         id: "rust",
@@ -295,16 +294,15 @@ static PLUGIN_DESCRIPTORS: SyncStatic<[&'static ManjaPluginDescriptorV1; 13]> = 
     &HTML_PLUGIN.0,
 ]);
 
-
-use descriptor_factory::DescriptorFactory;
-mod descriptor_factory;
-use language_spec::LanguageSpec;
-mod language_spec;
-use language_activations::LanguageActivations;
-mod language_activations;
-use descriptor_reader::DescriptorReader;
-mod descriptor_reader;
-pub use builtin_language_plugins::BuiltinLanguagePlugins;
-mod builtin_language_plugins;
-pub use builtin_language_registry::BuiltinLanguageRegistry;
-mod builtin_language_registry;
+use factory::DescriptorFactory;
+mod factory;
+use spec::LanguageSpec;
+mod spec;
+use activations::LanguageActivations;
+mod activations;
+use reader::DescriptorReader;
+mod reader;
+pub use plugins::BuiltinLanguagePlugins;
+mod plugins;
+pub use registry::BuiltinLanguageRegistry;
+mod registry;

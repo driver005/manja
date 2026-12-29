@@ -13,9 +13,6 @@ use std::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 use editor::{Editor, Rope};
 use runtime::{DocumentError, DocumentProvider};
 
-/// Default number of recent versions retained per document.
-pub const DEFAULT_MAX_VERSIONS_PER_DOCUMENT: usize = 8;
-
 struct VersionedSnapshot {
     version: u64,
     rope: Rope,
@@ -164,5 +161,5 @@ mod tests {
     }
 }
 
-pub use app_document_provider::AppDocumentProvider;
-mod app_document_provider;
+pub use provider::AppDocumentProvider;
+mod provider;

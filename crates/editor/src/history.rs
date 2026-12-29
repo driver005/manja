@@ -4,12 +4,8 @@ use std::collections::VecDeque;
 
 use floem_editor_core::rope::{DeltaElement, Rope, RopeDelta};
 
+use crate::consts::{MAX_RETAINED_DELTAS, MAX_RETAINED_INSERTED_BYTES};
 use crate::types::{EditDelta, EditDeltaError, Version};
-
-/// Maximum number of retained delta records.
-const MAX_RETAINED_DELTAS: usize = 512;
-/// Soft budget for inserted bytes retained by the delta log.
-const MAX_RETAINED_INSERTED_BYTES: usize = 4 * 1024 * 1024;
 
 struct Pending {
     start: usize,
@@ -95,5 +91,5 @@ fn push_pending(out: &mut Vec<EditDelta>, pending: Pending, version: Version) {
     }
 }
 
-pub(crate) use edit_delta_log::EditDeltaLog;
-mod edit_delta_log;
+pub(crate) use log::EditDeltaLog;
+mod log;

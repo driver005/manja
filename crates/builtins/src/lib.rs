@@ -11,9 +11,9 @@ use abi::ManjaPluginDescriptorV1;
 use languages::BuiltinLanguagePlugins;
 use syntax::SyntaxPlugin;
 
-/// Number of built-in descriptors: the syntax service plus every language
-/// plugin, including hidden injection-only languages.
-const BUILTIN_DESCRIPTOR_COUNT: usize = 1 + BuiltinLanguagePlugins::descriptors().len();
+use consts::BUILTIN_DESCRIPTOR_COUNT;
+
+mod consts;
 
 /// Immutable descriptor array shared across threads.
 #[repr(transparent)]
@@ -81,5 +81,5 @@ mod tests {
     }
 }
 
-pub use builtin_plugins::BuiltinPlugins;
-mod builtin_plugins;
+pub use plugins::BuiltinPlugins;
+mod plugins;

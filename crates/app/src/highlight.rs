@@ -5,7 +5,7 @@
 //! [`AppDocumentProvider`] that serves immutable editor rope snapshots to the
 //! syntax plugin through the runtime host callbacks. It turns the visible-range
 //! runtime [`runtime::HighlightBatch`] into semantic [`TokenSpan`] values for
-//! each rendered line. Theme colors stay in [`crate::editor_view`].
+//! each rendered line. Theme colors stay in [`crate::editorview`].
 //!
 //! Sessions are created with the runtime [`runtime::SyntaxService`]. When a
 //! document version changes, the highlighter applies one incremental
@@ -259,5 +259,5 @@ pub trait HighlightProvider {
 #[cfg(test)]
 mod tests;
 
-pub use syntax_highlighter::SyntaxHighlighter;
-mod syntax_highlighter;
+pub use highlighter::SyntaxHighlighter;
+mod highlighter;

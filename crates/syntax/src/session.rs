@@ -17,8 +17,6 @@ use crate::text::{TextSnapshot, TextSnapshotExt};
 pub(crate) struct ParserDriver;
 
 impl ParserDriver {
-    const PARSE_CHUNK_BYTES: usize = 4096;
-
     /// Parses `text` in bounded chunks using tree-sitter's streaming input
     /// callback. No full document copy is materialized for parsing.
     pub(crate) fn parse<'a, T: TextSnapshot + ?Sized>(
@@ -50,7 +48,7 @@ impl ParserDriver {
     }
 }
 
-pub use syntax_session::SyntaxSession;
-mod syntax_session;
-pub use syntax_service::SyntaxService;
-mod syntax_service;
+pub use state::SyntaxSession;
+mod state;
+pub use service::SyntaxService;
+mod service;

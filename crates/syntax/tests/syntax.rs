@@ -1050,21 +1050,21 @@ fn malformed_descriptor_does_not_panic_pure_api() {
     assert_eq!(error.status_code(), ManjaStatus::ABI_MISMATCH);
 }
 
-use mock_state::MockState;
-#[path = "syntax/mock_state.rs"]
-mod mock_state;
-use mock_shared::MockShared;
-#[path = "syntax/mock_shared.rs"]
-mod mock_shared;
-use mock_host::MockHost;
-#[path = "syntax/mock_host.rs"]
-mod mock_host;
-use active_guard::ActiveGuard;
-#[path = "syntax/active_guard.rs"]
-mod active_guard;
-use sink_state::SinkState;
-#[path = "syntax/sink_state.rs"]
-mod sink_state;
-use glue_test_handler::GlueTestHandler;
-#[path = "syntax/glue_test_handler.rs"]
-mod glue_test_handler;
+use types::MockState;
+#[path = "syntax/types.rs"]
+mod types;
+use shared::MockShared;
+#[path = "syntax/shared.rs"]
+mod shared;
+use host::MockHost;
+#[path = "syntax/host.rs"]
+mod host;
+use guard::ActiveGuard;
+#[path = "syntax/guard.rs"]
+mod guard;
+use sink::SinkState;
+#[path = "syntax/sink.rs"]
+mod sink;
+use glue::GlueTestHandler;
+#[path = "syntax/glue.rs"]
+mod glue;

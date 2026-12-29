@@ -21,6 +21,7 @@
 //! [`BuiltinLanguagePlugins::is_hidden`].
 
 mod builtin;
+mod consts;
 mod definition;
 mod grammar;
 

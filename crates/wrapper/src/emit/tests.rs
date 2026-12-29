@@ -4,8 +4,8 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 
 use crate::error::GeneratorError;
-use crate::rust_support::RustSupport;
 use crate::schema::{ConstantValue, Schema};
+use crate::support::RustSupport;
 
 /// Renders `crates/abi/src/tests.rs`.
 pub struct TestsEmitter<'a> {
@@ -23,21 +23,24 @@ impl<'a> TestsEmitter<'a> {
     pub fn render(&self) -> Result<Vec<(String, String)>, GeneratorError> {
         let root_path = self.schema.outputs.rust_tests.clone();
         let imports = quote! {
-            mod descriptor_callbacks;
-            mod descriptor_source;
-            mod export_descriptor;
-            mod test_host;
-            mod test_syntax;
+            mod callbacks;
+            mod source;
+            mod types;
+            mod host;
+            mod syntax;
 
             use std::mem::{offset_of, size_of};
             use std::sync::atomic::Ordering;
 
             use crate::*;
-            use descriptor_callbacks::DescriptorCallbacks;
-            use descriptor_source::DescriptorSource;
-            use export_descriptor::EXPORT_DESCRIPTOR;
-            use test_host::TestHost;
-            use test_syntax::TestSyntax;
+            use callbacks::DescriptorCallbacks;
+            use source::DescriptorSource;
+            use types::ExportDescriptor;
+            use host::TestHost;
+            use syntax::TestSyntax;
+
+            static EXPORT_DESCRIPTOR: ExportDescriptor =
+                ExportDescriptor(ManjaPluginDescriptorV1::empty());
         };
         let constants_test = self.constants_test();
         let layout_test = self.layout_test();
@@ -52,11 +55,11 @@ impl<'a> TestsEmitter<'a> {
         };
         let mut result = vec![(root_path.clone(), RustSupport::finish(tokens)?)];
         for (module, tokens) in [
-            ("descriptor_callbacks", self.descriptor_callbacks_tokens()),
-            ("descriptor_source", self.descriptor_source_tokens()),
-            ("export_descriptor", self.export_descriptor_tokens()),
-            ("test_host", self.test_host_tokens()),
-            ("test_syntax", self.test_syntax_tokens()),
+            ("callbacks", self.descriptor_callbacks_tokens()),
+            ("source", self.descriptor_source_tokens()),
+            ("types", self.export_descriptor_tokens()),
+            ("host", self.test_host_tokens()),
+            ("syntax", self.test_syntax_tokens()),
         ] {
             result.push((
                 RustSupport::module_path(&root_path, true, module),
@@ -798,9 +801,6 @@ impl<'a> TestsEmitter<'a> {
 
         // SAFETY: the descriptor is immutable and only contains static pointers.
         unsafe impl Sync for ExportDescriptor {}
-
-        pub(super) static EXPORT_DESCRIPTOR: ExportDescriptor =
-            ExportDescriptor(ManjaPluginDescriptorV1::empty());
         }
     }
 

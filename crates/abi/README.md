@@ -6,12 +6,13 @@ under `src/` by hand; edit `abi/plugin.v1.toml` and run
 
 The crate contains:
 
-- `#[repr(C)]` ABI structs and function-pointer callback aliases matching
-  `include/manja/plugin.h`
-- `PluginAbi` and `ManjaStatus` associated constants, including
-  `PluginAbi::ENTRY_SYMBOL` and `PluginAbi::HEADER`
-- `ManjaString` helpers, `EMPTY_STRING`, descriptor `empty()`/`new()`
-  constructors, and the `export_plugin_descriptor!` macro
+- `src/types.rs`: all `#[repr(C)]` ABI structs, marker structs, aliases, and
+  function-pointer callback aliases matching `include/manja/plugin.h`
+- `src/consts.rs`: `PluginAbi` and `ManjaStatus` associated constants,
+  including `PluginAbi::ENTRY_SYMBOL` and `PluginAbi::HEADER`, plus
+  `EMPTY_STRING`
+- `src/lib.rs`: crate root re-exports, `ManjaString` helpers, descriptor
+  `empty()`/`new()` constructors, and the `export_plugin_descriptor!` macro
 - Generated glue: `HostHandler`/`HostGlue<H>` for host callback tables and
   `SyntaxServiceHandler`/`SyntaxServiceGlue<H>` for plugin syntax vtables.
   Trampolines dispatch through the raw context pointer and catch panics

@@ -4,10 +4,13 @@ Generator-only crate for the Manja plugin ABI. It reads the hand-written schema
 at `abi/plugin.v1.toml` and renders:
 
 - `include/manja/plugin.h` (C ABI for non-Rust plugins)
-- `crates/abi/src/lib.rs` plus one generated module per ABI struct
-  (Rust `#[repr(C)]` types, constants, helpers, macro)
+- `crates/abi/src/lib.rs`, `crates/abi/src/types.rs`, and
+  `crates/abi/src/consts.rs`: crate root with helper impls and export macro,
+  all Rust type declarations (ABI structs, marker structs, aliases, callback
+  aliases), and all constants (`PluginAbi`, `ManjaStatus`, `EMPTY_STRING`)
 - `crates/abi/src/glue.rs` and per-glue modules (generated `HostHandler`/
-  `HostGlue` and `SyntaxServiceHandler`/`SyntaxServiceGlue` trampolines)
+  `HostGlue` and `SyntaxServiceHandler`/`SyntaxServiceGlue` trampolines; one
+  behavior-bearing struct per file)
 - `crates/abi/src/tests.rs` and per-helper modules (generated layout,
   constants, and glue tests)
 
@@ -18,7 +21,9 @@ cargo run -p wrapper -- check --root /path/to/workspace
 ```
 
 `generate` writes deterministic files with `// @generated` headers and no
-timestamps. `check` fails if any checked-in output differs or is missing.
+timestamps, and removes stale generated `.rs` files under the ABI crate source
+tree that are no longer emitted. `check` fails if any checked-in output
+differs, is missing, or has a stale generated `.rs` file beside it.
 Generator logic lives in struct methods; only `fn main` is a free function in
 production code. Dependencies (`serde`, `toml`, `proc-macro2`, `quote`, `syn`,
 `prettyplease`) are generator-only and are not dependencies of `abi`, runtime,

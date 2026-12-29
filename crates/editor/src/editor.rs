@@ -89,5 +89,5 @@ fn visual_to_core(visual: VisualMode) -> CoreVisualMode {
     }
 }
 
-pub use editor_core::Editor;
-mod editor_core;
+pub use core::Editor;
+mod core;

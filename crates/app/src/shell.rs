@@ -33,7 +33,12 @@ use gpui::{
 use crate::{
     clipboard::{self, ClipboardBackend, ClipboardError, ClipboardFailure},
     commands::{ShellCommand, ShellEffect, ShellModel},
-    editor_view::{self, EditorInput, EditorRenderData, LINE_HEIGHT, RenderRow},
+    consts::{
+        COLOR_BORDER, COLOR_EDITOR_BG, COLOR_MUTED, COLOR_PANEL_BG, COLOR_PROMPT_BG,
+        COLOR_STATUS_BG, COLOR_TEXT, DEFAULT_WINDOW_SIZE, HEADER_HEIGHT, LINE_HEIGHT,
+        MINIMUM_WINDOW_SIZE, PROMPT_HEIGHT, STATUS_HEIGHT,
+    },
+    editorview::{self, EditorInput, EditorRenderData, RenderRow},
     find::{self, FindResults, SelectionSnapshot},
     highlight::{HighlightProvider, SyntaxHighlighter, TokenSpan},
     keymap::{self, AppCommand, KeyInput, KeyModifiers},
@@ -55,25 +60,6 @@ actions!(
         Boom
     ]
 );
-
-/// Default window dimensions in logical pixels.
-pub const DEFAULT_WINDOW_SIZE: (f32, f32) = (1200.0, 800.0);
-/// Minimum window dimensions in logical pixels.
-pub const MINIMUM_WINDOW_SIZE: (f32, f32) = (640.0, 480.0);
-/// Header height in logical pixels.
-pub const HEADER_HEIGHT: f32 = 36.0;
-/// Status bar height in logical pixels.
-pub const STATUS_HEIGHT: f32 = 24.0;
-/// Prompt bar height in logical pixels.
-pub const PROMPT_HEIGHT: f32 = 28.0;
-
-const COLOR_EDITOR_BG: u32 = 0x1e1e1e;
-const COLOR_PANEL_BG: u32 = 0x252526;
-const COLOR_PROMPT_BG: u32 = 0x2d2d30;
-const COLOR_STATUS_BG: u32 = 0x007acc;
-const COLOR_BORDER: u32 = 0x333333;
-const COLOR_TEXT: u32 = 0xd4d4d4;
-const COLOR_MUTED: u32 = 0x858585;
 
 /// Bind shell keybindings. Ctrl/Cmd+Q quits and Ctrl/Cmd+W closes the window;
 /// Escape is intentionally not bound so prompts/editor can handle it first.
@@ -322,9 +308,9 @@ mod tests {
     }
 }
 
-use find_session::FindSession;
-mod find_session;
-use gpui_clipboard::GpuiClipboard;
-mod gpui_clipboard;
-pub use shell_core::Shell;
-mod shell_core;
+mod types;
+use backend::GpuiClipboard;
+use types::FindSession;
+mod backend;
+pub use runner::Shell;
+mod runner;

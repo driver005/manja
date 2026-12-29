@@ -10,6 +10,7 @@ use abi::{
     SyntaxServiceGlue, SyntaxServiceHandler,
 };
 
+use crate::consts::PLUGIN_VERSION;
 use crate::edit::ByteEdit;
 use crate::host::{HostBinding, HostRuntimeResolver, HostText};
 use crate::runtime::{LanguageRuntime, RuntimeResolver};
@@ -21,9 +22,6 @@ use crate::text::TextSnapshot;
 pub struct SyntaxPlugin;
 
 impl SyntaxPlugin {
-    /// Stable plugin identifier exported in the plugin descriptor.
-    pub const ID: &'static str = "syntax.tree-sitter";
-
     const fn static_string(value: &'static str) -> ManjaString {
         ManjaString {
             data: value.as_ptr().cast::<c_char>(),
@@ -93,8 +91,6 @@ impl SyntaxPlugin {
         }
     }
 }
-
-const PLUGIN_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 // SAFETY: the descriptor is immutable for the process lifetime and contains
 // only static string pointers and C function pointers.
@@ -182,11 +178,9 @@ mod tests {
     }
 }
 
-use plugin_descriptor_storage::PluginDescriptorStorage;
-mod plugin_descriptor_storage;
-use plugin_core::PluginCore;
-mod plugin_core;
-use core_state::CoreState;
-mod core_state;
-use ffi_session::FfiSession;
-mod ffi_session;
+use types::{CoreState, PluginDescriptorStorage};
+mod types;
+use core::PluginCore;
+mod core;
+use session::FfiSession;
+mod session;

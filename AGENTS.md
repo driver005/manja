@@ -20,3 +20,4 @@
   together in their module's `types.rs`.
 - All constants belong in the crate-level `src/consts.rs`. `const fn` methods
   and `static` items stay with their owning module.
+- Keep file names to one word and avoid underscores.

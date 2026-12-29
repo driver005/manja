@@ -5,120 +5,116 @@
 //! Generated from `abi/plugin.v1.toml`. Keep C ABI names in their C
 //! spelling so bindings and `include/manja/plugin.h` compare directly.
 #![allow(non_camel_case_types)]
-use std::ffi::{c_char, c_void};
-/// ABI-wide constants mirrored from `include/manja/plugin.h`.
-pub struct PluginAbi;
-impl PluginAbi {
-    /// Major ABI version. Incompatible changes increment this.
-    pub const MAJOR: u32 = 1;
-    /// Minor ABI version. Append-only changes increment this.
-    pub const MINOR: u32 = 0;
-    /// Exported symbol every dynamic plugin provides.
-    pub const ENTRY_SYMBOL: &'static [u8] = b"manja_plugin_descriptor_v1\0";
-    /// Tree-sitter language ABI accepted by the host.
-    pub const GRAMMAR_ABI_VERSION: u32 = 15;
-    /// Canonical C header text, included so the crate and header stay coupled.
-    pub const HEADER: &'static str = include_str!("../../../include/manja/plugin.h");
+use std::ffi::c_char;
+mod consts;
+mod types;
+pub use consts::*;
+pub use types::*;
+impl ManjaString {
+    /// Empty borrowed string.
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self {
+            data: std::ptr::null(),
+            len: 0,
+        }
+    }
+    /// Borrows bytes from a Rust string for the duration of an FFI call.
+    #[must_use]
+    pub fn from_text(value: &str) -> Self {
+        Self {
+            data: value.as_ptr().cast::<c_char>(),
+            len: value.len(),
+        }
+    }
+    /// Borrows raw bytes for the duration of an FFI call.
+    #[must_use]
+    pub const fn from_bytes(value: &[u8]) -> Self {
+        Self {
+            data: value.as_ptr().cast::<c_char>(),
+            len: value.len(),
+        }
+    }
+    /// Returns the borrowed byte slice. A null pointer with nonzero length is
+    /// treated as empty; callers validate descriptors before trusting them.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8] {
+        if self.len == 0 || self.data.is_null() {
+            return &[];
+        }
+        unsafe { std::slice::from_raw_parts(self.data.cast::<u8>(), self.len) }
+    }
+    /// Returns borrowed UTF-8 when the bytes are valid UTF-8.
+    #[must_use]
+    pub fn to_str(&self) -> Option<&str> {
+        std::str::from_utf8(self.as_bytes()).ok()
+    }
 }
-/// Opaque syntax session handle owned by the syntax service plugin.
-pub type ManjaSyntaxSession = u64;
-/// Returns a borrowed tree-sitter TSLanguage pointer.
-pub type ManjaGetGrammarFn = unsafe extern "C" fn() -> *const c_void;
-/// Copies and processes one coarse highlight batch during the call.
-pub type ManjaHighlightEmitFn = unsafe extern "C" fn(
-    user_data: *mut c_void,
-    spans: *const ManjaHighlightSpanV1,
-    span_count: usize,
-    names: *const ManjaString,
-    name_count: usize,
-) -> i32;
-/// Starts a syntax session for a language and document version.
-pub type ManjaSyntaxCreateSessionFn = unsafe extern "C" fn(
-    instance: *mut c_void,
-    host: *const ManjaHostApiV1,
-    language_id: ManjaString,
-    document: u64,
-    version: u64,
-    out_session: *mut ManjaSyntaxSession,
-) -> i32;
-/// Applies an incremental edit and reparses the document version.
-pub type ManjaSyntaxApplyEditFn = unsafe extern "C" fn(
-    instance: *mut c_void,
-    session: ManjaSyntaxSession,
-    document: u64,
-    delta: *const ManjaEditDeltaV1,
-) -> i32;
-/// Queries highlights for a visible byte range.
-pub type ManjaSyntaxHighlightFn = unsafe extern "C" fn(
-    instance: *mut c_void,
-    session: ManjaSyntaxSession,
-    document: u64,
-    version: u64,
-    range: ManjaByteRange,
-    sink: *const ManjaHighlightSinkV1,
-) -> i32;
-/// Releases a plugin-owned syntax session.
-pub type ManjaSyntaxDestroySessionFn =
-    unsafe extern "C" fn(instance: *mut c_void, session: ManjaSyntaxSession);
-/// Writes one diagnostic/log line.
-pub type ManjaHostLogFn = unsafe extern "C" fn(host: *mut c_void, level: i32, message: ManjaString);
-/// Registers a language descriptor. Host copies all borrowed data.
-pub type ManjaHostRegisterLanguageFn =
-    unsafe extern "C" fn(host: *mut c_void, language: *const ManjaLanguageDescriptorV1) -> i32;
-/// Registers the syntax service. Host copies the vtable.
-pub type ManjaHostRegisterSyntaxServiceFn =
-    unsafe extern "C" fn(host: *mut c_void, service: *const ManjaSyntaxServiceV1) -> i32;
-/// Returns the host-owned descriptor for a language ID.
-pub type ManjaHostFindLanguageFn = unsafe extern "C" fn(
-    host: *mut c_void,
-    language_id: ManjaString,
-    out_language: *mut *const ManjaLanguageDescriptorV1,
-) -> i32;
-/// Returns the byte length of a document version.
-pub type ManjaHostDocumentLengthFn = unsafe extern "C" fn(
-    host: *mut c_void,
-    document: u64,
-    version: u64,
-    out_length: *mut u64,
-) -> i32;
-/// Copies bytes from a document version into the caller's buffer.
-pub type ManjaHostDocumentReadFn = unsafe extern "C" fn(
-    host: *mut c_void,
-    document: u64,
-    version: u64,
-    offset: u64,
-    buffer: *mut u8,
-    capacity: usize,
-    out_written: *mut usize,
-) -> i32;
-/// Registers plugin contributions with the host.
-pub type ManjaPluginActivateFn = unsafe extern "C" fn(host: *const ManjaHostApiV1) -> i32;
-/// Releases plugin-owned contributions.
-pub type ManjaPluginDeactivateFn = unsafe extern "C" fn() -> i32;
-/// Exported dynamic-plugin entry point type.
-pub type ManjaPluginDescriptorFn = unsafe extern "C" fn() -> *const ManjaPluginDescriptorV1;
-mod manja_status;
-pub use manja_status::*;
-mod manja_string;
-pub use manja_string::*;
-mod manja_byte_range;
-pub use manja_byte_range::*;
-mod manja_bracket_pair_v1;
-pub use manja_bracket_pair_v1::*;
-mod manja_language_descriptor_v1;
-pub use manja_language_descriptor_v1::*;
-mod manja_edit_delta_v1;
-pub use manja_edit_delta_v1::*;
-mod manja_highlight_span_v1;
-pub use manja_highlight_span_v1::*;
-mod manja_highlight_sink_v1;
-pub use manja_highlight_sink_v1::*;
-mod manja_syntax_service_v1;
-pub use manja_syntax_service_v1::*;
-mod manja_host_api_v1;
-pub use manja_host_api_v1::*;
-mod manja_plugin_descriptor_v1;
-pub use manja_plugin_descriptor_v1::*;
+impl ManjaByteRange {
+    /// Creates a half-open byte range.
+    #[must_use]
+    pub const fn new(start: u64, end: u64) -> Self {
+        Self { start, end }
+    }
+}
+impl ManjaLanguageDescriptorV1 {
+    /// Empty descriptor/value with the current struct size and ABI version.
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self {
+            struct_size: std::mem::size_of::<Self>() as u32,
+            abi_major: PluginAbi::MAJOR,
+            abi_minor: PluginAbi::MINOR,
+            id: EMPTY_STRING,
+            display_name: EMPTY_STRING,
+            extensions: std::ptr::null(),
+            extension_count: 0,
+            filenames: std::ptr::null(),
+            filename_count: 0,
+            line_comment: EMPTY_STRING,
+            block_comment_start: EMPTY_STRING,
+            block_comment_end: EMPTY_STRING,
+            brackets: std::ptr::null(),
+            bracket_count: 0,
+            highlights_query: EMPTY_STRING,
+            injections_query: EMPTY_STRING,
+            locals_query: EMPTY_STRING,
+            tags_query: EMPTY_STRING,
+            grammar_abi_version: PluginAbi::GRAMMAR_ABI_VERSION,
+            get_grammar: None,
+        }
+    }
+}
+impl ManjaPluginDescriptorV1 {
+    /// Empty descriptor/value with the current struct size and ABI version.
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self {
+            struct_size: std::mem::size_of::<Self>() as u32,
+            abi_major: PluginAbi::MAJOR,
+            abi_minor: PluginAbi::MINOR,
+            plugin_id: EMPTY_STRING,
+            version: EMPTY_STRING,
+            activate: None,
+            deactivate: None,
+        }
+    }
+    /// Builds a plugin descriptor with the current struct size and ABI version.
+    #[must_use]
+    pub const fn new(
+        plugin_id: ManjaString,
+        version: ManjaString,
+        activate: Option<ManjaPluginActivateFn>,
+        deactivate: Option<ManjaPluginDeactivateFn>,
+    ) -> Self {
+        let mut value = Self::empty();
+        value.plugin_id = plugin_id;
+        value.version = version;
+        value.activate = activate;
+        value.deactivate = deactivate;
+        value
+    }
+}
 /// Emits the canonical `manja_plugin_descriptor_v1` C ABI export.
 ///
 /// The supplied path must name a function returning either

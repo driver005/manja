@@ -40,5 +40,5 @@ impl QuerySource {
     }
 }
 
-pub use query_set::QuerySet;
-mod query_set;
+pub use types::QuerySet;
+mod types;

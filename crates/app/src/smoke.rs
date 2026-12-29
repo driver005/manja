@@ -6,12 +6,7 @@
 
 use std::fmt;
 
-/// Maximum accepted frame count, keeping smoke runs bounded.
-pub const MAX_SMOKE_FRAMES: usize = 600;
-
-/// Default frame count when `MANJA_SMOKE_TRIGGER` is set without
-/// `MANJA_SMOKE_FRAMES`.
-pub const DEFAULT_SMOKE_FRAMES: usize = 3;
+use crate::consts::{DEFAULT_SMOKE_FRAMES, MAX_SMOKE_FRAMES};
 
 /// Which shell exit path a smoke run should exercise.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -180,5 +175,5 @@ mod tests {
     }
 }
 
-pub use smoke_config_error::SmokeConfigError;
-mod smoke_config_error;
+pub use error::SmokeConfigError;
+mod error;

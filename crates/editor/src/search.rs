@@ -138,5 +138,5 @@ pub(crate) fn make_match(rope: &Rope, start: usize, end: usize, version: Version
     }
 }
 
-use search_pattern::SearchPattern;
-mod search_pattern;
+use pattern::SearchPattern;
+mod pattern;

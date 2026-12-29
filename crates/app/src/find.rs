@@ -245,5 +245,5 @@ mod tests {
     }
 }
 
-pub use selection_snapshot::SelectionSnapshot;
-mod selection_snapshot;
+pub use selection::SelectionSnapshot;
+mod selection;

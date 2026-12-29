@@ -3,8 +3,9 @@
 mod app;
 mod clipboard;
 mod commands;
+mod consts;
 mod document;
-mod editor_view;
+mod editorview;
 mod find;
 mod highlight;
 mod keymap;

@@ -11,6 +11,7 @@ use crate::emit::rust::RustEmitter;
 use crate::emit::tests::TestsEmitter;
 use crate::error::GeneratorError;
 use crate::schema::Schema;
+use crate::support::RustSupport;
 
 /// Workspace generator bound to one root directory and its schema.
 pub struct Generator {
@@ -108,32 +109,43 @@ impl Generator {
             .map_err(|_| GeneratorError::output("rustfmt emitted non-UTF-8 output"))
     }
 
-    /// Writes every generated file to the workspace.
+    /// Writes every generated file to the workspace and removes stale generated files.
     pub fn generate(&self) -> Result<(), GeneratorError> {
-        for (relative, content) in self.render()? {
-            let path = self.root.join(&relative);
+        let rendered = self.render()?;
+        for (relative, content) in &rendered {
+            let path = self.root.join(relative);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)
                     .map_err(|error| GeneratorError::io(parent, &error))?;
             }
             std::fs::write(&path, content).map_err(|error| GeneratorError::io(&path, &error))?;
         }
+        for relative in self.stale_generated_files(&rendered)? {
+            let path = self.root.join(&relative);
+            std::fs::remove_file(&path).map_err(|error| GeneratorError::io(&path, &error))?;
+        }
         Ok(())
     }
 
-    /// Verifies checked-in outputs match fresh generation.
+    /// Verifies checked-in outputs match fresh generation and no stale generated files remain.
     pub fn check(&self) -> Result<(), GeneratorError> {
+        let rendered = self.render()?;
         let mut problems = Vec::new();
-        for (relative, expected) in self.render()? {
-            let path = self.root.join(&relative);
+        for (relative, expected) in &rendered {
+            let path = self.root.join(relative);
             match std::fs::read_to_string(&path) {
-                Ok(actual) if actual == expected => {}
+                Ok(actual) if actual == *expected => {}
                 Ok(_) => problems.push(format!("{relative} is out of date")),
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                     problems.push(format!("{relative} is missing"));
                 }
                 Err(error) => problems.push(format!("{relative}: {error}")),
             }
+        }
+        for relative in self.stale_generated_files(&rendered)? {
+            problems.push(format!(
+                "{relative} is a stale generated file (out of date)"
+            ));
         }
         if problems.is_empty() {
             Ok(())
@@ -145,11 +157,74 @@ impl Generator {
         }
     }
 
-    /// Computes the `include_str!` path from the generated Rust lib to header.
-    fn include_path(&self) -> Result<String, GeneratorError> {
+    fn stale_generated_files(
+        &self,
+        rendered: &BTreeMap<String, String>,
+    ) -> Result<Vec<String>, GeneratorError> {
+        let source_dir = self.abi_src_dir();
+        if !source_dir.is_dir() {
+            return Ok(Vec::new());
+        }
+        let mut files = Vec::new();
+        self.collect_rust_files(&source_dir, &mut files)?;
+        let mut stale = Vec::new();
+        for path in files {
+            let relative = path.strip_prefix(&self.root).map_err(|_| {
+                GeneratorError::output(format!(
+                    "generated file {} is outside workspace root",
+                    path.display()
+                ))
+            })?;
+            let relative = relative.to_string_lossy().replace('\\', "/");
+            if rendered.contains_key(&relative) {
+                continue;
+            }
+            let contents =
+                std::fs::read(&path).map_err(|error| GeneratorError::io(&path, &error))?;
+            if contents.starts_with(RustSupport::GENERATED_PREFIX.as_bytes()) {
+                stale.push(relative);
+            }
+        }
+        stale.sort();
+        Ok(stale)
+    }
+
+    fn abi_src_dir(&self) -> PathBuf {
         let lib = Path::new(&self.schema.outputs.rust_lib);
+        let directory = lib.parent().unwrap_or_else(|| Path::new(""));
+        self.root.join(directory)
+    }
+
+    fn collect_rust_files(
+        &self,
+        directory: &Path,
+        files: &mut Vec<PathBuf>,
+    ) -> Result<(), GeneratorError> {
+        let entries =
+            std::fs::read_dir(directory).map_err(|error| GeneratorError::io(directory, &error))?;
+        for entry in entries {
+            let entry = entry.map_err(|error| GeneratorError::io(directory, &error))?;
+            let path = entry.path();
+            let file_type = entry
+                .file_type()
+                .map_err(|error| GeneratorError::io(&path, &error))?;
+            if file_type.is_dir() {
+                self.collect_rust_files(&path, files)?;
+            } else if file_type.is_file()
+                && path.extension().and_then(|ext| ext.to_str()) == Some("rs")
+            {
+                files.push(path);
+            }
+        }
+        Ok(())
+    }
+
+    /// Computes the `include_str!` path from the generated Rust constants file to the header.
+    fn include_path(&self) -> Result<String, GeneratorError> {
+        let consts = self.schema.outputs.rust_consts();
+        let source = Path::new(&consts);
         let header = Path::new(&self.schema.outputs.header);
-        let from: Vec<String> = lib
+        let from: Vec<String> = source
             .parent()
             .unwrap_or_else(|| Path::new(""))
             .components()
@@ -175,7 +250,7 @@ impl Generator {
         }
         if result.is_empty() {
             return Err(GeneratorError::output(
-                "could not compute include path from rust_lib to header",
+                "could not compute include path from rust_consts to header",
             ));
         }
         Ok(result)

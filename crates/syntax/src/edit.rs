@@ -66,5 +66,5 @@ impl ByteEdit {
     }
 }
 
-pub use text_edit::TextEdit;
-mod text_edit;
+pub use text::TextEdit;
+mod text;

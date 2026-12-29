@@ -542,7 +542,7 @@ fn generated_trampolines_contain_handler_panics() {
     );
 }
 
-use worker_api::WorkerApi;
-mod worker_api;
-use panicking_handler::PanickingHandler;
-mod panicking_handler;
+use worker::WorkerApi;
+mod worker;
+use panicking::PanickingHandler;
+mod panicking;

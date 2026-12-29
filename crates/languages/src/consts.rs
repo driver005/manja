@@ -125,7 +125,7 @@ pub(crate) const QUERIES_MARKDOWN: QuerySet = QuerySet {
 
 pub(crate) const QUERIES_MARKDOWN_INLINE: QuerySet = QuerySet {
     highlights: Some(QuerySource::mit(
-        include_str!("../assets/queries/markdown_inline/highlights.scm"),
+        include_str!("../assets/queries/inline/highlights.scm"),
         MD_UPSTREAM,
         MD_VERSION,
         MD_COMMIT,
@@ -133,7 +133,7 @@ pub(crate) const QUERIES_MARKDOWN_INLINE: QuerySet = QuerySet {
         MD_LICENSE,
     )),
     injections: Some(QuerySource::mit(
-        include_str!("../assets/queries/markdown_inline/injections.scm"),
+        include_str!("../assets/queries/inline/injections.scm"),
         MD_UPSTREAM,
         MD_VERSION,
         MD_COMMIT,
@@ -395,7 +395,6 @@ pub(crate) const BRACKETS_CURLY_SQUARE: &[ManjaBracketPairV1] = &[
     },
 ];
 pub(crate) const BRACKETS_EMPTY: &[ManjaBracketPairV1] = &[];
-
 
 pub(crate) const HIDDEN_LANGUAGE_IDS: &[&str] = &["markdown_inline"];
 

@@ -42,13 +42,13 @@ impl SyntaxEdit {
     }
 }
 
-pub use highlight_span::HighlightSpan;
-mod highlight_span;
-pub use highlight_batch::HighlightBatch;
-mod highlight_batch;
-pub use syntax_service::SyntaxService;
-mod syntax_service;
-pub use syntax_session::SyntaxSession;
-mod syntax_session;
-use highlight_collector::HighlightCollector;
-mod highlight_collector;
+pub use types::HighlightSpan;
+mod types;
+pub use batch::HighlightBatch;
+mod batch;
+pub use service::SyntaxService;
+mod service;
+pub use session::SyntaxSession;
+mod session;
+use collector::HighlightCollector;
+mod collector;
