@@ -23,3 +23,7 @@ pub(crate) use language::LanguageDescriptorReader;
 mod language;
 pub(crate) use syntax::SyntaxServiceReader;
 mod syntax;
+
+#[cfg(test)]
+#[path = "../tests/abi.rs"]
+mod tests;

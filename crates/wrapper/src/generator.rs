@@ -5,10 +5,10 @@ use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use crate::emit::contract::ContractEmitter;
 use crate::emit::glue::GlueEmitter;
 use crate::emit::header::HeaderEmitter;
 use crate::emit::rust::RustEmitter;
-use crate::emit::tests::TestsEmitter;
 use crate::error::GeneratorError;
 use crate::schema::Schema;
 use crate::support::RustSupport;
@@ -63,7 +63,7 @@ impl Generator {
         for (path, content) in GlueEmitter::new(&self.schema).render()? {
             files.insert(path, self.format_rust(content)?);
         }
-        for (path, content) in TestsEmitter::new(&self.schema).render()? {
+        for (path, content) in ContractEmitter::new(&self.schema).render()? {
             files.insert(path, self.format_rust(content)?);
         }
         Ok(files)
@@ -120,9 +120,20 @@ impl Generator {
             }
             std::fs::write(&path, content).map_err(|error| GeneratorError::io(&path, &error))?;
         }
-        for relative in self.stale_generated_files(&rendered)? {
-            let path = self.root.join(&relative);
+        let stale = self.stale_generated_files(&rendered)?;
+        for relative in &stale {
+            let path = self.root.join(relative);
             std::fs::remove_file(&path).map_err(|error| GeneratorError::io(&path, &error))?;
+            let mut parent = path.parent();
+            while let Some(directory) = parent {
+                if directory == self.root || !directory.starts_with(&self.root) {
+                    break;
+                }
+                if std::fs::remove_dir(directory).is_err() {
+                    break;
+                }
+                parent = directory.parent();
+            }
         }
         Ok(())
     }
@@ -161,12 +172,15 @@ impl Generator {
         &self,
         rendered: &BTreeMap<String, String>,
     ) -> Result<Vec<String>, GeneratorError> {
-        let source_dir = self.abi_src_dir();
-        if !source_dir.is_dir() {
-            return Ok(Vec::new());
-        }
+        let mut roots = self.stale_roots();
+        roots.sort();
+        roots.dedup();
         let mut files = Vec::new();
-        self.collect_rust_files(&source_dir, &mut files)?;
+        for root in roots {
+            if root.is_dir() {
+                self.collect_rust_files(&root, &mut files)?;
+            }
+        }
         let mut stale = Vec::new();
         for path in files {
             let relative = path.strip_prefix(&self.root).map_err(|_| {
@@ -189,9 +203,16 @@ impl Generator {
         Ok(stale)
     }
 
-    fn abi_src_dir(&self) -> PathBuf {
-        let lib = Path::new(&self.schema.outputs.rust_lib);
-        let directory = lib.parent().unwrap_or_else(|| Path::new(""));
+    fn stale_roots(&self) -> Vec<PathBuf> {
+        vec![
+            self.output_dir(&self.schema.outputs.rust_lib),
+            self.output_dir(&self.schema.outputs.rust_tests),
+        ]
+    }
+
+    fn output_dir(&self, output: &str) -> PathBuf {
+        let path = Path::new(output);
+        let directory = path.parent().unwrap_or_else(|| Path::new(""));
         self.root.join(directory)
     }
 

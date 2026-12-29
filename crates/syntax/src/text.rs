@@ -6,26 +6,11 @@ use tree_sitter::Node;
 
 use crate::SyntaxError;
 
-/// A row/column position. Columns count UTF-8 bytes, matching tree-sitter's
-/// `Point` for UTF-8 input.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct LineColumn {
-    /// Zero-based line (row) index.
-    pub row: usize,
-    /// Zero-based byte column within the row.
-    pub column: usize,
-}
+mod line;
+mod provider;
 
-impl LineColumn {
-    /// Creates a new line/column position.
-    pub const fn new(row: usize, column: usize) -> Self {
-        Self { row, column }
-    }
-
-    pub(crate) const fn to_point(self) -> tree_sitter::Point {
-        tree_sitter::Point::new(self.row, self.column)
-    }
-}
+pub use line::LineColumn;
+pub(crate) use provider::NodeTextProvider;
 
 /// Read-only text view consumed by the syntax stack.
 ///
@@ -184,23 +169,6 @@ pub(crate) trait TextSnapshotExt: TextSnapshot {
 
 impl<T: TextSnapshot + ?Sized> TextSnapshotExt for T {}
 
-/// Text provider adapter that lets tree-sitter queries read node text from any
-/// [`TextSnapshot`] in chunks without copying the whole document.
-pub(crate) struct NodeTextProvider<'a, T: TextSnapshot + ?Sized> {
-    pub(super) text: &'a T,
-}
-
-impl<'a, T: TextSnapshot + ?Sized> NodeTextProvider<'a, T> {
-    /// Creates a node-text provider over `text`.
-    pub(crate) fn new(text: &'a T) -> Self {
-        Self { text }
-    }
-}
-
-impl<T: TextSnapshot + ?Sized> tree_sitter::TextProvider<Vec<u8>> for NodeTextProvider<'_, T> {
-    type I = std::iter::Once<Vec<u8>>;
-
-    fn text(&mut self, node: Node) -> Self::I {
-        std::iter::once(self.text.node_bytes(node))
-    }
-}
+#[cfg(test)]
+#[path = "../tests/validation.rs"]
+mod tests;

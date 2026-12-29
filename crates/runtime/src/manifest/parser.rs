@@ -1,4 +1,8 @@
-use super::*;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use super::version::VersionCheck;
+use super::{ActivationPolicy, ManifestValue, PluginIds, PluginKind, PluginManifest};
 
 /// Minimal TOML subset parser for `plugin.toml`.
 pub(super) struct ManifestParser<'a> {

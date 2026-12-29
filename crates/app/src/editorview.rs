@@ -333,37 +333,5 @@ fn paint_editor(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::highlight::TokenClass;
-
-    #[test]
-    fn token_runs_cover_text_and_apply_spans() {
-        let mono = font(EDITOR_FONT_FAMILY);
-        let text = "fn x";
-        let base_runs = build_line_runs(text, &[], &mono);
-        assert_eq!(base_runs.len(), 1);
-        assert_eq!(base_runs[0].len, text.len());
-        assert_eq!(base_runs[0].color, color(COLOR_TEXT));
-
-        let spans = TokenSpan::normalize(
-            text,
-            &[
-                TokenSpan::new(0, 2, TokenClass::Keyword),
-                TokenSpan::new(3, 4, TokenClass::Variable),
-            ],
-        );
-        let runs = build_line_runs(text, &spans, &mono);
-        assert_eq!(runs.iter().map(|run| run.len).sum::<usize>(), text.len());
-        assert_eq!(runs[0].color, color(token_color(TokenClass::Keyword)));
-        assert_eq!(runs[1].len, 1);
-        assert_eq!(runs[1].color, color(COLOR_TEXT));
-        assert_eq!(runs[2].color, color(token_color(TokenClass::Variable)));
-    }
-
-    #[test]
-    fn empty_lines_need_no_runs() {
-        let mono = font(EDITOR_FONT_FAMILY);
-        assert!(build_line_runs("", &[], &mono).is_empty());
-    }
-}
+#[path = "../tests/editorview.rs"]
+mod tests;

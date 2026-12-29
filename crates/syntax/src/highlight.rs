@@ -342,3 +342,7 @@ impl HighlightBuilder {
 }
 
 use crate::types::InjectionJob;
+
+#[cfg(test)]
+#[path = "../tests/coloring.rs"]
+mod tests;

@@ -15,7 +15,29 @@ mod spec;
 mod types;
 
 #[cfg(test)]
-mod tests;
+#[path = "../tests/support.rs"]
+mod support;
+#[cfg(test)]
+#[path = "../tests/consts.rs"]
+mod testconsts;
+#[cfg(test)]
+#[path = "../tests/factory.rs"]
+mod testfactory;
+#[cfg(test)]
+#[path = "../tests/grammar.rs"]
+mod testgrammar;
+#[cfg(test)]
+#[path = "../tests/plugin.rs"]
+mod testplugin;
+#[cfg(test)]
+#[path = "../tests/source.rs"]
+mod testsource;
+#[cfg(test)]
+#[path = "../tests/spec.rs"]
+mod testspec;
+#[cfg(test)]
+#[path = "../tests/types.rs"]
+mod testtypes;
 
 pub use plugin::LanguagePlugin;
 pub use source::QuerySource;

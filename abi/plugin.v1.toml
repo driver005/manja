@@ -4,7 +4,7 @@
 #   - include/manja/plugin.h
 #   - crates/abi/src/lib.rs
 #   - crates/abi/src/glue.rs
-#   - crates/abi/src/tests.rs
+#   - crates/abi/tests/contract.rs (plus helper modules under crates/abi/tests/contract/)
 #
 # All layouts are append-only within a major version. Field order here is the
 # exact C and Rust struct field order.
@@ -16,7 +16,7 @@ header_guard = "MANJA_PLUGIN_H"
 header = "include/manja/plugin.h"
 rust_lib = "crates/abi/src/lib.rs"
 rust_glue = "crates/abi/src/glue.rs"
-rust_tests = "crates/abi/src/tests.rs"
+rust_tests = "crates/abi/tests/contract.rs"
 
 [[constants]]
 group = "PluginAbi"

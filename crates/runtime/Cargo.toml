@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+autotests = false
 
 [lib]
 name = "runtime"
@@ -13,3 +14,31 @@ path = "src/lib.rs"
 [dependencies]
 libloading = "=0.8.9"
 abi = { path = "../abi" }
+
+[[test]]
+name = "document"
+path = "tests/document.rs"
+
+[[test]]
+name = "error"
+path = "tests/error.rs"
+
+[[test]]
+name = "language"
+path = "tests/language.rs"
+
+[[test]]
+name = "lifecycle"
+path = "tests/lifecycle.rs"
+
+[[test]]
+name = "manifest"
+path = "tests/manifest.rs"
+
+[[test]]
+name = "plugins"
+path = "tests/plugins.rs"
+
+[[test]]
+name = "syntax"
+path = "tests/syntax.rs"

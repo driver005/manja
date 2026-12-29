@@ -95,3 +95,7 @@ pub(crate) use language::LanguageRuntime;
 mod language;
 pub(crate) use empty::EmptyResolver;
 mod empty;
+
+#[cfg(test)]
+#[path = "../tests/runtime.rs"]
+mod tests;

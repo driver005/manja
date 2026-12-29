@@ -26,5 +26,9 @@
   crate root; do not scatter error modules through other folders.
 - Do not keep a directory that contains only one file; fold its contents into
   the parent module.
+- All test code lives outside `src/` in each crate's `tests/` folder. Keep one
+  test file per source module/capability covering all of its functions and
+  edge cases. `src/` may contain only thin `#[cfg(test)] #[path = "..."]`
+  hooks when private access is required.
 - Keep file names to one word and avoid underscores.
 - Do not repeat the parent module name in child file names (use `host/context.rs`, not `host/host_context.rs`).

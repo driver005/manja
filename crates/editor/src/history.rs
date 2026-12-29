@@ -6,13 +6,7 @@ use floem_editor_core::rope::{DeltaElement, Rope, RopeDelta};
 
 use crate::consts::{MAX_RETAINED_DELTAS, MAX_RETAINED_INSERTED_BYTES};
 use crate::error::EditDeltaError;
-use crate::types::{EditDelta, Version};
-
-struct Pending {
-    start: usize,
-    removed: usize,
-    inserted: Option<Rope>,
-}
+use crate::types::{EditDelta, Pending, Version};
 
 /// Converts one `floem-editor-core` rope delta into minimal contiguous
 /// replacements in ascending old-document order.

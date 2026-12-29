@@ -1,15 +1,15 @@
-use std::fs;
-use std::process::Command;
-
-use wrapper::{Generator, GeneratorError, Schema};
-
-#[path = "generator/commands.rs"]
-mod commands;
-#[path = "generator/dir.rs"]
+#[allow(dead_code)]
+#[path = "support/dir.rs"]
 mod dir;
+#[allow(dead_code)]
+#[path = "support/fixture.rs"]
+mod fixture;
 
-use commands::Commands;
+use std::fs;
+
 use dir::TestDir;
+use fixture::Fixture;
+use wrapper::{Generator, GeneratorError, Schema};
 
 #[test]
 fn generation_is_deterministic_and_marked_generated() {
@@ -20,9 +20,8 @@ fn generation_is_deterministic_and_marked_generated() {
     assert_eq!(first, second, "generation must be deterministic");
     assert!(
         first.len() > 6,
-        "generated output includes split types, constants, glue, and test modules"
+        "generated output includes split types, constants, glue, tests, and helpers"
     );
-    let struct_pattern = "struct ";
     for (path, contents) in &first {
         assert!(
             contents.starts_with("// @generated"),
@@ -37,7 +36,7 @@ fn generation_is_deterministic_and_marked_generated() {
                 .lines()
                 .filter(|line| {
                     let trimmed = line.trim_start();
-                    trimmed.starts_with(struct_pattern) || trimmed.starts_with("pub struct ")
+                    trimmed.starts_with("struct ") || trimmed.starts_with("pub struct ")
                 })
                 .count();
             assert!(
@@ -46,11 +45,13 @@ fn generation_is_deterministic_and_marked_generated() {
             );
         }
     }
+
     let header = first
         .get("include/manja/plugin.h")
         .expect("generated header present");
     assert!(header.contains("#define MANJA_PLUGIN_ABI_MAJOR 1u"));
     assert!(header.contains("struct ManjaHostApiV1"));
+
     let types = first
         .get("crates/abi/src/types.rs")
         .expect("generated types module present");
@@ -75,6 +76,7 @@ fn generation_is_deterministic_and_marked_generated() {
         !types.contains("pub const "),
         "types.rs must not contain constants"
     );
+
     let consts = first
         .get("crates/abi/src/consts.rs")
         .expect("generated constants module present");
@@ -87,6 +89,7 @@ fn generation_is_deterministic_and_marked_generated() {
         !consts.contains("pub struct "),
         "consts.rs must not define types"
     );
+
     let lib = first
         .get("crates/abi/src/lib.rs")
         .expect("generated lib present");
@@ -101,6 +104,10 @@ fn generation_is_deterministic_and_marked_generated() {
         !lib.contains("pub struct "),
         "lib.rs must not define structs"
     );
+    assert!(
+        !lib.contains("#[cfg(test)]") && !lib.contains("mod tests;"),
+        "lib.rs must not declare src test modules"
+    );
     let lib_constants = lib
         .lines()
         .filter(|line| {
@@ -109,6 +116,7 @@ fn generation_is_deterministic_and_marked_generated() {
         })
         .count();
     assert_eq!(lib_constants, 0, "lib.rs must not define constants");
+
     let glue = first
         .get("crates/abi/src/glue.rs")
         .expect("generated glue present");
@@ -121,7 +129,22 @@ fn generation_is_deterministic_and_marked_generated() {
         .expect("generated syntax glue module present");
     assert!(syntax_glue.contains("pub struct SyntaxServiceGlue<H>"));
     assert!(!first.contains_key("crates/abi/src/glue/syntax.rs"));
-    assert!(!first.contains_key("crates/abi/src/tests/types.rs"));
+
+    let tests = first
+        .get("crates/abi/tests/contract.rs")
+        .expect("generated tests module present");
+    assert!(tests.contains("use abi::*;"));
+    assert!(!tests.contains("use crate::*;"));
+    assert!(tests.contains("abi::export_plugin_descriptor!"));
+    assert!(tests.contains("struct ExportDescriptor"));
+    assert!(tests.contains("ManjaString::from_text"));
+    assert!(!first.contains_key("crates/abi/src/tests.rs"));
+    assert!(!first.contains_key("crates/abi/tests/contract/types.rs"));
+    for module in ["callbacks", "source", "host", "syntax", "traits"] {
+        let path = format!("crates/abi/tests/contract/{module}.rs");
+        assert!(first.contains_key(&path), "missing generated helper {path}");
+    }
+
     for path in first.keys() {
         if path.ends_with("/types.rs") {
             assert_eq!(
@@ -133,87 +156,122 @@ fn generation_is_deterministic_and_marked_generated() {
 }
 
 #[test]
-fn cli_check_passes_for_workspace_outputs() {
-    let output = Command::new(Commands::wrapper())
-        .arg("check")
-        .current_dir(TestDir::workspace_root())
-        .output()
-        .expect("run wrapper check");
-    assert!(
-        output.status.success(),
-        "wrapper check failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+fn generator_accessors_and_output_paths_are_exposed() {
+    let root = TestDir::workspace_root();
+    let generator = Generator::open(&root).expect("open workspace generator");
+    assert_eq!(generator.root(), root.as_path());
+    assert_eq!(generator.schema().schema_version, 1);
+    assert_eq!(
+        generator.schema().outputs.rust_tests,
+        "crates/abi/tests/contract.rs"
     );
+
+    let schema = Fixture::workspace().parsed();
+    let custom = Generator::new("/tmp/custom-root", schema.clone());
+    assert_eq!(custom.root().to_string_lossy(), "/tmp/custom-root");
+    assert_eq!(custom.schema().outputs.header, schema.outputs.header);
+    assert_eq!(
+        custom.schema().outputs.rust_types(),
+        "crates/abi/src/types.rs"
+    );
+    assert_eq!(
+        custom.schema().outputs.rust_consts(),
+        "crates/abi/src/consts.rs"
+    );
+
+    let missing_root = TestDir::new("missing-root");
+    let error = match Generator::open(missing_root.path()) {
+        Ok(_) => panic!("missing schema must fail"),
+        Err(error) => error,
+    };
+    assert!(matches!(error, GeneratorError::Io { .. }));
+    assert!(error.to_string().contains("plugin.v1.toml"));
+
+    let missing_path = missing_root.path().join("abi/plugin.v1.toml");
+    let error = Schema::load(&missing_path).expect_err("missing schema load fails");
+    assert!(matches!(error, GeneratorError::Io { .. }));
 }
 
 #[test]
-fn cli_generate_and_check_round_trip_and_detect_stale_outputs() {
+fn rustfmt_pipeline_formats_generated_outputs_and_reports_failures() {
+    let dir = TestDir::new("rustfmt-pipeline");
+    dir.copy_schema();
+    let generator = Generator::open(dir.path()).expect("open temp generator");
+    let rendered = generator.render().expect("render without rustfmt.toml");
+    assert!(!rendered.is_empty());
+    for (path, contents) in &rendered {
+        if path.ends_with(".rs") {
+            syn::parse_file(contents)
+                .unwrap_or_else(|error| panic!("{path} is not valid Rust: {error}"));
+            assert!(contents.starts_with("// @generated"));
+        }
+    }
+
+    dir.write("rustfmt.toml", "max_width = \"not-a-number\"\n");
+    let error = generator
+        .render()
+        .expect_err("invalid rustfmt configuration must fail rendering");
+    assert!(matches!(error, GeneratorError::Output(_)));
+    assert!(error.to_string().contains("rustfmt failed"));
+}
+
+#[test]
+fn generator_rejects_degenerate_include_path_configuration() {
+    let dir = TestDir::new("include-path");
+    let mut fixture = Fixture::workspace();
+    fixture.mutate(
+        "header = \"include/manja/plugin.h\"",
+        "header = \"crates/abi/src\"",
+    );
+    dir.write("abi/plugin.v1.toml", fixture.source());
+    let generator = Generator::open(dir.path()).expect("open mutated generator");
+    let error = generator
+        .render()
+        .expect_err("header occupying consts directory yields no include path");
+    assert!(matches!(error, GeneratorError::Output(_)));
+    assert!(error.to_string().contains("could not compute include path"));
+}
+
+#[test]
+fn generate_and_check_round_trip_detects_missing_and_modified_outputs() {
     let dir = TestDir::new("roundtrip");
     dir.copy_schema();
-    let binary = Commands::wrapper();
+    let generator = Generator::open(dir.path()).expect("open temp generator");
+    let missing = generator.check().expect_err("missing outputs fail check");
+    assert!(missing.to_string().contains("is missing"));
 
-    let output = Command::new(&binary)
-        .arg("--root")
-        .arg(dir.path())
-        .arg("generate")
-        .output()
-        .expect("run wrapper generate");
-    assert!(
-        output.status.success(),
-        "wrapper generate failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let header_path = dir.path().join("include/manja/plugin.h");
-    assert!(header_path.is_file());
+    generator.generate().expect("generate into temp root");
+    assert!(dir.path().join("include/manja/plugin.h").is_file());
     assert!(dir.path().join("crates/abi/src/lib.rs").is_file());
-
-    let output = Command::new(&binary)
-        .arg("check")
-        .arg("--root")
-        .arg(dir.path())
-        .output()
-        .expect("run wrapper check");
+    assert!(dir.path().join("crates/abi/tests/contract.rs").is_file());
     assert!(
-        output.status.success(),
-        "wrapper check failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        dir.path()
+            .join("crates/abi/tests/contract/host.rs")
+            .is_file()
     );
+    generator.check().expect("fresh outputs pass check");
 
+    let header_path = dir.path().join("include/manja/plugin.h");
     let mut stale = fs::read_to_string(&header_path).expect("read header");
     stale.push('\n');
     fs::write(&header_path, stale).expect("mutate header");
-    let output = Command::new(&binary)
-        .arg("check")
-        .arg("--root")
-        .arg(dir.path())
-        .output()
-        .expect("run stale wrapper check");
-    assert!(!output.status.success(), "check must fail on stale output");
-    let stderr = String::from_utf8_lossy(&output.stderr);
+    let changed = generator.check().expect_err("modified header fails check");
+    let message = changed.to_string();
     assert!(
-        stderr.contains("out of date"),
-        "unexpected stderr: {stderr}"
+        message.contains("out of date"),
+        "unexpected error: {message}"
     );
-    assert!(stderr.contains("include/manja/plugin.h"));
+    assert!(message.contains("include/manja/plugin.h"));
+    generator.generate().expect("regenerate after mutation");
+    generator.check().expect("regenerated outputs pass check");
 }
 
 #[test]
-fn cli_generate_removes_stale_generated_files_and_check_reports_them() {
+fn generate_removes_stale_generated_files_in_source_and_test_trees() {
     let dir = TestDir::new("stale-generated");
     dir.copy_schema();
-    let binary = Commands::wrapper();
-
-    let output = Command::new(&binary)
-        .arg("--root")
-        .arg(dir.path())
-        .arg("generate")
-        .output()
-        .expect("run wrapper generate");
-    assert!(
-        output.status.success(),
-        "wrapper generate failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let generator = Generator::open(dir.path()).expect("open temp generator");
+    generator.generate().expect("generate into temp root");
 
     let stale = dir.write(
         "crates/abi/src/obsolete.rs",
@@ -223,230 +281,65 @@ fn cli_generate_removes_stale_generated_files_and_check_reports_them() {
         "crates/abi/src/tests/obsolete.rs",
         "// @generated by wrapper from abi/plugin.v1.toml - do not edit.\n\npub struct ObsoleteGlue;\n",
     );
+    let test_stale = dir.write(
+        "crates/abi/tests/obsolete.rs",
+        "// @generated by wrapper from abi/plugin.v1.toml - do not edit.\n\npub struct ObsoleteTest;\n",
+    );
+    let nested_test_stale = dir.write(
+        "crates/abi/tests/contract/obsolete.rs",
+        "// @generated by wrapper from abi/plugin.v1.toml - do not edit.\n\npub struct ObsoleteContract;\n",
+    );
     let handwritten = dir.write(
         "crates/abi/src/handwritten.rs",
         "// hand-written module retained by generator cleanup.\n",
     );
-
-    let output = Command::new(&binary)
-        .arg("check")
-        .arg("--root")
-        .arg(dir.path())
-        .output()
-        .expect("run wrapper check with stale generated files");
-    assert!(
-        !output.status.success(),
-        "check must fail when stale generated files exist"
-    );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("crates/abi/src/obsolete.rs")
-            && stderr.contains("crates/abi/src/tests/obsolete.rs"),
-        "stale files must be reported: {stderr}"
-    );
-    assert!(
-        stderr.contains("out of date"),
-        "stale generated files must be reported as out of date: {stderr}"
+    let handwritten_test = dir.write(
+        "crates/abi/tests/handwritten.rs",
+        "// hand-written test module retained by generator cleanup.\n",
     );
 
-    let output = Command::new(&binary)
-        .arg("--root")
-        .arg(dir.path())
-        .arg("generate")
-        .output()
-        .expect("run wrapper generate to clean stale files");
+    let error = generator
+        .check()
+        .expect_err("check fails with stale generated files");
+    let message = error.to_string();
+    for relative in [
+        "crates/abi/src/obsolete.rs",
+        "crates/abi/src/tests/obsolete.rs",
+        "crates/abi/tests/obsolete.rs",
+        "crates/abi/tests/contract/obsolete.rs",
+    ] {
+        assert!(
+            message.contains(relative),
+            "stale file not reported: {message}"
+        );
+    }
     assert!(
-        output.status.success(),
-        "wrapper generate cleanup failed: {}",
-        String::from_utf8_lossy(&output.stderr)
+        message.contains("out of date"),
+        "stale files marked out of date"
     );
-    assert!(!stale.exists(), "stale generated file must be removed");
+
+    generator.generate().expect("generate cleans stale files");
+    assert!(!stale.exists(), "stale source file must be removed");
     assert!(
         !nested_stale.exists(),
-        "nested stale generated file must be removed"
+        "nested stale source file must be removed"
+    );
+    assert!(!test_stale.exists(), "stale test file must be removed");
+    assert!(
+        !nested_test_stale.exists(),
+        "nested stale test file must be removed"
+    );
+    assert!(
+        !dir.path().join("crates/abi/src/tests").exists(),
+        "empty stale source directory must be removed"
     );
     assert!(
         handwritten.exists(),
-        "non-generated hand-written file must be retained"
+        "hand-written source file must be retained"
     );
-
-    let output = Command::new(&binary)
-        .arg("check")
-        .arg("--root")
-        .arg(dir.path())
-        .output()
-        .expect("run wrapper check after cleanup");
     assert!(
-        output.status.success(),
-        "wrapper check failed after cleanup: {}",
-        String::from_utf8_lossy(&output.stderr)
+        handwritten_test.exists(),
+        "hand-written test file must be retained"
     );
-}
-
-#[test]
-fn schema_validation_reports_parse_and_semantic_errors() {
-    let root = TestDir::workspace_root();
-    let source = fs::read_to_string(root.join("abi/plugin.v1.toml")).expect("read schema");
-
-    let syntax_error = Schema::parse("schema_version = [").expect_err("malformed TOML fails");
-    assert!(matches!(syntax_error, GeneratorError::Schema(_)));
-    assert!(syntax_error.to_string().contains("parse failed"));
-
-    let unknown_type_source =
-        source.replacen("type = \"ManjaString\"", "type = \"ManjaMissingType\"", 1);
-    let error = Schema::parse(&unknown_type_source).expect_err("unknown type fails");
-    assert!(matches!(error, GeneratorError::Schema(_)));
-    assert!(error.to_string().contains("ManjaMissingType"));
-
-    let duplicate_struct =
-        source.replacen("name = \"ManjaByteRange\"", "name = \"ManjaString\"", 1);
-    let error = Schema::parse(&duplicate_struct).expect_err("duplicate struct fails");
-    assert!(error.to_string().contains("duplicate struct"));
-
-    let missing_required = source.replacen(
-        "name = \"ManjaByteRange\"",
-        "name = \"ManjaByteRangeRenamed\"",
-        1,
-    );
-    let error = Schema::parse(&missing_required).expect_err("missing required type fails");
-    assert!(error.to_string().contains("ManjaByteRange"));
-
-    let invalid_panic = source.replacen("panic = \"ignore\"", "panic = \"error\"", 1);
-    let error = Schema::parse(&invalid_panic).expect_err("invalid panic policy fails");
-    assert!(error.to_string().contains("panic"));
-
-    let missing_output = source.replacen("rust_tests = \"crates/abi/src/tests.rs\"", "", 1);
-    let error = Schema::parse(&missing_output).expect_err("missing output fails");
-    assert!(matches!(error, GeneratorError::Schema(_)));
-}
-
-#[test]
-fn generated_c_header_is_c11_clean_and_builds_c_plugin_fixture() {
-    let dir = TestDir::new("c-header");
-    dir.copy_schema();
-    let generator = Generator::open(dir.path()).expect("open temp generator");
-    generator.generate().expect("generate into temp root");
-    let include = dir.path().join("include");
-    let check_source = dir.write(
-        "header_check.c",
-        r#"#include "manja/plugin.h"
-#include <stddef.h>
-_Static_assert(MANJA_PLUGIN_ABI_MAJOR == 1u, "major");
-_Static_assert(MANJA_PLUGIN_ABI_MINOR == 0u, "minor");
-_Static_assert(MANJA_GRAMMAR_ABI_VERSION == 15u, "grammar");
-_Static_assert(MANJA_OK == 0, "ok");
-_Static_assert(MANJA_ERR_INTERNAL == -8, "internal");
-_Static_assert(sizeof(ManjaString) == 2u * sizeof(size_t), "string size");
-_Static_assert(offsetof(ManjaLanguageDescriptorV1, get_grammar) <
-               sizeof(ManjaLanguageDescriptorV1), "get_grammar offset");
-int main(void) { return 0; }
-"#,
-    );
-    let check_binary = dir.path().join("header_check");
-    let output = Commands::cc(&check_source, &include, &check_binary, false);
-    assert!(
-        output.status.success(),
-        "C11 header check failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    let fixture = TestDir::workspace_root().join("crates/runtime/fixtures/cplugin.c");
-    let library = dir.path().join("libc_fixture.so");
-    let output = Commands::cc(&fixture, &include, &library, true);
-    assert!(
-        output.status.success(),
-        "C plugin fixture compilation failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(library.is_file());
-}
-
-#[test]
-fn generator_sources_avoid_direct_line_formatting_and_use_prettyplease() {
-    let root = TestDir::workspace_root();
-    let src_root = root.join("crates/wrapper/src");
-    let banned = concat!("write", "ln", "!");
-    let mut stack = vec![src_root.clone()];
-    let mut files = Vec::new();
-    while let Some(directory) = stack.pop() {
-        for entry in fs::read_dir(&directory).expect("read wrapper source directory") {
-            let entry = entry.expect("read wrapper source entry");
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
-                files.push(path);
-            }
-        }
-    }
-    assert!(!files.is_empty(), "wrapper source files must exist");
-    for path in &files {
-        let contents = fs::read_to_string(path).expect("read wrapper source file");
-        assert!(
-            !contents.contains(banned),
-            "{} must not emit lines with formatting macros",
-            path.display()
-        );
-    }
-
-    for name in ["emit/rust.rs", "emit/glue.rs", "emit/tests.rs"] {
-        let contents = fs::read_to_string(src_root.join(name)).expect("read Rust emitter");
-        assert!(
-            contents.contains("quote!"),
-            "{name} must build tokens with quote!"
-        );
-        assert!(
-            contents.contains("format_ident!"),
-            "{name} must derive identifiers with format_ident!"
-        );
-        assert!(
-            contents.contains("RustSupport"),
-            "{name} must render through the shared prettyplease pipeline"
-        );
-        assert!(
-            !contents.contains("push_str("),
-            "{name} must not build Rust source with direct string appends"
-        );
-    }
-    let support =
-        fs::read_to_string(src_root.join("support.rs")).expect("read Rust support module");
-    assert!(support.contains("prettyplease::unparse"));
-    assert!(support.contains("syn::parse2"));
-    assert!(support.contains("quote_spanned!"));
-}
-
-#[test]
-fn source_layout_avoids_nested_types_and_single_file_dirs() {
-    let root = TestDir::workspace_root();
-    for crate_name in ["wrapper", "abi"] {
-        let src = root.join("crates").join(crate_name).join("src");
-        let mut stack = vec![src.clone()];
-        while let Some(directory) = stack.pop() {
-            let mut file_count = 0;
-            for entry in fs::read_dir(&directory).expect("read source directory") {
-                let entry = entry.expect("read source entry");
-                let path = entry.path();
-                if path.is_dir() {
-                    stack.push(path);
-                } else if path.extension().and_then(|ext| ext.to_str()) == Some("rs") {
-                    file_count += 1;
-                    if path.file_name().and_then(|name| name.to_str()) == Some("types.rs") {
-                        assert_eq!(
-                            directory,
-                            src,
-                            "{} must be the only types.rs and live at the crate root",
-                            path.display()
-                        );
-                    }
-                }
-            }
-            if directory != src {
-                assert!(
-                    file_count != 1,
-                    "{} contains only one source file and must be folded into its parent",
-                    directory.display()
-                );
-            }
-        }
-    }
+    generator.check().expect("check passes after stale cleanup");
 }

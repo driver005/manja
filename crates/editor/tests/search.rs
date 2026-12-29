@@ -258,3 +258,40 @@ fn search_selection_helpers_and_stale_matches() {
 fn text_of(editor: &Editor) -> String {
     editor.text()
 }
+
+#[test]
+fn search_kmp_backtracks_case_insensitively_and_handles_boundaries() {
+    let editor = Editor::new("aaab AaAb");
+    let matches = editor.find_all("aab", SENSITIVE);
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].range, TextRange::new(1, 4));
+    let insensitive = editor.find_all("AaB", INSENSITIVE);
+    assert_eq!(insensitive.len(), 2);
+    assert_eq!(insensitive[0].range, TextRange::new(1, 4));
+    assert_eq!(insensitive[1].range, TextRange::new(6, 9));
+
+    assert_eq!(
+        editor.find_next("a", 999, SENSITIVE_WRAP).unwrap().range,
+        TextRange::new(0, 1)
+    );
+    assert_eq!(
+        editor.find_previous("b", 0, SENSITIVE_WRAP).unwrap().range,
+        TextRange::new(8, 9)
+    );
+    let unicode = Editor::new("éa");
+    assert_eq!(
+        unicode.find_next("a", 1, SENSITIVE).unwrap().range,
+        TextRange::new(2, 3)
+    );
+}
+
+#[test]
+fn search_iterator_version_tracks_editor_version() {
+    let mut editor = Editor::new("x");
+    editor.set_mode(Mode::Insert);
+    editor.set_cursor(1);
+    editor.insert_text("abc");
+    let matches: Vec<_> = editor.search_iter("abc", SENSITIVE).collect();
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].version, 1);
+}

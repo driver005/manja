@@ -71,3 +71,7 @@ impl ClipboardFailure {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/error.rs"]
+mod tests;

@@ -1,7 +1,7 @@
 # abi
 
 Generated Rust contract crate for the Manja plugin C ABI. Do not edit files
-under `src/` by hand; edit `abi/plugin.v1.toml` and run
+under `src/` or `tests/` by hand; edit `abi/plugin.v1.toml` and run
 `cargo run -p wrapper -- generate`.
 
 The crate contains:
@@ -17,6 +17,12 @@ The crate contains:
   `HostHandler`/`HostGlue<H>` for host callback tables and
   `SyntaxServiceHandler`/`SyntaxServiceGlue<H>` for plugin syntax vtables.
   Trampolines dispatch through the raw context pointer and catch panics
-  (`MANJA_ERR_INTERNAL` for i32 callbacks, guarded ignore for void callbacks).
+  (`MANJA_ERR_INTERNAL` for i32 callbacks, guarded ignore for void callbacks)
+- `tests/contract.rs` and helper modules under `tests/contract/`: generated
+  integration tests covering constants/header/statuses, struct layout and
+  derives, `ManjaString`/`ManjaByteRange`/descriptor helpers, every host and
+  syntax-service callback dispatch, null-context handling, panic containment,
+  and the descriptor export macro symbol.
 
-`abi` has no runtime dependencies and is not a dependency of `wrapper`.
+All test code lives outside `src/` in the crate's `tests/` folder. `abi` has no
+runtime dependencies and is not a dependency of `wrapper`.

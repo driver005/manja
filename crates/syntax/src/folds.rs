@@ -9,3 +9,7 @@ pub(crate) use indent::IndentationFolds;
 mod indent;
 pub(crate) use outline::OutlineExtractor;
 mod outline;
+
+#[cfg(test)]
+#[path = "../tests/folding.rs"]
+mod tests;

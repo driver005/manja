@@ -337,3 +337,28 @@ fn select_range_handles_multiline_and_unicode_ranges() {
     assert!(unicode.selection().ranges.is_empty());
     assert_eq!(unicode.cursor_offset(), 2);
 }
+
+#[test]
+fn newest_revision_exceeding_delta_budget_is_kept_complete() {
+    let initial = "a\n".repeat(520);
+    let mut editor = Editor::new(&initial);
+    editor.set_mode(Mode::Insert);
+    editor.select_all();
+    let result = editor.execute(Command::Indent);
+    assert!(result.changed);
+    let deltas = editor.edits_since(0).unwrap();
+    assert!(deltas.len() > 512);
+    assert!(deltas.iter().all(|delta| delta.version == 1));
+    assert_eq!(replay(&initial, &deltas), editor.text());
+
+    let result = editor.insert_text("x");
+    assert!(result.changed);
+    assert_eq!(editor.version(), 2);
+    assert!(matches!(
+        editor.edits_since(0),
+        Err(EditDeltaError::HistoryUnavailable { .. })
+    ));
+    let recent = editor.edits_since(1).unwrap();
+    assert_eq!(recent.len(), 1);
+    assert_eq!(recent[0].version, 2);
+}

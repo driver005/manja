@@ -104,81 +104,12 @@ static DESCRIPTOR: PluginDescriptorStorage = PluginDescriptorStorage(ManjaPlugin
     deactivate: Some(SyntaxPlugin::deactivate),
 });
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn non_global_handler_instance_is_rejected_without_ub() {
-        let mut foreign = PluginCore {
-            state: Mutex::new(CoreState {
-                active_host: None,
-                sessions: HashMap::new(),
-                next_session: 1,
-            }),
-        };
-        let instance = (&mut foreign as *mut PluginCore).cast::<c_void>();
-        // SAFETY: `foreign` is live, aligned, and not moved for this test.
-        let service = unsafe { SyntaxServiceGlue::<PluginCore>::build(instance) };
-        let mut session = 99u64;
-        // SAFETY: `service.instance` points to the live `foreign` core above.
-        let status = unsafe {
-            (service.create_session.expect("create_session callback"))(
-                service.instance,
-                std::ptr::null(),
-                ManjaString::empty(),
-                1,
-                1,
-                &mut session,
-            )
-        };
-        assert_eq!(status, ManjaStatus::INVALID_ARGUMENT);
-        assert_eq!(session, 0);
-        let delta = ManjaEditDeltaV1 {
-            version: 2,
-            start_byte: 0,
-            old_end_byte: 0,
-            new_end_byte: 0,
-        };
-        // SAFETY: `service.instance` points to the live `foreign` core above.
-        let status = unsafe {
-            (service.apply_edit.expect("apply_edit callback"))(service.instance, 1, 1, &delta)
-        };
-        assert_eq!(status, ManjaStatus::INVALID_ARGUMENT);
-        let sink = ManjaHighlightSinkV1 {
-            struct_size: size_of::<ManjaHighlightSinkV1>() as u32,
-            user_data: std::ptr::null_mut(),
-            emit: None,
-        };
-        // SAFETY: `service.instance` points to the live `foreign` core above.
-        let status = unsafe {
-            (service.highlight.expect("highlight callback"))(
-                service.instance,
-                1,
-                1,
-                1,
-                ManjaByteRange::new(0, 1),
-                &sink,
-            )
-        };
-        assert_eq!(status, ManjaStatus::INVALID_ARGUMENT);
-        // SAFETY: `service.instance` points to the live `foreign` core above.
-        unsafe {
-            (service.destroy_session.expect("destroy_session callback"))(service.instance, 1);
-        }
-        assert!(
-            foreign
-                .state
-                .lock()
-                .expect("state lock")
-                .sessions
-                .is_empty()
-        );
-    }
-}
-
 use crate::types::{CoreState, PluginDescriptorStorage};
 use core::PluginCore;
 mod core;
 pub(crate) use session::FfiSession;
 mod session;
+
+#[cfg(test)]
+#[path = "../tests/plugin.rs"]
+mod tests;

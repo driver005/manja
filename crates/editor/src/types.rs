@@ -8,6 +8,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use floem_editor_core::line_ending::LineEnding as CoreLineEnding;
 use floem_editor_core::rope::Rope;
 
+pub(crate) struct Pending {
+    pub(crate) start: usize,
+    pub(crate) removed: usize,
+    pub(crate) inserted: Option<Rope>,
+}
+
 /// Monotonic document text version.
 ///
 /// Starts at `0` when a document is opened and increases by one for every

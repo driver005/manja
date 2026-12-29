@@ -132,5 +132,3 @@ macro_rules! export_plugin_descriptor {
 }
 mod glue;
 pub use glue::*;
-#[cfg(test)]
-mod tests;

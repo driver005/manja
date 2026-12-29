@@ -6,6 +6,14 @@ use crate::host::HostContext;
 use crate::manifest::{ActivationPolicy, PluginKind, PluginManifest};
 use crate::runtime::PluginLibrary;
 
+/// One captured host log line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LogEntry {
+    pub level: i32,
+    pub plugin_id: Option<String>,
+    pub message: String,
+}
+
 /// Validated plugin descriptor with host-owned metadata.
 pub(crate) struct CopiedPluginDescriptor {
     pub(crate) descriptor: ManjaPluginDescriptorV1,

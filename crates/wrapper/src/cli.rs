@@ -5,17 +5,12 @@ use std::process::ExitCode;
 
 use crate::error::GeneratorError;
 use crate::generator::Generator;
+use crate::types::Command;
 
 /// Parsed command-line invocation.
 pub struct Cli {
     command: Command,
     root: Option<PathBuf>,
-}
-
-enum Command {
-    Generate,
-    Check,
-    Help,
 }
 
 impl Cli {

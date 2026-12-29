@@ -1,0 +1,223 @@
+#[allow(dead_code)]
+#[path = "support/dir.rs"]
+mod dir;
+
+use dir::TestDir;
+use wrapper::Generator;
+
+#[test]
+fn generated_rust_library_contains_helpers_macros_and_no_test_module() {
+    let root = TestDir::workspace_root();
+    let generator = Generator::open(&root).expect("open workspace generator");
+    let rendered = generator.render().expect("render workspace");
+    let lib = rendered
+        .get("crates/abi/src/lib.rs")
+        .expect("generated lib present");
+
+    assert!(lib.contains("mod consts;"));
+    assert!(lib.contains("mod types;"));
+    assert!(lib.contains("pub use consts::*;"));
+    assert!(lib.contains("pub use types::*;"));
+    assert!(lib.contains("mod glue;"));
+    assert!(!lib.contains("#[cfg(test)]"));
+    assert!(!lib.contains("mod tests;"));
+
+    for helper in [
+        "pub const fn empty()",
+        "pub fn from_text(value: &str)",
+        "pub const fn from_bytes(value: &[u8])",
+        "pub fn as_bytes(&self)",
+        "pub fn to_str(&self)",
+        "impl ManjaString",
+        "impl ManjaByteRange",
+        "pub const fn new(start: u64, end: u64)",
+        "impl ManjaLanguageDescriptorV1",
+        "impl ManjaPluginDescriptorV1",
+        "pub const fn new(",
+    ] {
+        assert!(
+            lib.contains(helper),
+            "lib missing generated helper: {helper}"
+        );
+    }
+    assert!(lib.contains("macro_rules! export_plugin_descriptor"));
+    assert!(lib.contains("#[unsafe(no_mangle)]"));
+    assert!(lib.contains("manja_plugin_descriptor_v1"));
+    assert!(lib.contains("$descriptor:path"));
+    assert!(lib.contains("$crate::ManjaPluginDescriptorV1"));
+
+    let consts = rendered
+        .get("crates/abi/src/consts.rs")
+        .expect("generated consts present");
+    assert!(consts.contains("use crate::{ManjaStatus, ManjaString, PluginAbi};"));
+    assert!(consts.contains("pub const MAJOR: u32 = 1;"));
+    assert!(consts.contains("pub const ENTRY_SYMBOL: &'static [u8]"));
+    assert!(consts.contains("pub const HEADER: &'static str = include_str!("));
+    assert!(consts.contains("impl ManjaStatus"));
+    assert!(consts.contains("pub const EMPTY_STRING: ManjaString = ManjaString::empty();"));
+
+    let types = rendered
+        .get("crates/abi/src/types.rs")
+        .expect("generated types present");
+    assert!(types.contains("pub struct PluginAbi;"));
+    assert!(types.contains("pub struct ManjaStatus;"));
+    assert!(types.contains("#[repr(C)]"));
+    assert!(types.contains("#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]"));
+    assert!(types.contains("pub type ManjaHostLogFn = unsafe extern \"C\" fn("));
+    assert!(!types.contains("impl "));
+    assert!(!types.contains("pub const "));
+}
+
+#[test]
+fn generated_glue_emits_traits_trampolines_and_panic_policies() {
+    let root = TestDir::workspace_root();
+    let generator = Generator::open(&root).expect("open workspace generator");
+    let rendered = generator.render().expect("render workspace");
+    let glue = rendered
+        .get("crates/abi/src/glue.rs")
+        .expect("generated glue present");
+    let syntax = rendered
+        .get("crates/abi/src/syntaxglue.rs")
+        .expect("generated syntax glue present");
+
+    assert!(glue.contains("pub trait HostHandler"));
+    assert!(glue.contains("fn log(&self, level: i32, message: ManjaString);"));
+    assert!(glue.contains("pub trait SyntaxServiceHandler"));
+    assert!(glue.contains("pub struct HostGlue<H>"));
+    assert!(
+        glue.contains("pub struct SyntaxServiceGlue<H>")
+            || syntax.contains("pub struct SyntaxServiceGlue<H>")
+    );
+    assert!(glue.contains("pub use syntaxglue::*;"));
+    assert!(glue.contains("#[path = \"syntaxglue.rs\"]"));
+
+    for callback in [
+        "trampoline_log",
+        "trampoline_register_language",
+        "trampoline_register_syntax_service",
+        "trampoline_find_language",
+        "trampoline_document_length",
+        "trampoline_document_read",
+    ] {
+        assert!(glue.contains(callback), "glue missing {callback}");
+    }
+    for callback in [
+        "trampoline_create_session",
+        "trampoline_apply_edit",
+        "trampoline_highlight",
+        "trampoline_destroy_session",
+    ] {
+        assert!(syntax.contains(callback), "syntax glue missing {callback}");
+    }
+
+    assert!(glue.contains("if host.is_null()"));
+    assert!(glue.contains("return ManjaStatus::INVALID_ARGUMENT;"));
+    assert!(glue.contains("Err(_) => ManjaStatus::INTERNAL"));
+    assert!(
+        glue.contains("let _ = catch_unwind(AssertUnwindSafe(|| handler.log(level, message)));")
+    );
+    assert!(glue.contains("pub unsafe fn build(context: *mut c_void)"));
+    assert!(glue.contains("pub unsafe fn with_handler(handler: *mut H)"));
+    assert!(glue.contains("struct_size: std::mem::size_of::<ManjaHostApiV1>() as u32"));
+    assert!(glue.contains("abi_major: PluginAbi::MAJOR"));
+    assert!(glue.contains("abi_minor: PluginAbi::MINOR"));
+    assert!(glue.contains("host: context"));
+    assert!(syntax.contains("if instance.is_null()"));
+    assert!(syntax.contains("return ManjaStatus::INVALID_ARGUMENT;"));
+    assert!(syntax.contains("Err(_) => ManjaStatus::INTERNAL"));
+    assert!(
+        syntax.contains(
+            "let _ = catch_unwind(AssertUnwindSafe(|| handler.destroy_session(session)));"
+        )
+    );
+    assert!(syntax.contains("pub unsafe fn build(context: *mut c_void)"));
+    assert!(syntax.contains("pub unsafe fn with_handler(handler: *mut H)"));
+    assert!(syntax.contains("instance: context"));
+}
+
+#[test]
+fn generated_tests_live_under_tests_and_cover_abi_capabilities() {
+    let root = TestDir::workspace_root();
+    let generator = Generator::open(&root).expect("open workspace generator");
+    let rendered = generator.render().expect("render workspace");
+    let tests = rendered
+        .get("crates/abi/tests/contract.rs")
+        .expect("generated tests module present");
+    assert!(tests.contains("use abi::*;"));
+    assert!(!tests.contains("use crate::*;"));
+    assert!(tests.contains("abi::export_plugin_descriptor!(DescriptorSource::descriptor);"));
+    assert!(tests.contains("struct ExportDescriptor"));
+    assert!(tests.contains("static EXPORT_DESCRIPTOR"));
+
+    for test in [
+        "fn abi_constants_and_header_match_schema()",
+        "fn generated_struct_layouts_preserve_field_order()",
+        "fn generated_struct_derives_match_schema()",
+        "fn empty_descriptors_carry_current_size_and_version()",
+        "fn manja_string_helpers_are_borrowed_and_validate_utf8()",
+        "fn manja_byte_range_new_sets_bounds()",
+        "fn manja_language_descriptor_empty_initializes_fields()",
+        "fn manja_plugin_descriptor_empty_and_new_initialize_fields()",
+        "fn host_glue_dispatches_all_callbacks_and_contains_panics()",
+        "fn syntax_service_glue_dispatches_all_callbacks_and_contains_panics()",
+        "fn export_plugin_descriptor_macro_forwards_symbol()",
+    ] {
+        assert!(tests.contains(test), "generated test missing {test}");
+    }
+
+    let host = rendered
+        .get("crates/abi/tests/contract/host.rs")
+        .expect("generated host helper present");
+    for panic_flag in [
+        "panic_log",
+        "panic_register_language",
+        "panic_register_syntax_service",
+        "panic_find_language",
+        "panic_document_length",
+        "panic_document_read",
+    ] {
+        assert!(
+            host.contains(panic_flag),
+            "host helper missing {panic_flag}"
+        );
+    }
+    let syntax = rendered
+        .get("crates/abi/tests/contract/syntax.rs")
+        .expect("generated syntax helper present");
+    for panic_flag in [
+        "panic_create",
+        "panic_apply",
+        "panic_highlight",
+        "panic_destroy",
+    ] {
+        assert!(
+            syntax.contains(panic_flag),
+            "syntax helper missing {panic_flag}"
+        );
+    }
+    let traits = rendered
+        .get("crates/abi/tests/contract/traits.rs")
+        .expect("generated derive helper present");
+    for method in ["copy", "clone", "debug", "default", "eq", "partial_eq"] {
+        assert!(traits.contains(method), "derive checks missing {method}");
+    }
+
+    assert!(rendered.contains_key("crates/abi/tests/contract.rs"));
+    assert!(!rendered.contains_key("crates/abi/src/tests.rs"));
+    assert!(!rendered.contains_key("crates/abi/tests/contract/types.rs"));
+    for path in rendered.keys() {
+        if path.ends_with(".rs") {
+            assert!(
+                !path.contains("/src/tests/"),
+                "generated test module must not live under src: {path}"
+            );
+        }
+    }
+
+    for (path, contents) in &rendered {
+        if path.ends_with(".rs") {
+            syn::parse_file(contents)
+                .unwrap_or_else(|error| panic!("{path} is not valid formatted Rust: {error}"));
+        }
+    }
+}

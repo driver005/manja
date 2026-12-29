@@ -11,8 +11,10 @@ at `abi/plugin.v1.toml` and renders:
 - `crates/abi/src/glue.rs` and `crates/abi/src/syntaxglue.rs` (generated
   `HostHandler`/`HostGlue` and `SyntaxServiceHandler`/`SyntaxServiceGlue`
   trampolines; one behavior-bearing struct per file)
-- `crates/abi/src/tests.rs` and per-helper test modules (generated layout,
-  constants, descriptor export, and glue tests)
+- `crates/abi/tests/contract.rs` and helper modules under
+  `crates/abi/tests/contract/` (integration tests for layout, derives,
+  constants, header coupling, string/descriptor helpers, glue dispatch, null
+  context handling, panic containment, and the descriptor export macro)
 
 ```sh
 cargo run -p wrapper -- generate
@@ -21,15 +23,15 @@ cargo run -p wrapper -- check --root /path/to/workspace
 ```
 
 `generate` writes deterministic files with `// @generated` headers and no
-timestamps, and removes stale generated `.rs` files under the ABI crate source
-tree that are no longer emitted. `check` fails if any checked-in output
-differs, is missing, or has a stale generated `.rs` file beside it.
-Generator logic lives in struct methods; only `fn main` is a free function in
-production code. Dependencies (`serde`, `toml`, `proc-macro2`, `quote`, `syn`,
-`prettyplease`) are generator-only and are not dependencies of `abi`, runtime,
-or plugins.
+timestamps, and removes stale generated `.rs` files under both the ABI crate
+source tree and test tree that are no longer emitted. `check` fails if any
+checked-in output differs, is missing, or has a stale generated `.rs` file
+beside it. Generator logic lives in struct methods; only `fn main` is a free
+function in production code. Dependencies (`serde`, `toml`, `proc-macro2`,
+`quote`, `syn`, `prettyplease`) are generator-only and are not dependencies of
+`abi`, runtime, or plugins.
 
-Rust output pipeline: `emit::rust`, `emit::glue`, and `emit::tests` build
+Rust output pipeline: `emit::rust`, `emit::glue`, and `emit::contract` build
 `proc_macro2::TokenStream` values with `quote!` and `format_ident!`. The shared
 `RustSupport::finish` helper parses the tokens into a `syn::File`, renders via
 `prettyplease::unparse`, and prepends the `// @generated` header. `Generator`
@@ -38,6 +40,12 @@ then passes the Rust source through the workspace's pinned `rustfmt` (edition
 --check` and `wrapper check` stay stable. The C header emitter instead writes
 directly through `SourceWriter`, an append-only `push_str`/newline wrapper, so
 no formatting macros emit lines.
+
+Generator integration tests live under `crates/wrapper/tests/` split by
+capability (`schema.rs`, `generator.rs`, `header.rs`, `cli.rs`, `rust.rs`,
+`layout.rs`) with shared helper structs in `tests/support/`. All test code
+lives outside `src/`; `src/emit/contract.rs` is production emitter code for the
+generated contract tests.
 
 Schema sections: `constants` (`PluginAbi`/C macros), `status_codes`
 (`ManjaStatus`/C macros), `aliases`, `callbacks` (function-pointer typedefs),

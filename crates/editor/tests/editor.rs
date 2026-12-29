@@ -660,3 +660,114 @@ fn extend_selection_in_normal_and_insert_modes() {
     assert_eq!(insert.cursor_offset(), 4);
     assert!(insert.selection().ranges.is_empty());
 }
+
+#[test]
+fn debug_format_includes_core_editor_state() {
+    let mut editor = Editor::new("abc");
+    editor.set_mode(Mode::Insert);
+    editor.set_cursor(1);
+    editor.insert_text("x");
+    let debug = format!("{editor:?}");
+    assert!(debug.contains("Editor"));
+    assert!(debug.contains("version: 1"));
+    assert!(debug.contains("mode: Insert"));
+    assert!(debug.contains("cursor: 2"));
+    assert!(debug.contains("dirty: true"));
+}
+
+#[test]
+fn motions_cover_word_end_paragraph_and_zero_count() {
+    let mut editor = Editor::new("one two\n\nthree four");
+    editor.set_cursor(0);
+    editor.move_cursor(Motion::WordEndForward, 1, false);
+    assert_eq!(editor.cursor_offset(), 2);
+    editor.set_cursor(0);
+    editor.move_cursor(Motion::Right, 0, false);
+    assert_eq!(editor.cursor_offset(), 1);
+
+    let start = editor.cursor_offset();
+    editor.move_cursor(Motion::ParagraphForward, 1, false);
+    assert!(editor.cursor_offset() > start);
+    let after_forward = editor.cursor_offset();
+    editor.move_cursor(Motion::ParagraphBackward, 1, false);
+    assert!(editor.cursor_offset() < after_forward);
+}
+
+#[test]
+fn mode_switches_and_selection_replacement_edge_cases() {
+    let mut editor = Editor::new("abc");
+    editor.select_with_mode(0, 1, VisualMode::Character);
+    assert_eq!(editor.selection().ranges, vec![TextRange::new(0, 2)]);
+    editor.set_mode(Mode::Insert);
+    assert_eq!(editor.mode(), Mode::Insert);
+    assert!(editor.selection().ranges.is_empty());
+
+    let mut no_selection = Editor::new("abc");
+    let version = no_selection.version();
+    let result = no_selection.replace_selection("");
+    assert!(!result.changed);
+    assert_eq!(result.version, version);
+    assert_eq!(no_selection.text(), "abc");
+
+    let mut selected = Editor::new("abc");
+    selected.select_range(TextRange::new(0, 2));
+    let result = selected.replace_selection("");
+    assert!(result.changed);
+    assert_eq!(selected.text(), "c");
+    assert_eq!(selected.mode(), Mode::Normal);
+}
+
+#[test]
+fn command_dispatch_covers_remaining_line_and_word_edits() {
+    let mut delete_backward = insert_editor("alpha beta");
+    delete_backward.set_cursor(10);
+    let result = delete_backward.execute(Command::DeleteWordBackward);
+    assert!(result.changed);
+    assert_eq!(delete_backward.text(), "alpha ");
+
+    let mut moved_up = insert_editor("one\ntwo");
+    moved_up.set_cursor(4);
+    let result = moved_up.execute(Command::MoveLineUp);
+    assert!(result.changed);
+    assert_eq!(moved_up.text(), "two\none");
+
+    let mut duplicate_up = insert_editor("one\ntwo");
+    duplicate_up.set_cursor(0);
+    let result = duplicate_up.execute(Command::DuplicateLineUp);
+    assert!(result.changed);
+    assert_eq!(duplicate_up.text(), "one\none\ntwo");
+}
+
+#[test]
+fn range_and_visible_line_edge_cases() {
+    let editor = Editor::new("é😀\nabc");
+    assert_eq!(editor.text_in_range(TextRange::new(1, 3)), "é");
+    assert_eq!(editor.text_in_range(TextRange::new(99, 100)), "");
+    assert!(editor.visible_lines(Viewport::new(0, 0)).is_empty());
+    assert_eq!(
+        editor.offset_to_position(999),
+        TextPosition {
+            line: 1,
+            byte_column: 3
+        }
+    );
+
+    let mut normal = Editor::new("abc\ndef");
+    normal.select_range(TextRange::new(1, 1));
+    assert_eq!(normal.mode(), Mode::Normal);
+    assert_eq!(normal.cursor_offset(), 1);
+    assert!(normal.selection().ranges.is_empty());
+}
+
+#[test]
+fn save_preserves_crlf_line_endings_byte_for_byte() {
+    let dir = TempDir::new("crlf-save");
+    let file = dir.file("crlf.txt");
+    fs::write(&file, "one\r\ntwo\r\n").unwrap();
+    let mut editor = Editor::open_file(&file).unwrap();
+    editor.set_mode(Mode::Insert);
+    editor.move_cursor(Motion::DocumentEnd, 1, false);
+    editor.insert_text("three");
+    editor.save().unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"one\r\ntwo\r\nthree");
+}

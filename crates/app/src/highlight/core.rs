@@ -1,6 +1,17 @@
+use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
+use std::sync::Arc;
 
-use super::*;
+use editor::{Editor, Version};
+use runtime::{
+    DocumentProvider as RuntimeDocumentProvider, HighlightBatch, PluginRuntime, RuntimeError,
+    SyntaxEdit, SyntaxService, SyntaxSession,
+};
+
+use crate::document::AppDocumentProvider;
+use crate::highlight::span::TokenSpan;
+use crate::highlight::{HighlightProvider, TokenClass};
 
 /// Plugin-runtime-backed highlight provider for the visible editor range.
 pub struct SyntaxHighlighter {

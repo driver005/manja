@@ -19,3 +19,7 @@ pub(crate) use stored::StoredLanguage;
 mod stored;
 pub(crate) use registry::LanguageRegistry;
 mod registry;
+
+#[cfg(test)]
+#[path = "../tests/registry.rs"]
+mod tests;

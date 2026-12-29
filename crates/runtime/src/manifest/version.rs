@@ -1,4 +1,4 @@
-use super::*;
+use abi::PluginAbi;
 
 /// Small semver/API-version checker. Kept in an impl to avoid free functions.
 pub(super) struct VersionCheck;

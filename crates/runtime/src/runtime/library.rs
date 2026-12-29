@@ -45,3 +45,7 @@ impl PluginLibrary {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/library.rs"]
+mod tests;

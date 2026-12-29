@@ -55,9 +55,6 @@ impl<'a> RustEmitter<'a> {
 
             mod glue;
             pub use glue::*;
-
-            #[cfg(test)]
-            mod tests;
         };
         let types_tokens = quote! {
             #[allow(unused_imports)]

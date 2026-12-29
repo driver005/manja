@@ -156,3 +156,7 @@ pub(crate) use text::HostText;
 mod text;
 pub(crate) use resolver::HostRuntimeResolver;
 mod resolver;
+
+#[cfg(test)]
+#[path = "../tests/binding.rs"]
+mod tests;

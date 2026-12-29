@@ -51,3 +51,7 @@ pub use session::SyntaxSession;
 mod session;
 use collector::HighlightCollector;
 mod collector;
+
+#[cfg(test)]
+#[path = "../tests/collector.rs"]
+mod tests;

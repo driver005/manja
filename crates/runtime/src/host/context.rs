@@ -1,6 +1,15 @@
-use std::sync::OnceLock;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, OnceLock, Weak};
 
-use super::*;
+use abi::{
+    HostGlue, HostHandler, ManjaHostApiV1, ManjaLanguageDescriptorV1, ManjaStatus, ManjaString,
+    ManjaSyntaxServiceV1,
+};
+
+use crate::abi::{AbiReader, SyntaxServiceReader};
+use crate::language::StoredLanguage;
+
+use super::{LogEntry, ServiceEntry, SharedHostState};
 
 /// Per-plugin host context stored behind the C ABI `host` pointer.
 pub(crate) struct HostContext {

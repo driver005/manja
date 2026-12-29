@@ -1,4 +1,9 @@
-use super::*;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use abi::{ManjaHostApiV1, ManjaSyntaxServiceV1};
+
+use super::HostContext;
 
 /// Registered syntax service plus its stable host API.
 pub(crate) struct ServiceEntry {

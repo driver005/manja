@@ -422,7 +422,7 @@ impl Shell {
     ) -> bool {
         match command {
             command @ (AppCommand::Editor(_) | AppCommand::AppendAfterCursor) => {
-                keymap::execute_on_editor(&mut self.editor, &command);
+                command.execute_on_editor(&mut self.editor);
                 self.sync_cursor_visible();
                 true
             }
@@ -507,7 +507,7 @@ impl Shell {
             cx.notify();
             return;
         }
-        let Some(command) = keymap::map_key(self.editor.mode(), &input) else {
+        let Some(command) = keymap::Keymap::map(self.editor.mode(), &input) else {
             return;
         };
         self.ime_preview = None;
