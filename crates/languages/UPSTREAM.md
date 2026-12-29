@@ -1,16 +1,23 @@
 # languages upstream and license notes
 
 First-party source in this crate is licensed GPL-3.0-or-later, matching the
-workspace. The crate has no runtime dependencies.
+workspace. The crate depends on `wrapper` for the C ABI layout and on the
+pinned official tree-sitter grammar crates so each Rust plugin descriptor's
+`get_grammar` C ABI callback returns that grammar's official `TSLanguage*`
+pointer. It does not depend on the runtime, syntax, app, or GPUI.
 
 The query files under `assets/queries/` are unmodified copies of query files
 from the official `tree-sitter-*` grammar crates/repositories listed below.
 Each query is MIT-licensed; the corresponding upstream license text is bundled
 under `assets/licenses/`. The `QuerySource` value attached to every bundled
 query in `src/builtin.rs` records the same repository, crate version, commit,
-upstream path, SPDX identifier, and local license file, and the test suite
-asserts that every query source carries that provenance and compiles against
-its grammar.
+upstream path, SPDX identifier, and local license file. The same file builds one
+static `ManjaPluginDescriptorV1` (`language.<id>`) and one static
+`ManjaLanguageDescriptorV1` per built-in language; activation registers that
+language descriptor through the host API. The test suite asserts that every
+descriptor string and provenance record is valid and that every bundled query
+compiles against the grammar returned by its descriptor's `get_grammar`
+callback.
 
 ## Bundled query assets
 
@@ -51,8 +58,11 @@ Per-language query files and upstream paths:
 
 ## Grammar crates
 
-`languages` does not link tree-sitter grammars; its dev-dependencies use
-the exact grammar crate versions in the table above (plus
-`tree-sitter = 0.25.10` and `tree-sitter-highlight = 0.25.10`) only to compile
-and test every bundled query. `syntax` maps grammar keys to the official
-grammar crates; see `crates/syntax/UPSTREAM.md`.
+`languages` depends on the exact official grammar crate versions in the table
+above so each built-in language plugin can expose the grammar's official
+`TSLanguage*` pointer from its `ManjaLanguageDescriptorV1::get_grammar`
+callback. `tree-sitter = 0.25.10` and `tree-sitter-highlight = 0.25.10` are
+dev-dependencies used only to validate grammar ABI version 15 and compile every
+bundled query in tests. All grammar crates are expected to match
+`MANJA_GRAMMAR_ABI_VERSION` (15); see `crates/syntax/UPSTREAM.md` for syntax
+crate notes.

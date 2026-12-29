@@ -1,18 +1,28 @@
-//! Data-only language definitions and bundled query assets for Manja.
+//! FFI plugin descriptors and bundled query assets for Manja's built-in
+//! languages.
 //!
-//! This crate contains no editor, UI, or tree-sitter runtime dependencies. It
-//! describes built-in languages (identifiers, file associations, comment
-//! tokens, bracket pairs, and query sources with provenance) and exposes a
-//! lookup registry. Grammar handles live in `syntax`, which maps each
-//! definition's [`LanguageDefinition::grammar`] key to an official
-//! `tree-sitter-*` grammar crate.
+//! Each built-in language is described by a static
+//! [`ManjaPluginDescriptorV1`](wrapper::ManjaPluginDescriptorV1) with plugin ID
+//! `language.<id>`. Activating a plugin registers its static
+//! [`ManjaLanguageDescriptorV1`](wrapper::ManjaLanguageDescriptorV1) through
+//! the host's `register_language` callback. Grammar callbacks return the
+//! official `tree-sitter-*` language pointers for the pinned grammar crates.
 //!
 //! Query files under `assets/queries/` are byte-for-byte copies of the
 //! upstream files listed in `UPSTREAM.md` and keep their MIT notices under
-//! `assets/licenses/`.
+//! `assets/licenses/`. Rust-side provenance lives in [`QuerySource`] and
+//! [`QuerySet`].
+//!
+//! `markdown_inline` is an injection-only language. It has a plugin and
+//! descriptor so the host can look it up by ID, but no extensions or file
+//! names and is excluded from [`BuiltinLanguagePlugins::user_languages`]. The
+//! C ABI has no hidden flag; detection must index only extensions/filenames
+//! and user-facing pickers should use the user-selectable list or
+//! [`BuiltinLanguagePlugins::is_hidden`].
 
 mod builtin;
 mod definition;
+mod grammar;
 
-pub use builtin::{BUILTIN_DEFINITIONS, builtin_registry, detect_language, find_definition};
-pub use definition::{BracketPair, LanguageDefinition, LanguageRegistry, QuerySet, QuerySource};
+pub use builtin::{BuiltinLanguagePlugins, BuiltinLanguageRegistry};
+pub use definition::{QuerySet, QuerySource};
