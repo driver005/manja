@@ -20,6 +20,99 @@ import (
 	"github.com/driver005/manja/pkg/extension"
 )
 
+type routeDemoExtension struct{}
+
+func (routeDemoExtension) Descriptor() extension.Descriptor {
+	return extension.Descriptor{
+		ID: "route-demo", Name: "Route demo", Description: "Test extension routes and nav items.",
+		Version: "1.0.0", DefaultEnabled: true,
+	}
+}
+
+func (routeDemoExtension) Register(reg *extension.Registrar, _ extension.Deps) error {
+	if err := reg.AddNavItem(extension.NavItem{ID: "ping", Label: "Route demo", Href: "/ext/route-demo/ping", Icon: "clock"}); err != nil {
+		return err
+	}
+	if err := reg.AddRoute(extension.Route{Method: http.MethodGet, Path: "/ping", Handler: func(w http.ResponseWriter, r *http.Request) {
+		info, ok := extension.RequestInfoFromContext(r.Context())
+		if !ok || info.WorkspaceID == "" {
+			http.Error(w, "missing request info", http.StatusInternalServerError)
+			return
+		}
+		_, _ = fmt.Fprintf(w, "pong %s", info.WorkspaceID)
+	}}); err != nil {
+		return err
+	}
+	return reg.AddRoute(extension.Route{Method: http.MethodPost, Path: "/echo", Handler: func(w http.ResponseWriter, r *http.Request) {
+		_, _ = fmt.Fprintf(w, "posted:%s", r.PostFormValue("name"))
+	}})
+}
+
+func TestHTTPExtensionRouteGatingAndNav(t *testing.T) {
+	pool := testPool(t)
+	st := store.New(pool)
+	registry, err := extension.NewRegistry([]extension.Extension{routeDemoExtension{}}, extensionhost.NewHost(st).Deps())
+	if err != nil {
+		t.Fatalf("build registry: %v", err)
+	}
+	handler, err := webapp.New(st, webapp.Options{Extensions: registry})
+	if err != nil {
+		t.Fatalf("build web server: %v", err)
+	}
+	server := httptest.NewServer(handler.Handler())
+	defer server.Close()
+
+	client := newHTTPClient(t)
+	identity := signup(t, server.URL, client, st, "Route Owner",
+		fmt.Sprintf("routes-%d@manja.test", time.Now().UnixNano()), "Route Co", "test-password")
+	_, dashboard := getPage(t, client, server.URL+"/dashboard")
+	csrf := csrfFromBody(t, dashboard)
+	if !strings.Contains(dashboard, `href="/ext/route-demo/ping"`) || !strings.Contains(dashboard, "Route demo") {
+		t.Fatalf("enabled extension nav item missing from sidebar")
+	}
+
+	// Authenticated GET route receives trusted workspace metadata.
+	resp, body := getPage(t, client, server.URL+"/ext/route-demo/ping")
+	if resp.StatusCode != http.StatusOK || body != "pong "+identity.Workspace.ID {
+		t.Fatalf("GET extension route = %d %q", resp.StatusCode, body)
+	}
+	// Anonymous requests are redirected to login and never reach the handler.
+	anonymous := newHTTPClient(t)
+	_, anonBody := getPage(t, anonymous, server.URL+"/ext/route-demo/ping")
+	if strings.Contains(anonBody, "pong ") {
+		t.Fatalf("anonymous request reached the extension route handler")
+	}
+	// Mutating routes require CSRF; valid tokens reach the handler.
+	resp, _ = postForm(t, client, server.URL+"/ext/route-demo/echo", url.Values{"name": {"no-token"}})
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("extension POST without CSRF returned %d, want 400", resp.StatusCode)
+	}
+	resp, body = postForm(t, client, server.URL+"/ext/route-demo/echo", url.Values{"csrf_token": {csrf}, "name": {"hello"}})
+	if resp.StatusCode != http.StatusOK || body != "posted:hello" {
+		t.Fatalf("extension POST with CSRF = %d %q", resp.StatusCode, body)
+	}
+	// Disabling the extension hides its nav item and blocks all its routes.
+	resp, body = postForm(t, client, server.URL+"/settings/extensions/route-demo", url.Values{"csrf_token": {csrf}})
+	if resp.StatusCode != http.StatusOK || !strings.Contains(body, "Extension disabled.") {
+		t.Fatalf("disable route-demo failed: status=%d", resp.StatusCode)
+	}
+	if strings.Contains(body, `href="/ext/route-demo/ping"`) {
+		t.Fatalf("disabled extension nav item still rendered in settings response layout")
+	}
+	resp, _ = getPage(t, client, server.URL+"/ext/route-demo/ping")
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("disabled extension GET returned %d, want 404", resp.StatusCode)
+	}
+	resp, _ = postForm(t, client, server.URL+"/ext/route-demo/echo", url.Values{"csrf_token": {csrf}, "name": {"blocked"}})
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("disabled extension POST returned %d, want 404", resp.StatusCode)
+	}
+	_, dashboard = getPage(t, client, server.URL+"/dashboard")
+	if strings.Contains(dashboard, `href="/ext/route-demo/ping"`) {
+		t.Fatalf("disabled extension nav item still in sidebar")
+	}
+}
+
 func TestHTTPExtensionsAndOutbox(t *testing.T) {
 	pool := testPool(t)
 	st := store.New(pool)

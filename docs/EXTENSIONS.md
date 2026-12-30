@@ -114,7 +114,7 @@ TEST_DATABASE_URL='postgres://manja:manja@localhost:5432/manja_test?sslmode=disa
   go test ./... -count=1
 ```
 
-Coverage includes registry validation/freezing, duplicate detection, route/method normalization, wildcard handlers, host service idempotency, workspace toggles, CSRF on toggles, widget visibility, and event delivery through the real outbox. The Playwright workflow toggles `stale-deals`, enables `won-kickoff`, moves an opportunity to Closed Won, and waits for the dispatcher-created note.
+Coverage includes registry validation/freezing, duplicate detection, route/method normalization, wildcard handlers, host service idempotency, workspace toggles, CSRF on toggles, widget visibility, event delivery through the real outbox, and route gating (authentication, trusted request metadata, CSRF on mutations, disable → 404, and sidebar nav visibility). The Playwright workflow toggles `stale-deals`, enables `won-kickoff`, moves an opportunity to Closed Won, and waits for the dispatcher-created note.
 
 ## Current limits
 
