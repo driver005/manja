@@ -85,27 +85,37 @@ async function main() {
     page.on("pageerror", (error) => errors.push(`demo pageerror: ${error.message}`));
 
     await page.goto(`${BASE_URL}/login`);
-    await page.fill("#login-email", "demo@manja.app");
+    if (SCREENSHOT_DIR) {
+      fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+      await page.waitForTimeout(500); // let the showcase entrance settle before capturing
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, "login.png"), fullPage: true });
+    }
+
     await page.fill("#login-password", "definitely-wrong");
+    const passwordToggle = page.locator('[data-password-toggle="#login-password"]');
+    await passwordToggle.click();
+    check((await page.getAttribute("#login-password", "type")) === "text", "password toggle should reveal the password");
+    check((await passwordToggle.innerText()).trim() === "Hide", "password toggle should switch its label to Hide");
+    await passwordToggle.click();
+    check((await page.getAttribute("#login-password", "type")) === "password", "password toggle should mask the password again");
+    check((await passwordToggle.innerText()).trim() === "Show", "password toggle should switch its label back to Show");
+
+    await page.fill("#login-email", "demo@manja.app");
     await page.locator(".auth-form button[type=submit]").click();
     await page.locator(".alert-error").waitFor();
     check((await page.locator(".alert-error").innerText()).includes("Incorrect email or password"), "invalid login should show a generic error");
     check(new URL(page.url()).pathname === "/login", "invalid login should stay on /login");
 
-    if (SCREENSHOT_DIR) {
-      fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
-      await page.screenshot({ path: path.join(SCREENSHOT_DIR, "login.png"), fullPage: true });
-    }
-
     await page.fill("#login-password", "manja-demo");
     await page.locator(".auth-form button[type=submit]").click();
     await page.waitForURL((url) => url.pathname === "/dashboard");
-    await page.locator("h1").filter({ hasText: "Jordan Lee" }).waitFor();
+    await page.locator("h1").filter({ hasText: "Jordan" }).waitFor();
     check((await page.title()).includes("Dashboard"), "dashboard title mismatch");
     await assertNoPageOverflow(page, "dashboard", layoutFailures);
     if (SCREENSHOT_DIR) {
       // A taller viewport keeps the fixed sidebar intact and fits the full dashboard.
       await page.setViewportSize({ width: 1440, height: 1400 });
+      await page.waitForTimeout(600); // wait for the short dashboard entrance to finish
       await page.screenshot({ path: path.join(SCREENSHOT_DIR, "dashboard.png"), fullPage: false });
       await page.setViewportSize(VIEWPORT);
     }
@@ -182,7 +192,7 @@ async function main() {
     await app.fill("#signup-password", password);
     await pathIs(app, /^\/dashboard$/, () => app.locator(".auth-form button[type=submit]").click());
     await waitFlash(app, "Welcome to Manja CRM");
-    check(await app.locator("h1").filter({ hasText: "Nadia Hassan" }).isVisible(), "new workspace greeting should use signup name");
+    check(await app.locator("h1").filter({ hasText: "Nadia" }).isVisible(), "new workspace greeting should use signup name");
     notes.push("signup created a fresh workspace and authenticated the owner");
 
     // Create company
@@ -361,7 +371,7 @@ async function main() {
     const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
     const m = await mobile.newPage();
     await login(m, "demo@manja.app", "manja-demo");
-    await m.locator("h1").filter({ hasText: "Jordan Lee" }).waitFor();
+    await m.locator("h1").filter({ hasText: "Jordan" }).waitFor();
     await assertNoPageOverflow(m, "mobile dashboard", layoutFailures);
     await m.locator("[data-sidebar-toggle]").click();
     await m.locator("#sidebar.open").waitFor();

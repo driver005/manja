@@ -52,6 +52,20 @@ func TestFormatMoney(t *testing.T) {
 	}
 }
 
+func TestFirstName(t *testing.T) {
+	cases := map[string]string{
+		"Jordan Lee":       "Jordan",
+		"  Nadia  Hassan ": "Nadia",
+		"maya":             "maya",
+		"":                 "",
+	}
+	for input, want := range cases {
+		if got := firstName(input); got != want {
+			t.Errorf("firstName(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestInitials(t *testing.T) {
 	cases := map[string]string{
 		"Jordan Lee":      "JL",

@@ -34,7 +34,7 @@
 {{if eq .View "board"}}
 <div class="board" data-board>
   {{range .Columns}}
-  <section class="board-col" data-stage-id="{{.Stage.ID}}">
+  <section class="board-col {{stageClass .Stage.Color}}" data-stage-id="{{.Stage.ID}}">
     <header class="board-col-head">
       <div class="board-col-title">
         <i class="stage-dot {{stageClass .Stage.Color}}"></i>
@@ -45,7 +45,7 @@
     </header>
     <div class="board-drop" data-stage-id="{{.Stage.ID}}" data-stage-name="{{.Stage.Name}}">
       {{range .Opportunities}}
-      <article class="deal-card{{if or .StageIsWon .StageIsLost}} deal-card-closed{{end}}" draggable="true" data-opp-id="{{.ID}}" data-stage-id="{{.StageID}}" tabindex="0">
+      <article class="deal-card {{stageClass .StageColor}}{{if or .StageIsWon .StageIsLost}} deal-card-closed{{end}}" draggable="true" data-opp-id="{{.ID}}" data-stage-id="{{.StageID}}" tabindex="0">
         <a class="deal-title" href="/opportunities/{{.ID}}">{{.Name}}</a>
         <p class="deal-company">{{icon "building"}}{{if .CompanyName}}{{.CompanyName}}{{else}}No company{{end}}</p>
         <div class="deal-foot">

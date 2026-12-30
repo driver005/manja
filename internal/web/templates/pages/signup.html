@@ -28,7 +28,11 @@
   </div>
   <div class="field">
     <label for="signup-password">Password</label>
-    <input id="signup-password" name="password" type="password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" maxlength="256" required>
+    <div class="input-icon-wrap has-toggle">
+      {{icon "lock"}}
+      <input id="signup-password" name="password" type="password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" maxlength="256" required>
+      <button class="password-toggle" type="button" data-password-toggle="#signup-password" aria-label="Show password" aria-pressed="false">Show</button>
+    </div>
     <span class="field-hint">Use a password manager or a unique passphrase.</span>
   </div>
   <button class="btn btn-primary btn-lg btn-block" type="submit">Create workspace {{icon "arrow-right"}}</button>

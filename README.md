@@ -16,7 +16,7 @@ A focused, working CRM written in Go. Manage companies, people, opportunities, n
 - **Tasks** — create tasks linked to a record, set due dates, complete/reopen, delete, and filter by open/completed/all. Overdue tasks are highlighted on the dashboard.
 - **Dashboard** — open pipeline, won-this-quarter value, active company and people counts, task reminders, recent opportunities, pipeline overview, and recent activity.
 - **Settings** — rename your account/workspace and add new pipeline stages.
-- **Responsive UI** — server-rendered HTML, hand-written CSS, a small amount of vanilla JavaScript, self-hosted Inter font, no frontend build step, no Node runtime.
+- **Responsive UI** — server-rendered HTML, hand-written CSS, a small amount of vanilla JavaScript, self-hosted Geist + Instrument Serif typography, no frontend build step, no Node runtime.
 - **Operations** — single Go binary with embedded templates/assets/migrations, health endpoint, Docker Compose, graceful shutdown, structured request logs.
 
 | Pipeline board | Tasks |

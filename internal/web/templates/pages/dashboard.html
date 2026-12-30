@@ -2,7 +2,7 @@
 <div class="page-head dashboard-head">
   <div>
     <p class="eyebrow">{{.Today}}</p>
-    <h1>{{.Greeting}}, {{.Auth.Name}}.</h1>
+    <h1>{{.Greeting}}, <em>{{firstName .Auth.Name}}</em>.</h1>
     <p class="page-sub">Here is what is moving across {{.Auth.Workspace}} today.</p>
   </div>
   <div class="page-actions">

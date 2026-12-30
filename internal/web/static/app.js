@@ -76,6 +76,25 @@
     }, 4600);
   }
 
+  /* ---------- Password visibility ---------- */
+  $$("[data-password-toggle]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const input = $(button.dataset.passwordToggle);
+      if (!input) return;
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      button.textContent = show ? "Hide" : "Show";
+      button.setAttribute("aria-pressed", show ? "true" : "false");
+      button.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      input.focus({ preventScroll: true });
+      try {
+        input.setSelectionRange(input.value.length, input.value.length);
+      } catch (_) {
+        /* some input types do not support selection ranges */
+      }
+    });
+  });
+
   /* ---------- Auto-submit sort selects ---------- */
   $$("select[data-auto-submit]").forEach((select) => {
     select.addEventListener("change", () => {

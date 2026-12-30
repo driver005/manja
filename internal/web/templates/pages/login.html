@@ -23,9 +23,10 @@
   </div>
   <div class="field">
     <label for="login-password">Password</label>
-    <div class="input-icon-wrap">
+    <div class="input-icon-wrap has-toggle">
       {{icon "lock"}}
       <input id="login-password" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+      <button class="password-toggle" type="button" data-password-toggle="#login-password" aria-label="Show password" aria-pressed="false">Show</button>
     </div>
   </div>
   <button class="btn btn-primary btn-lg btn-block" type="submit">Sign in {{icon "arrow-right"}}</button>

@@ -382,6 +382,7 @@ func templateFuncs() template.FuncMap {
 		"formatTimeAgo":    formatTimeAgo,
 		"dateInput":        dateInput,
 		"initials":         initials,
+		"firstName":        firstName,
 		"stageClass":       stageClass,
 		"activityIcon":     activityIcon,
 		"activityTone":     activityTone,
@@ -494,6 +495,14 @@ func initials(name string) string {
 		out += strings.ToUpper(string(last[0]))
 	}
 	return out
+}
+
+func firstName(name string) string {
+	fields := strings.Fields(strings.TrimSpace(name))
+	if len(fields) == 0 {
+		return name
+	}
+	return fields[0]
 }
 
 func stageClass(color string) string {
