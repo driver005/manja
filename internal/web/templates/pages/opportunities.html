@@ -9,6 +9,14 @@
     <div class="segmented" role="group" aria-label="View">
       <a class="segmented-item{{if eq .View "board"}} active{{end}}" href="/opportunities?view=board{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Board view">{{icon "kanban"}} Board</a>
       <a class="segmented-item{{if eq .View "table"}} active{{end}}" href="/opportunities?view=table{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Table view">{{icon "list"}} Table</a>
+      <a class="segmented-item{{if eq .View "calendar"}} active{{end}}" href="/opportunities?view=calendar{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Calendar view">{{icon "calendar"}} Calendar</a>
+    </div>
+    <div class="dropdown dropdown-end">
+      <div tabindex="0" role="button" class="btn btn-secondary">{{icon "download"}} CSV {{icon "chevron-down"}}</div>
+      <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box z-10 w-56 p-2 shadow-lg border border-base-300">
+        <li><a href="/opportunities/export.csv{{if .Search}}?search={{.Search}}{{end}}">{{icon "download"}} Export current list</a></li>
+        <li><a href="/opportunities/import">{{icon "upload"}} Import from CSV</a></li>
+      </ul>
     </div>
     <a class="btn btn-primary" href="/opportunities/new">{{icon "plus"}} New opportunity</a>
   </div>
@@ -31,7 +39,56 @@
   </div>
 </div>
 
-{{if eq .View "board"}}
+{{if eq .View "calendar"}}
+<section class="card calendar-card">
+  <header class="calendar-toolbar">
+    <div class="calendar-toolbar-title">
+      <h2>{{.Calendar.MonthLabel}}</h2>
+      <span class="badge badge-soft badge-neutral">{{.Total}} {{if eq .Total 1}}deal{{else}}deals{{end}}</span>
+    </div>
+    <div class="join">
+      <a class="btn btn-sm join-item" href="/opportunities?view=calendar&amp;month={{.Calendar.PrevMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Previous month">{{icon "chevron-left"}} Prev</a>
+      <a class="btn btn-sm join-item" href="/opportunities?view=calendar&amp;month={{.Calendar.CurrentMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}">Today</a>
+      <a class="btn btn-sm join-item" href="/opportunities?view=calendar&amp;month={{.Calendar.NextMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Next month">Next {{icon "chevron-right"}}</a>
+    </div>
+  </header>
+  <div class="calendar-scroll">
+    <div class="calendar-grid">
+      <div class="calendar-weekdays" aria-hidden="true">
+        <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+      </div>
+      {{range .Calendar.Weeks}}
+      <div class="calendar-week">
+        {{range .}}
+        <div class="calendar-day{{if not .InMonth}} is-outside{{end}}{{if .IsToday}} is-today{{end}}">
+          <div class="calendar-day-head">
+            <span class="calendar-day-number">{{.Day}}</span>
+            {{if .IsToday}}<span class="badge badge-primary badge-xs">Today</span>{{end}}
+          </div>
+          <div class="calendar-day-deals">
+            {{range .Opportunities}}
+            <a class="calendar-deal {{stageClass .StageColor}}" href="/opportunities/{{.ID}}" title="{{.Name}} — {{formatMoney .Amount .Currency}}">
+              <span class="calendar-deal-name">{{.Name}}</span>
+              <span class="calendar-deal-meta">{{formatMoney .Amount .Currency}}</span>
+            </a>
+            {{end}}
+          </div>
+        </div>
+        {{end}}
+      </div>
+      {{end}}
+    </div>
+  </div>
+  {{if .Calendar.Undated}}
+  <footer class="calendar-undated">
+    <span class="calendar-undated-label">No close date</span>
+    <div class="calendar-undated-list">
+      {{range .Calendar.Undated}}<a class="badge badge-soft badge-neutral" href="/opportunities/{{.ID}}">{{.Name}}</a>{{end}}
+    </div>
+  </footer>
+  {{end}}
+</section>
+{{else if eq .View "board"}}
 <div class="board" data-board>
   {{range .Columns}}
   <section class="board-col {{stageClass .Stage.Color}}" data-stage-id="{{.Stage.ID}}">

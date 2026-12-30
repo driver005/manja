@@ -14,7 +14,7 @@
 </div>
 
 {{if .Errors.form}}
-<div class="alert alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.Errors.form}}</span></div>
+<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.Errors.form}}</span></div>
 {{end}}
 
 <form class="card form-card" method="post" action="{{.ActionURL}}" novalidate>
@@ -27,12 +27,12 @@
     <div class="form-grid">
       <div class="field field-span-2{{if .Errors.name}} has-error{{end}}">
         <label for="opp-name">Opportunity name <span class="required">*</span></label>
-        <input id="opp-name" name="name" type="text" value="{{.Form.Name}}" placeholder="Acme fleet expansion" maxlength="180" autofocus required>
+        <input class="input w-full" id="opp-name" name="name" type="text" value="{{.Form.Name}}" placeholder="Acme fleet expansion" maxlength="180" autofocus required>
         {{if .Errors.name}}<span class="field-error">{{.Errors.name}}</span>{{end}}
       </div>
       <div class="field{{if .Errors.stage_id}} has-error{{end}}">
         <label for="opp-stage">Pipeline stage <span class="required">*</span></label>
-        <select id="opp-stage" name="stage_id" required>
+        <select class="select w-full" id="opp-stage" name="stage_id" required>
           <option value="">Choose a stage…</option>
           {{$stage := .Form.StageID}}
           {{range .Stages}}<option value="{{.ID}}"{{if eq .ID $stage}} selected{{end}}>{{.Name}}</option>{{end}}
@@ -41,17 +41,17 @@
       </div>
       <div class="field{{if .Errors.close_date}} has-error{{end}}">
         <label for="opp-close-date">Expected close date</label>
-        <input id="opp-close-date" name="close_date" type="date" value="{{.Form.CloseDate}}">
+        <input class="input w-full" id="opp-close-date" name="close_date" type="date" value="{{.Form.CloseDate}}">
         {{if .Errors.close_date}}<span class="field-error">{{.Errors.close_date}}</span>{{end}}
       </div>
       <div class="field{{if .Errors.amount}} has-error{{end}}">
         <label for="opp-amount">Amount</label>
-        <input id="opp-amount" name="amount" type="text" inputmode="decimal" value="{{.Form.Amount}}" placeholder="0.00" autocomplete="off">
+        <input class="input w-full" id="opp-amount" name="amount" type="text" inputmode="decimal" value="{{.Form.Amount}}" placeholder="0.00" autocomplete="off">
         {{if .Errors.amount}}<span class="field-error">{{.Errors.amount}}</span>{{else}}<span class="field-hint">Use numbers only, for example 185000 or 185,000.50.</span>{{end}}
       </div>
       <div class="field{{if .Errors.currency}} has-error{{end}}">
         <label for="opp-currency">Currency</label>
-        <select id="opp-currency" name="currency">
+        <select class="select w-full" id="opp-currency" name="currency">
           {{$currency := .Form.Currency}}
           {{range .Currencies}}<option value="{{.}}"{{if eq . $currency}} selected{{end}}>{{.}}</option>{{end}}
         </select>
@@ -68,7 +68,7 @@
     <div class="form-grid">
       <div class="field">
         <label for="opp-company">Company</label>
-        <select id="opp-company" name="company_id">
+        <select class="select w-full" id="opp-company" name="company_id">
           <option value="">No company</option>
           {{$company := .Form.CompanyID}}
           {{range .Companies}}<option value="{{.ID}}"{{if eq .ID $company}} selected{{end}}>{{.Name}}</option>{{end}}
@@ -76,7 +76,7 @@
       </div>
       <div class="field">
         <label for="opp-contact">Primary contact</label>
-        <select id="opp-contact" name="contact_id">
+        <select class="select w-full" id="opp-contact" name="contact_id">
           <option value="">No primary contact</option>
           {{$contact := .Form.ContactID}}
           {{range .People}}<option value="{{.ID}}"{{if eq .ID $contact}} selected{{end}}>{{.Name}}</option>{{end}}
@@ -93,10 +93,12 @@
     </div>
     <div class="field{{if .Errors.description}} has-error{{end}}">
       <label for="opp-description">Description</label>
-      <textarea id="opp-description" name="description" rows="5" maxlength="5000" placeholder="What is included, what is the buying process, and what needs to happen next?">{{.Form.Description}}</textarea>
+      <textarea class="textarea w-full" id="opp-description" name="description" rows="5" maxlength="5000" placeholder="What is included, what is the buying process, and what needs to happen next?">{{.Form.Description}}</textarea>
       {{if .Errors.description}}<span class="field-error">{{.Errors.description}}</span>{{end}}
     </div>
   </div>
+
+  {{template "custom-fields-form" .CustomFields}}
 
   <div class="form-actions">
     <a class="btn btn-ghost" href="{{.CancelURL}}">Cancel</a>

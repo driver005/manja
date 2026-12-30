@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -81,6 +82,7 @@ type Company struct {
 	City         string
 	Country      string
 	Description  string
+	CustomFields map[string]any
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 	PeopleCount  int
@@ -88,19 +90,20 @@ type Company struct {
 }
 
 type Person struct {
-	ID          string
-	FirstName   string
-	LastName    string
-	Email       string
-	Phone       string
-	JobTitle    string
-	CompanyID   string
-	CompanyName string
-	City        string
-	Country     string
-	Description string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	ID           string
+	FirstName    string
+	LastName     string
+	Email        string
+	Phone        string
+	JobTitle     string
+	CompanyID    string
+	CompanyName  string
+	City         string
+	Country      string
+	Description  string
+	CustomFields map[string]any
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 func (p Person) FullName() string {
@@ -108,26 +111,27 @@ func (p Person) FullName() string {
 }
 
 type Opportunity struct {
-	ID          string
-	Name        string
-	CompanyID   string
-	CompanyName string
-	ContactID   string
-	ContactName string
-	StageID     string
-	StageName   string
-	StageColor  string
-	StageIsWon  bool
-	StageIsLost bool
-	OwnerID     string
-	OwnerName   string
-	Amount      float64
-	Currency    string
-	CloseDate   *time.Time
-	Description string
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
-	ClosedAt    *time.Time
+	ID           string
+	Name         string
+	CompanyID    string
+	CompanyName  string
+	ContactID    string
+	ContactName  string
+	StageID      string
+	StageName    string
+	StageColor   string
+	StageIsWon   bool
+	StageIsLost  bool
+	OwnerID      string
+	OwnerName    string
+	Amount       float64
+	Currency     string
+	CloseDate    *time.Time
+	Description  string
+	CustomFields map[string]any
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	ClosedAt     *time.Time
 }
 
 type Note struct {
@@ -230,6 +234,31 @@ func nullableID(id string) any {
 		return nil
 	}
 	return id
+}
+
+func customFieldsParam(fields map[string]any) ([]byte, error) {
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		return nil, fmt.Errorf("encode custom fields: %w", err)
+	}
+	return raw, nil
+}
+
+func decodeCustomFields(raw []byte) (map[string]any, error) {
+	fields := map[string]any{}
+	if len(raw) == 0 {
+		return fields, nil
+	}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, fmt.Errorf("decode custom fields: %w", err)
+	}
+	if fields == nil {
+		fields = map[string]any{}
+	}
+	return fields, nil
 }
 
 func isUniqueViolation(err error) bool {

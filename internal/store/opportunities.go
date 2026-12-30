@@ -11,14 +11,15 @@ import (
 )
 
 type OpportunityInput struct {
-	Name        string
-	CompanyID   string
-	ContactID   string
-	StageID     string
-	Amount      float64
-	Currency    string
-	CloseDate   *time.Time
-	Description string
+	Name         string
+	CompanyID    string
+	ContactID    string
+	StageID      string
+	Amount       float64
+	Currency     string
+	CloseDate    *time.Time
+	Description  string
+	CustomFields map[string]any
 }
 
 type OpportunityFilter struct {
@@ -35,7 +36,7 @@ const opportunityColumns = `
 	o.stage_id::text, s.name, s.color, s.is_won, s.is_lost,
 	COALESCE(o.owner_id::text, ''), COALESCE(u.name, ''),
 	o.amount::float8, o.currency, o.close_date, o.description,
-	o.created_at, o.updated_at, o.closed_at`
+	o.created_at, o.updated_at, o.closed_at, o.custom_fields`
 
 const opportunityFrom = `
 	FROM opportunities o
@@ -46,6 +47,7 @@ const opportunityFrom = `
 
 func scanOpportunity(row rowScanner) (Opportunity, error) {
 	var o Opportunity
+	var rawFields []byte
 	err := row.Scan(
 		&o.ID, &o.Name,
 		&o.CompanyID, &o.CompanyName,
@@ -53,8 +55,12 @@ func scanOpportunity(row rowScanner) (Opportunity, error) {
 		&o.StageID, &o.StageName, &o.StageColor, &o.StageIsWon, &o.StageIsLost,
 		&o.OwnerID, &o.OwnerName,
 		&o.Amount, &o.Currency, &o.CloseDate, &o.Description,
-		&o.CreatedAt, &o.UpdatedAt, &o.ClosedAt,
+		&o.CreatedAt, &o.UpdatedAt, &o.ClosedAt, &rawFields,
 	)
+	if err != nil {
+		return o, err
+	}
+	o.CustomFields, err = decodeCustomFields(rawFields)
 	return o, err
 }
 
@@ -160,13 +166,17 @@ func (s *Store) CreateOpportunity(ctx context.Context, workspaceID, actorID stri
 		in.Currency = "USD"
 	}
 
+	customFields, err := customFieldsParam(in.CustomFields)
+	if err != nil {
+		return "", err
+	}
 	var id string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO opportunities (workspace_id, name, company_id, contact_id, stage_id, owner_id, amount, currency, close_date, description, created_by, closed_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $6, CASE WHEN $11 OR $12 THEN now() ELSE NULL END)
+		INSERT INTO opportunities (workspace_id, name, company_id, contact_id, stage_id, owner_id, amount, currency, close_date, description, custom_fields, created_by, closed_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $6, CASE WHEN $12 OR $13 THEN now() ELSE NULL END)
 		RETURNING id::text`,
 		workspaceID, in.Name, nullableID(in.CompanyID), nullableID(in.ContactID), in.StageID, actorID,
-		in.Amount, in.Currency, in.CloseDate, in.Description, stage.IsWon, stage.IsLost,
+		in.Amount, in.Currency, in.CloseDate, in.Description, string(customFields), stage.IsWon, stage.IsLost,
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("create opportunity: %w", err)
@@ -224,14 +234,18 @@ func (s *Store) UpdateOpportunity(ctx context.Context, workspaceID, actorID, id 
 		in.Currency = "USD"
 	}
 
+	customFields, err := customFieldsParam(in.CustomFields)
+	if err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `
 		UPDATE opportunities
 		SET name = $3, company_id = $4, contact_id = $5, stage_id = $6, amount = $7, currency = $8,
-		    close_date = $9, description = $10, updated_at = now(),
-		    closed_at = CASE WHEN $11 OR $12 THEN COALESCE(closed_at, now()) ELSE NULL END
+		    close_date = $9, description = $10, custom_fields = $11::jsonb, updated_at = now(),
+		    closed_at = CASE WHEN $12 OR $13 THEN COALESCE(closed_at, now()) ELSE NULL END
 		WHERE id = $1 AND workspace_id = $2`,
 		id, workspaceID, in.Name, nullableID(in.CompanyID), nullableID(in.ContactID), in.StageID,
-		in.Amount, in.Currency, in.CloseDate, in.Description, stage.IsWon, stage.IsLost,
+		in.Amount, in.Currency, in.CloseDate, in.Description, string(customFields), stage.IsWon, stage.IsLost,
 	)
 	if err != nil {
 		return fmt.Errorf("update opportunity: %w", err)

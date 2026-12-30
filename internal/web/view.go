@@ -1,6 +1,10 @@
 package web
 
-import "github.com/driver005/manja/internal/store"
+import (
+	"time"
+
+	"github.com/driver005/manja/internal/store"
+)
 
 type AuthView struct {
 	Name      string
@@ -62,13 +66,38 @@ type CompanyForm struct {
 	Description string
 }
 
+type CustomFieldInput struct {
+	Key       string
+	Label     string
+	FieldType string
+	Options   []string
+	Value     string
+	Checked   bool
+	Error     string
+}
+
+type CustomFieldView struct {
+	Key    string
+	Label  string
+	Value  string
+	IsBool bool
+	IsTrue bool
+}
+
+type CustomFieldGroup struct {
+	EntityType  string
+	EntityLabel string
+	Fields      []store.CustomFieldDefinition
+}
+
 type CompanyFormPage struct {
 	Page
-	Form      CompanyForm
-	Errors    map[string]string
-	IsEdit    bool
-	ActionURL string
-	CancelURL string
+	Form         CompanyForm
+	Errors       map[string]string
+	IsEdit       bool
+	ActionURL    string
+	CancelURL    string
+	CustomFields []CustomFieldInput
 }
 
 type CompanyPage struct {
@@ -79,6 +108,7 @@ type CompanyPage struct {
 	Notes         []store.Note
 	Activities    []store.Activity
 	NoteError     string
+	CustomFields  []CustomFieldView
 }
 
 type PeoplePage struct {
@@ -103,12 +133,13 @@ type PersonForm struct {
 
 type PersonFormPage struct {
 	Page
-	Form      PersonForm
-	Errors    map[string]string
-	IsEdit    bool
-	ActionURL string
-	CancelURL string
-	Companies []store.Option
+	Form         PersonForm
+	Errors       map[string]string
+	IsEdit       bool
+	ActionURL    string
+	CancelURL    string
+	Companies    []store.Option
+	CustomFields []CustomFieldInput
 }
 
 type PersonPage struct {
@@ -118,6 +149,7 @@ type PersonPage struct {
 	Notes         []store.Note
 	Activities    []store.Activity
 	NoteError     string
+	CustomFields  []CustomFieldView
 }
 
 type OpportunityForm struct {
@@ -133,30 +165,49 @@ type OpportunityForm struct {
 
 type OpportunityFormPage struct {
 	Page
-	Form       OpportunityForm
-	Errors     map[string]string
-	IsEdit     bool
-	ActionURL  string
-	CancelURL  string
-	Stages     []store.Stage
-	Companies  []store.Option
-	People     []store.Option
-	Currencies []string
+	Form         OpportunityForm
+	Errors       map[string]string
+	IsEdit       bool
+	ActionURL    string
+	CancelURL    string
+	Stages       []store.Stage
+	Companies    []store.Option
+	People       []store.Option
+	Currencies   []string
+	CustomFields []CustomFieldInput
 }
 
 type OpportunityPage struct {
 	Page
-	Opportunity store.Opportunity
-	Stages      []store.Stage
-	Notes       []store.Note
-	Activities  []store.Activity
-	NoteError   string
-	StageError  string
+	Opportunity  store.Opportunity
+	Stages       []store.Stage
+	Notes        []store.Note
+	Activities   []store.Activity
+	NoteError    string
+	StageError   string
+	CustomFields []CustomFieldView
 }
 
 type BoardColumn struct {
 	Stage         store.Stage
 	Opportunities []store.Opportunity
+}
+
+type CalendarDay struct {
+	Date          time.Time
+	Day           int
+	InMonth       bool
+	IsToday       bool
+	Opportunities []store.Opportunity
+}
+
+type CalendarView struct {
+	Weeks        [][]CalendarDay
+	MonthLabel   string
+	PrevMonth    string
+	NextMonth    string
+	CurrentMonth string
+	Undated      []store.Opportunity
 }
 
 type OpportunitiesPage struct {
@@ -168,6 +219,7 @@ type OpportunitiesPage struct {
 	View          string
 	Total         int
 	TotalValue    float64
+	Calendar      CalendarView
 }
 
 type TaskForm struct {
@@ -191,17 +243,56 @@ type TasksPage struct {
 	Today         string
 }
 
-type SettingsPage struct {
+type SearchPage struct {
+	Query         string
+	Companies     []store.Company
+	People        []store.Person
+	Opportunities []store.Opportunity
+	Total         int
+}
+
+type ImportPage struct {
 	Page
+	Entity    string
+	Plural    string
+	Columns   []ImportColumn
+	Errors    []string
+	ActionURL string
+	SampleURL string
+	BackURL   string
+}
+
+type SettingsForm struct {
 	AccountName   string
-	AccountEmail  string
 	WorkspaceName string
-	WorkspaceSlug string
-	Role          string
-	Stages        []store.Stage
 	ProfileError  string
-	StageError    string
 	StageName     string
 	StageColor    string
-	Colors        []string
+	StageError    string
+	FieldEntity   string
+	FieldLabel    string
+	FieldType     string
+	FieldOptions  string
+	FieldError    string
+}
+
+type SettingsPage struct {
+	Page
+	AccountName       string
+	AccountEmail      string
+	WorkspaceName     string
+	WorkspaceSlug     string
+	Role              string
+	Stages            []store.Stage
+	ProfileError      string
+	StageError        string
+	StageName         string
+	StageColor        string
+	Colors            []string
+	CustomFieldGroups []CustomFieldGroup
+	FieldEntity       string
+	FieldLabel        string
+	FieldType         string
+	FieldOptions      string
+	FieldError        string
 }

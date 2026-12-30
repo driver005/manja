@@ -1,0 +1,102 @@
+{{define "search_results"}}
+{{if .Query}}
+  {{if .Total}}
+  <div class="command-groups">
+    {{if .Companies}}
+    <section class="command-group" aria-label="Companies">
+      <div class="command-group-head">
+        <span>Companies</span>
+        <a href="/companies?search={{.Query}}">View all {{icon "arrow-right"}}</a>
+      </div>
+      <ul class="command-list">
+        {{range .Companies}}
+        <li>
+          <a class="command-result" href="/companies/{{.ID}}">
+            <span class="record-mark mark-blue">{{initials .Name}}</span>
+            <span class="command-result-main"><strong>{{.Name}}</strong><small>{{if .Domain}}{{.Domain}}{{else if .Industry}}{{.Industry}}{{else}}Company{{end}}</small></span>
+            <span class="command-result-meta">{{if .PeopleCount}}{{.PeopleCount}} {{if eq .PeopleCount 1}}person{{else}}people{{end}}{{end}}</span>
+            {{icon "chevron-right"}}
+          </a>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{end}}
+
+    {{if .People}}
+    <section class="command-group" aria-label="People">
+      <div class="command-group-head">
+        <span>People</span>
+        <a href="/people?search={{.Query}}">View all {{icon "arrow-right"}}</a>
+      </div>
+      <ul class="command-list">
+        {{range .People}}
+        <li>
+          <a class="command-result" href="/people/{{.ID}}">
+            <span class="avatar avatar-sm mark-violet">{{initials .FullName}}</span>
+            <span class="command-result-main"><strong>{{.FullName}}</strong><small>{{if .JobTitle}}{{.JobTitle}}{{if .CompanyName}} · {{.CompanyName}}{{end}}{{else if .CompanyName}}{{.CompanyName}}{{else}}Person{{end}}</small></span>
+            <span class="command-result-meta">{{.Email}}</span>
+            {{icon "chevron-right"}}
+          </a>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{end}}
+
+    {{if .Opportunities}}
+    <section class="command-group" aria-label="Opportunities">
+      <div class="command-group-head">
+        <span>Opportunities</span>
+        <a href="/opportunities?view=table&amp;search={{.Query}}">View all {{icon "arrow-right"}}</a>
+      </div>
+      <ul class="command-list">
+        {{range .Opportunities}}
+        <li>
+          <a class="command-result" href="/opportunities/{{.ID}}">
+            <span class="record-mark mark-amber">{{icon "target"}}</span>
+            <span class="command-result-main"><strong>{{.Name}}</strong><small>{{if .CompanyName}}{{.CompanyName}}{{else}}Opportunity{{end}}</small></span>
+            <span class="status-pill {{stageClass .StageColor}}"><i></i>{{.StageName}}</span>
+            <span class="command-result-amount">{{formatMoney .Amount .Currency}}</span>
+            {{icon "chevron-right"}}
+          </a>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{end}}
+  </div>
+  <div class="command-foot">
+    <span>{{.Total}} {{if eq .Total 1}}result{{else}}results{{end}} for “{{.Query}}”</span>
+    <span class="command-foot-hint"><kbd class="kbd kbd-xs">Esc</kbd> close</span>
+  </div>
+  {{else}}
+  <div class="command-empty">
+    <span class="command-empty-icon">{{icon "search"}}</span>
+    <strong>No matches for “{{.Query}}”</strong>
+    <p>Try a company, person, or opportunity name. You can also create a new record.</p>
+    <div class="command-empty-actions">
+      <a class="btn btn-secondary btn-sm" href="/companies/new">{{icon "plus"}} New company</a>
+      <a class="btn btn-secondary btn-sm" href="/people/new">{{icon "plus"}} New person</a>
+      <a class="btn btn-primary btn-sm" href="/opportunities/new">{{icon "plus"}} New opportunity</a>
+    </div>
+  </div>
+  {{end}}
+{{else}}
+<div class="command-quick">
+  <p class="command-group-head"><span>Jump to</span></p>
+  <div class="command-quick-grid">
+    <a class="command-quick-link" href="/dashboard">{{icon "dashboard"}}<span><strong>Dashboard</strong><small>Pipeline and tasks at a glance</small></span></a>
+    <a class="command-quick-link" href="/companies">{{icon "building"}}<span><strong>Companies</strong><small>Accounts and contacts</small></span></a>
+    <a class="command-quick-link" href="/people">{{icon "users"}}<span><strong>People</strong><small>Your network</small></span></a>
+    <a class="command-quick-link" href="/opportunities">{{icon "target"}}<span><strong>Opportunities</strong><small>Board, table, and calendar</small></span></a>
+    <a class="command-quick-link" href="/tasks">{{icon "check-square"}}<span><strong>Tasks</strong><small>Open and completed follow-ups</small></span></a>
+    <a class="command-quick-link" href="/settings#custom-fields">{{icon "layers"}}<span><strong>Custom fields</strong><small>Add workspace-specific inputs</small></span></a>
+  </div>
+  <div class="command-foot">
+    <span>Type to search companies, people, and opportunities</span>
+    <span class="command-foot-hint"><kbd class="kbd kbd-xs">Esc</kbd> close</span>
+  </div>
+</div>
+{{end}}
+{{end}}

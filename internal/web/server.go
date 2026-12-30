@@ -21,7 +21,7 @@ import (
 	"github.com/driver005/manja/internal/store"
 )
 
-//go:embed templates/*.html templates/pages/*.html static/*
+//go:embed templates/*.html templates/pages/*.html templates/fragments/*.html static/*
 var webFiles embed.FS
 
 const (
@@ -38,6 +38,7 @@ type Options struct {
 type Server struct {
 	store        *store.Store
 	templates    map[string]*template.Template
+	fragments    map[string]*template.Template
 	errorTmpl    *template.Template
 	static       http.Handler
 	appName      string
@@ -66,6 +67,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 	s := &Server{
 		store:        st,
 		templates:    make(map[string]*template.Template),
+		fragments:    make(map[string]*template.Template),
 		appName:      opts.AppName,
 		cookieSecure: opts.CookieSecure,
 		sessionTTL:   opts.SessionTTL,
@@ -77,7 +79,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		"dashboard", "companies", "company_form", "company_show",
 		"people", "person_form", "person_show",
 		"opportunities", "opportunity_form", "opportunity_show",
-		"tasks", "settings",
+		"tasks", "settings", "import",
 	}
 	for _, name := range pageNames {
 		tmpl, err := template.New("base").Funcs(funcs).ParseFS(webFiles,
@@ -101,6 +103,12 @@ func New(st *store.Store, opts Options) (*Server, error) {
 	}
 	s.errorTmpl = errorTmpl
 
+	searchFragment, err := template.New("fragment").Funcs(funcs).ParseFS(webFiles, "templates/fragments/search_results.html")
+	if err != nil {
+		return nil, fmt.Errorf("parse search fragment: %w", err)
+	}
+	s.fragments["search_results"] = searchFragment
+
 	staticFS, err := fs.Sub(webFiles, "static")
 	if err != nil {
 		return nil, err
@@ -123,6 +131,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.requireAuth(s.root))
 	mux.HandleFunc("POST /logout", s.requireAuth(s.logoutPost))
 	mux.HandleFunc("GET /dashboard", s.requireAuth(s.dashboard))
+	mux.HandleFunc("GET /search", s.requireAuth(s.searchResults))
 
 	mux.HandleFunc("GET /companies", s.requireAuth(s.companiesIndex))
 	mux.HandleFunc("GET /companies/new", s.requireAuth(s.companyNew))
@@ -131,6 +140,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /companies/{id}/edit", s.requireAuth(s.companyEdit))
 	mux.HandleFunc("POST /companies/{id}", s.requireAuth(s.companyUpdate))
 	mux.HandleFunc("POST /companies/{id}/archive", s.requireAuth(s.companyArchive))
+	mux.HandleFunc("GET /companies/export.csv", s.exportCSV("company"))
+	mux.HandleFunc("GET /companies/import", s.importPage("company"))
+	mux.HandleFunc("POST /companies/import", s.importCSV("company"))
+	mux.HandleFunc("GET /companies/import/sample.csv", s.sampleCSV("company"))
 
 	mux.HandleFunc("GET /people", s.requireAuth(s.peopleIndex))
 	mux.HandleFunc("GET /people/new", s.requireAuth(s.personNew))
@@ -139,6 +152,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /people/{id}/edit", s.requireAuth(s.personEdit))
 	mux.HandleFunc("POST /people/{id}", s.requireAuth(s.personUpdate))
 	mux.HandleFunc("POST /people/{id}/archive", s.requireAuth(s.personArchive))
+	mux.HandleFunc("GET /people/export.csv", s.exportCSV("person"))
+	mux.HandleFunc("GET /people/import", s.importPage("person"))
+	mux.HandleFunc("POST /people/import", s.importCSV("person"))
+	mux.HandleFunc("GET /people/import/sample.csv", s.sampleCSV("person"))
 
 	mux.HandleFunc("GET /opportunities", s.requireAuth(s.opportunitiesIndex))
 	mux.HandleFunc("GET /opportunities/new", s.requireAuth(s.opportunityNew))
@@ -148,6 +165,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /opportunities/{id}", s.requireAuth(s.opportunityUpdate))
 	mux.HandleFunc("POST /opportunities/{id}/archive", s.requireAuth(s.opportunityArchive))
 	mux.HandleFunc("POST /opportunities/{id}/stage", s.requireAuth(s.opportunityStage))
+	mux.HandleFunc("GET /opportunities/export.csv", s.exportCSV("opportunity"))
+	mux.HandleFunc("GET /opportunities/import", s.importPage("opportunity"))
+	mux.HandleFunc("POST /opportunities/import", s.importCSV("opportunity"))
+	mux.HandleFunc("GET /opportunities/import/sample.csv", s.sampleCSV("opportunity"))
 
 	mux.HandleFunc("GET /tasks", s.requireAuth(s.tasksIndex))
 	mux.HandleFunc("POST /tasks", s.requireAuth(s.taskCreate))
@@ -159,6 +180,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /settings", s.requireAuth(s.settingsIndex))
 	mux.HandleFunc("POST /settings", s.requireAuth(s.settingsUpdate))
 	mux.HandleFunc("POST /settings/stages", s.requireAuth(s.settingsStageCreate))
+	mux.HandleFunc("POST /settings/fields", s.requireAuth(s.settingsFieldCreate))
+	mux.HandleFunc("POST /settings/fields/{id}/delete", s.requireAuth(s.settingsFieldDelete))
 
 	return s.recoverer(s.securityHeaders(s.logging(s.withSession(mux))))
 }
@@ -278,7 +301,11 @@ func (s *Server) csrfToken(w http.ResponseWriter, r *http.Request) string {
 
 // validCSRF checks a form field or X-CSRF-Token header against the session token.
 func (s *Server) validCSRF(w http.ResponseWriter, r *http.Request) bool {
-	_ = r.ParseForm()
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		_ = r.ParseMultipartForm(2 << 20)
+	} else {
+		_ = r.ParseForm()
+	}
 	provided := r.PostFormValue("csrf_token")
 	if provided == "" {
 		provided = r.Header.Get("X-CSRF-Token")
@@ -325,6 +352,24 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
+	_, _ = w.Write(buf.Bytes())
+}
+
+// renderFragment writes a standalone HTML fragment for HTMX swaps.
+func (s *Server) renderFragment(w http.ResponseWriter, r *http.Request, name string, data any) {
+	tmpl, ok := s.fragments[name]
+	if !ok {
+		http.Error(w, "fragment not found", http.StatusInternalServerError)
+		return
+	}
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, name, data); err != nil {
+		s.logger.Error("render fragment", "name", name, "error", err)
+		http.Error(w, "could not render fragment", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(buf.Bytes())
 }
 
@@ -384,6 +429,8 @@ func templateFuncs() template.FuncMap {
 		"initials":         initials,
 		"firstName":        firstName,
 		"stageClass":       stageClass,
+		"fieldTypeLabel":   customFieldTypeLabel,
+		"hasCustomFields":  hasCustomFields,
 		"activityIcon":     activityIcon,
 		"activityTone":     activityTone,
 		"dueLabel":         dueLabel,

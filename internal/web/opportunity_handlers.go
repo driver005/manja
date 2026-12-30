@@ -38,8 +38,17 @@ func (s *Server) opportunitiesIndex(w http.ResponseWriter, r *http.Request) {
 	ws := auth.Identity.Workspace.ID
 	search := clean(r.URL.Query().Get("search"))
 	view := r.URL.Query().Get("view")
-	if view != "table" {
+	switch view {
+	case "table", "calendar":
+	default:
 		view = "board"
+	}
+	now := time.Now()
+	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.Local)
+	if rawMonth := r.URL.Query().Get("month"); rawMonth != "" {
+		if parsed, err := time.Parse("2006-01", rawMonth); err == nil {
+			month = parsed
+		}
 	}
 	stages, err := s.store.ListStages(r.Context(), ws)
 	if err != nil {
@@ -74,12 +83,18 @@ func (s *Server) opportunitiesIndex(w http.ResponseWriter, r *http.Request) {
 		View:          view,
 		Total:         len(opportunities),
 		TotalValue:    totalValue,
+		Calendar:      buildCalendarMonth(month, opportunities, now),
 	}
 	s.render(w, r, http.StatusOK, "opportunities", data)
 }
 
 func (s *Server) opportunityNew(w http.ResponseWriter, r *http.Request) {
 	stages, companies, people, err := s.opportunityDeps(r)
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
+	defs, err := s.customFieldDefs(r, "opportunity")
 	if err != nil {
 		s.handleStoreError(w, r, err)
 		return
@@ -106,13 +121,14 @@ func (s *Server) opportunityNew(w http.ResponseWriter, r *http.Request) {
 			StageID:   stageID,
 			Currency:  "USD",
 		},
-		Errors:     map[string]string{},
-		ActionURL:  "/opportunities",
-		CancelURL:  "/opportunities",
-		Stages:     stages,
-		Companies:  companies,
-		People:     people,
-		Currencies: supportedCurrencies,
+		Errors:       map[string]string{},
+		ActionURL:    "/opportunities",
+		CancelURL:    "/opportunities",
+		Stages:       stages,
+		Companies:    companies,
+		People:       people,
+		Currencies:   supportedCurrencies,
+		CustomFields: customFieldInputsFromValues(defs, nil),
 	}
 	s.render(w, r, http.StatusOK, "opportunity_form", data)
 }
@@ -195,12 +211,19 @@ func (s *Server) opportunityCreate(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	defs, err := s.customFieldDefs(r, "opportunity")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	in, form, errs := parseOpportunityForm(r, stages)
+	in.CustomFields = parseCustomFields(r, defs, errs)
 	renderInvalid := func() {
 		data := OpportunityFormPage{
 			Page: s.page(r, "New opportunity", "opportunities"), Form: form, Errors: errs,
 			ActionURL: "/opportunities", CancelURL: "/opportunities", Stages: stages,
 			Companies: companies, People: people, Currencies: supportedCurrencies,
+			CustomFields: customFieldInputsFromRequest(r, defs, errs),
 		}
 		s.render(w, r, http.StatusUnprocessableEntity, "opportunity_form", data)
 	}
@@ -245,18 +268,24 @@ func (s *Server) opportunityShow(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	defs, err := s.customFieldDefs(r, "opportunity")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	stageError := ""
 	if r.URL.Query().Get("error") == "stage" {
 		stageError = "Choose a valid stage before moving the opportunity."
 	}
 	data := OpportunityPage{
-		Page:        s.page(r, opportunity.Name, "opportunities"),
-		Opportunity: opportunity,
-		Stages:      stages,
-		Notes:       notes,
-		Activities:  activities,
-		NoteError:   noteError(r),
-		StageError:  stageError,
+		Page:         s.page(r, opportunity.Name, "opportunities"),
+		Opportunity:  opportunity,
+		Stages:       stages,
+		Notes:        notes,
+		Activities:   activities,
+		NoteError:    noteError(r),
+		StageError:   stageError,
+		CustomFields: customFieldViews(defs, opportunity.CustomFields),
 	}
 	s.render(w, r, http.StatusOK, "opportunity_show", data)
 }
@@ -285,11 +314,17 @@ func (s *Server) opportunityEdit(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	defs, err := s.customFieldDefs(r, "opportunity")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	data := OpportunityFormPage{
 		Page: s.page(r, "Edit "+opportunity.Name, "opportunities"),
 		Form: opportunityFormFromModel(opportunity), Errors: map[string]string{}, IsEdit: true,
 		ActionURL: "/opportunities/" + opportunity.ID, CancelURL: "/opportunities/" + opportunity.ID,
 		Stages: stages, Companies: companies, People: people, Currencies: supportedCurrencies,
+		CustomFields: customFieldInputsFromValues(defs, opportunity.CustomFields),
 	}
 	s.render(w, r, http.StatusOK, "opportunity_form", data)
 }
@@ -312,12 +347,19 @@ func (s *Server) opportunityUpdate(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	defs, err := s.customFieldDefs(r, "opportunity")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	in, form, errs := parseOpportunityForm(r, stages)
+	in.CustomFields = parseCustomFields(r, defs, errs)
 	renderInvalid := func() {
 		data := OpportunityFormPage{
 			Page: s.page(r, "Edit "+opportunity.Name, "opportunities"), Form: form, Errors: errs, IsEdit: true,
 			ActionURL: "/opportunities/" + id, CancelURL: "/opportunities/" + id, Stages: stages,
 			Companies: companies, People: people, Currencies: supportedCurrencies,
+			CustomFields: customFieldInputsFromRequest(r, defs, errs),
 		}
 		s.render(w, r, http.StatusUnprocessableEntity, "opportunity_form", data)
 	}

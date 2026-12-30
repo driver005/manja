@@ -6,4 +6,6 @@ manja
 .env.*
 .pgdata
 docs
+node_modules
+tests
 *.out

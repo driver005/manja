@@ -33,46 +33,46 @@
       if (button.dataset.dismissWired) return;
       button.dataset.dismissWired = "1";
       button.addEventListener("click", () => {
-        const toast = button.closest(".toast");
-        if (!toast) return;
-        toast.classList.add("toast-leaving");
-        window.setTimeout(() => toast.remove(), 200);
+        const notice = button.closest(".notice");
+        if (!notice) return;
+        notice.classList.add("notice-leaving");
+        window.setTimeout(() => notice.remove(), 200);
       });
     });
   }
   wireDismiss();
 
   function showToast(message, tone = "success") {
-    const region = $("#toast-region");
+    const region = $("#notice-region");
     if (!region) return;
-    const toast = document.createElement("div");
-    toast.className = "toast" + (tone === "error" ? " toast-error" : "");
-    toast.setAttribute("role", tone === "error" ? "alert" : "status");
+    const notice = document.createElement("div");
+    notice.className = "notice" + (tone === "error" ? " notice-error" : "");
+    notice.setAttribute("role", tone === "error" ? "alert" : "status");
 
     const icon = document.createElement("span");
-    icon.className = "toast-icon";
+    icon.className = "notice-icon";
     icon.textContent = tone === "error" ? "!" : "✓";
     icon.setAttribute("aria-hidden", "true");
 
     const text = document.createElement("span");
-    text.className = "toast-message";
+    text.className = "notice-message";
     text.textContent = message;
 
     const close = document.createElement("button");
     close.type = "button";
-    close.className = "toast-close";
+    close.className = "notice-close";
     close.setAttribute("aria-label", "Dismiss");
     close.textContent = "×";
     close.addEventListener("click", () => {
-      toast.classList.add("toast-leaving");
-      window.setTimeout(() => toast.remove(), 200);
+      notice.classList.add("notice-leaving");
+      window.setTimeout(() => notice.remove(), 200);
     });
 
-    toast.append(icon, text, close);
-    region.appendChild(toast);
+    notice.append(icon, text, close);
+    region.appendChild(notice);
     window.setTimeout(() => {
-      toast.classList.add("toast-leaving");
-      window.setTimeout(() => toast.remove(), 220);
+      notice.classList.add("notice-leaving");
+      window.setTimeout(() => notice.remove(), 220);
     }, 4600);
   }
 
@@ -93,6 +93,60 @@
         /* some input types do not support selection ranges */
       }
     });
+  });
+
+  /* ---------- Command palette (HTMX-powered global search) ---------- */
+  const commandPalette = $("#command-palette");
+  const commandInput = $("#command-input");
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
+
+  $$("[data-command-shortcut]").forEach((hint) => {
+    hint.textContent = isMac ? "⌘K" : "Ctrl K";
+  });
+
+  function openCommandPalette() {
+    if (!commandPalette || !commandInput) return;
+    if (!commandPalette.open) commandPalette.showModal();
+    commandInput.value = "";
+    commandInput.focus({ preventScroll: true });
+    // Let HTMX load the empty-query quick links for the freshly opened dialog.
+    document.body.dispatchEvent(new CustomEvent("command-open"));
+  }
+
+  function closeCommandPalette() {
+    if (commandPalette && commandPalette.open) commandPalette.close();
+  }
+
+  $$("[data-command-open]").forEach((button) => {
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      openCommandPalette();
+    });
+  });
+
+  $$("[data-command-close]").forEach((button) => {
+    button.addEventListener("click", closeCommandPalette);
+  });
+
+  if (commandPalette) {
+    commandPalette.addEventListener("click", (event) => {
+      if (event.target === commandPalette) closeCommandPalette();
+    });
+    // Search inputs consume Escape to clear themselves, so close explicitly.
+    commandPalette.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeCommandPalette();
+      }
+    });
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      if (commandPalette && commandPalette.open) closeCommandPalette();
+      else openCommandPalette();
+    }
   });
 
   /* ---------- Auto-submit sort selects ---------- */

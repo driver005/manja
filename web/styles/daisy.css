@@ -1,0 +1,51 @@
+@import "tailwindcss";
+
+@source "../../internal/web/templates";
+@source "../../internal/web/*.go";
+
+@plugin "daisyui" {
+  themes: false;
+  logs: false;
+}
+
+/* Manja theme: warm paper surfaces, ink typography, one cobalt accent. */
+@plugin "daisyui/theme" {
+  name: "manja";
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+
+  --color-base-100: #ffffff;
+  --color-base-200: #f5f4ef;
+  --color-base-300: #e9e6de;
+  --color-base-content: #171a20;
+
+  --color-primary: #2456f5;
+  --color-primary-content: #ffffff;
+  --color-secondary: #f2f0ea;
+  --color-secondary-content: #171a20;
+  --color-accent: #0f8a5f;
+  --color-accent-content: #ffffff;
+  --color-neutral: #171a20;
+  --color-neutral-content: #ffffff;
+
+  --color-info: #2456f5;
+  --color-info-content: #ffffff;
+  --color-success: #0f8a5f;
+  --color-success-content: #ffffff;
+  --color-warning: #a85a04;
+  --color-warning-content: #ffffff;
+  --color-error: #be3a2b;
+  --color-error-content: #ffffff;
+
+  --radius-selector: 0.5rem;
+  --radius-field: 0.625rem;
+  --radius-box: 0.875rem;
+
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}

@@ -14,7 +14,7 @@
 </div>
 
 {{if .Errors.form}}
-<div class="alert alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.Errors.form}}</span></div>
+<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.Errors.form}}</span></div>
 {{end}}
 
 <form class="card form-card" method="post" action="{{.ActionURL}}" novalidate>
@@ -27,17 +27,17 @@
     <div class="form-grid">
       <div class="field field-span-2{{if .Errors.name}} has-error{{end}}">
         <label for="company-name">Company name <span class="required">*</span></label>
-        <input id="company-name" name="name" type="text" value="{{.Form.Name}}" placeholder="Acme Robotics" maxlength="160" autofocus required>
+        <input class="input w-full" id="company-name" name="name" type="text" value="{{.Form.Name}}" placeholder="Acme Robotics" maxlength="160" autofocus required>
         {{if .Errors.name}}<span class="field-error">{{.Errors.name}}</span>{{end}}
       </div>
       <div class="field{{if .Errors.domain}} has-error{{end}}">
         <label for="company-domain">Website domain</label>
-        <input id="company-domain" name="domain" type="text" value="{{.Form.Domain}}" placeholder="acme.com" maxlength="200">
+        <input class="input w-full" id="company-domain" name="domain" type="text" value="{{.Form.Domain}}" placeholder="acme.com" maxlength="200">
         {{if .Errors.domain}}<span class="field-error">{{.Errors.domain}}</span>{{else}}<span class="field-hint">Just the domain — no https:// needed.</span>{{end}}
       </div>
       <div class="field{{if .Errors.industry}} has-error{{end}}">
         <label for="company-industry">Industry</label>
-        <input id="company-industry" name="industry" type="text" value="{{.Form.Industry}}" placeholder="Software" maxlength="100" list="industry-suggestions">
+        <input class="input w-full" id="company-industry" name="industry" type="text" value="{{.Form.Industry}}" placeholder="Software" maxlength="100" list="industry-suggestions">
         <datalist id="industry-suggestions">
           <option value="Software"><option value="Financial Services"><option value="Healthcare"><option value="Logistics"><option value="Energy"><option value="Retail"><option value="Manufacturing"><option value="Creative Services">
         </datalist>
@@ -45,17 +45,17 @@
       </div>
       <div class="field{{if .Errors.employees}} has-error{{end}}">
         <label for="company-employees">Employees</label>
-        <input id="company-employees" name="employees" type="number" min="0" step="1" value="{{if .Form.Employees}}{{.Form.Employees}}{{end}}" placeholder="e.g. 240" inputmode="numeric">
+        <input class="input w-full" id="company-employees" name="employees" type="number" min="0" step="1" value="{{if .Form.Employees}}{{.Form.Employees}}{{end}}" placeholder="e.g. 240" inputmode="numeric">
         {{if .Errors.employees}}<span class="field-error">{{.Errors.employees}}</span>{{end}}
       </div>
       <div class="field{{if .Errors.city}} has-error{{end}}">
         <label for="company-city">City</label>
-        <input id="company-city" name="city" type="text" value="{{.Form.City}}" placeholder="San Francisco" maxlength="100">
+        <input class="input w-full" id="company-city" name="city" type="text" value="{{.Form.City}}" placeholder="San Francisco" maxlength="100">
         {{if .Errors.city}}<span class="field-error">{{.Errors.city}}</span>{{end}}
       </div>
       <div class="field{{if .Errors.country}} has-error{{end}}">
         <label for="company-country">Country</label>
-        <input id="company-country" name="country" type="text" value="{{.Form.Country}}" placeholder="United States" maxlength="100">
+        <input class="input w-full" id="company-country" name="country" type="text" value="{{.Form.Country}}" placeholder="United States" maxlength="100">
         {{if .Errors.country}}<span class="field-error">{{.Errors.country}}</span>{{end}}
       </div>
     </div>
@@ -68,10 +68,12 @@
     </div>
     <div class="field{{if .Errors.description}} has-error{{end}}">
       <label for="company-description">Description</label>
-      <textarea id="company-description" name="description" rows="5" maxlength="5000" placeholder="A short summary of the account, their priorities, and where the relationship stands.">{{.Form.Description}}</textarea>
+      <textarea class="textarea w-full" id="company-description" name="description" rows="5" maxlength="5000" placeholder="A short summary of the account, their priorities, and where the relationship stands.">{{.Form.Description}}</textarea>
       {{if .Errors.description}}<span class="field-error">{{.Errors.description}}</span>{{end}}
     </div>
   </div>
+
+  {{template "custom-fields-form" .CustomFields}}
 
   <div class="form-actions">
     <a class="btn btn-ghost" href="{{.CancelURL}}">Cancel</a>

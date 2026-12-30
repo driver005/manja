@@ -1,5 +1,5 @@
 {{define "base"}}<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="manja">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#10151d">
   <title>{{.Title}} · Manja CRM</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/daisy.css">
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/app.js" defer></script>
 </head>
@@ -77,7 +78,7 @@
       </div>
       <div class="auth-form-wrap">
         {{if .Flash}}
-        <div class="alert alert-success" role="status">
+        <div class="alert alert-soft alert-success" role="status">
           <span class="alert-icon">{{icon "check"}}</span>
           <span>{{.Flash}}</span>
         </div>

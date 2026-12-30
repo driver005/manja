@@ -40,11 +40,17 @@ func companyFormFromInput(in store.CompanyInput) CompanyForm {
 }
 
 func (s *Server) companyNew(w http.ResponseWriter, r *http.Request) {
+	defs, err := s.customFieldDefs(r, "company")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	data := CompanyFormPage{
-		Page:      s.page(r, "New company", "companies"),
-		Errors:    map[string]string{},
-		ActionURL: "/companies",
-		CancelURL: "/companies",
+		Page:         s.page(r, "New company", "companies"),
+		Errors:       map[string]string{},
+		ActionURL:    "/companies",
+		CancelURL:    "/companies",
+		CustomFields: customFieldInputsFromValues(defs, nil),
 	}
 	s.render(w, r, http.StatusOK, "company_form", data)
 }
@@ -105,14 +111,21 @@ func (s *Server) companyCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth, _ := authFrom(r)
+	defs, err := s.customFieldDefs(r, "company")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	in, form, errs := parseCompanyForm(r)
+	in.CustomFields = parseCustomFields(r, defs, errs)
 	if len(errs) > 0 {
 		data := CompanyFormPage{
-			Page:      s.page(r, "New company", "companies"),
-			Form:      form,
-			Errors:    errs,
-			ActionURL: "/companies",
-			CancelURL: "/companies",
+			Page:         s.page(r, "New company", "companies"),
+			Form:         form,
+			Errors:       errs,
+			ActionURL:    "/companies",
+			CancelURL:    "/companies",
+			CustomFields: customFieldInputsFromRequest(r, defs, errs),
 		}
 		s.render(w, r, http.StatusUnprocessableEntity, "company_form", data)
 		return
@@ -154,6 +167,11 @@ func (s *Server) companyShow(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	defs, err := s.customFieldDefs(r, "company")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	data := CompanyPage{
 		Page:          s.page(r, company.Name, "companies"),
 		Company:       company,
@@ -162,6 +180,7 @@ func (s *Server) companyShow(w http.ResponseWriter, r *http.Request) {
 		Notes:         notes,
 		Activities:    activities,
 		NoteError:     noteError(r),
+		CustomFields:  customFieldViews(defs, company.CustomFields),
 	}
 	s.render(w, r, http.StatusOK, "company_show", data)
 }
@@ -173,16 +192,22 @@ func (s *Server) companyEdit(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	defs, err := s.customFieldDefs(r, "company")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	data := CompanyFormPage{
 		Page: s.page(r, "Edit "+company.Name, "companies"),
 		Form: companyFormFromInput(store.CompanyInput{
 			Name: company.Name, Domain: company.Domain, Industry: company.Industry,
 			Employees: company.Employees, City: company.City, Country: company.Country, Description: company.Description,
 		}),
-		Errors:    map[string]string{},
-		IsEdit:    true,
-		ActionURL: "/companies/" + company.ID,
-		CancelURL: "/companies/" + company.ID,
+		Errors:       map[string]string{},
+		IsEdit:       true,
+		ActionURL:    "/companies/" + company.ID,
+		CancelURL:    "/companies/" + company.ID,
+		CustomFields: customFieldInputsFromValues(defs, company.CustomFields),
 	}
 	s.render(w, r, http.StatusOK, "company_form", data)
 }
@@ -200,15 +225,22 @@ func (s *Server) companyUpdate(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusBadRequest, "Request expired", "Refresh the page and try again.")
 		return
 	}
+	defs, err := s.customFieldDefs(r, "company")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	in, form, errs := parseCompanyForm(r)
+	in.CustomFields = parseCustomFields(r, defs, errs)
 	if len(errs) > 0 {
 		data := CompanyFormPage{
-			Page:      s.page(r, "Edit "+company.Name, "companies"),
-			Form:      form,
-			Errors:    errs,
-			IsEdit:    true,
-			ActionURL: "/companies/" + id,
-			CancelURL: "/companies/" + id,
+			Page:         s.page(r, "Edit "+company.Name, "companies"),
+			Form:         form,
+			Errors:       errs,
+			IsEdit:       true,
+			ActionURL:    "/companies/" + id,
+			CancelURL:    "/companies/" + id,
+			CustomFields: customFieldInputsFromRequest(r, defs, errs),
 		}
 		s.render(w, r, http.StatusUnprocessableEntity, "company_form", data)
 		return

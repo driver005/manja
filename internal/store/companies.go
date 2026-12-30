@@ -10,13 +10,14 @@ import (
 )
 
 type CompanyInput struct {
-	Name        string
-	Domain      string
-	Industry    string
-	Employees   int
-	City        string
-	Country     string
-	Description string
+	Name         string
+	Domain       string
+	Industry     string
+	Employees    int
+	City         string
+	Country      string
+	Description  string
+	CustomFields map[string]any
 }
 
 type CompanyFilter struct {
@@ -32,7 +33,8 @@ const companyColumns = `
 	COALESCE((SELECT SUM(o.amount) FROM opportunities o
 	  JOIN pipeline_stages s ON s.id = o.stage_id
 	  WHERE o.company_id = c.id AND o.workspace_id = c.workspace_id AND o.archived_at IS NULL
-	    AND NOT s.is_won AND NOT s.is_lost), 0)::float8`
+	    AND NOT s.is_won AND NOT s.is_lost), 0)::float8,
+	c.custom_fields`
 
 type rowScanner interface {
 	Scan(dest ...any) error
@@ -40,11 +42,16 @@ type rowScanner interface {
 
 func scanCompany(row rowScanner) (Company, error) {
 	var c Company
+	var rawFields []byte
 	err := row.Scan(
 		&c.ID, &c.Name, &c.Domain, &c.Industry, &c.Employees,
 		&c.City, &c.Country, &c.Description, &c.CreatedAt, &c.UpdatedAt,
-		&c.PeopleCount, &c.OpenPipeline,
+		&c.PeopleCount, &c.OpenPipeline, &rawFields,
 	)
+	if err != nil {
+		return c, err
+	}
+	c.CustomFields, err = decodeCustomFields(rawFields)
 	return c, err
 }
 
@@ -101,12 +108,16 @@ func (s *Store) CreateCompany(ctx context.Context, workspaceID, actorID string, 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	customFields, err := customFieldsParam(in.CustomFields)
+	if err != nil {
+		return "", err
+	}
 	var id string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO companies (workspace_id, name, domain, industry, employees, city, country, description, created_by)
-		VALUES ($1, $2, $3, $4, NULLIF($5, 0), $6, $7, $8, $9)
+		INSERT INTO companies (workspace_id, name, domain, industry, employees, city, country, description, custom_fields, created_by)
+		VALUES ($1, $2, $3, $4, NULLIF($5, 0), $6, $7, $8, $9::jsonb, $10)
 		RETURNING id::text`,
-		workspaceID, in.Name, in.Domain, in.Industry, in.Employees, in.City, in.Country, in.Description, actorID,
+		workspaceID, in.Name, in.Domain, in.Industry, in.Employees, in.City, in.Country, in.Description, string(customFields), actorID,
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("create company: %w", err)
@@ -127,14 +138,18 @@ func (s *Store) UpdateCompany(ctx context.Context, workspaceID, actorID, id stri
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	customFields, err := customFieldsParam(in.CustomFields)
+	if err != nil {
+		return err
+	}
 	var updatedID string
 	err = tx.QueryRow(ctx, `
 		UPDATE companies
 		SET name = $3, domain = $4, industry = $5, employees = NULLIF($6, 0), city = $7,
-		    country = $8, description = $9, updated_at = now()
+		    country = $8, description = $9, custom_fields = $10::jsonb, updated_at = now()
 		WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL
 		RETURNING id::text`,
-		id, workspaceID, in.Name, in.Domain, in.Industry, in.Employees, in.City, in.Country, in.Description,
+		id, workspaceID, in.Name, in.Domain, in.Industry, in.Employees, in.City, in.Country, in.Description, string(customFields),
 	).Scan(&updatedID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound

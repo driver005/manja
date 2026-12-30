@@ -1,0 +1,87 @@
+{{define "content"}}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="{{.BackURL}}">{{icon "arrow-left"}} <span class="capitalize">Back to {{.Plural}}</span></a>
+  <span class="breadcrumb-sep">{{icon "chevron-right"}}</span>
+  <span>Import CSV</span>
+</nav>
+
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Data</p>
+    <h1>Import <span class="capitalize">{{.Plural}}</span></h1>
+    <p class="page-sub">Add many records at once from a CSV file. Rows are validated together, so a bad row never leaves a partial import behind.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="{{.SampleURL}}">{{icon "download"}} Download sample CSV</a>
+  </div>
+</div>
+
+<div class="import-grid">
+  <section class="card">
+    <header class="card-head">
+      <div>
+        <h2>Upload a CSV file</h2>
+        <p>Use the first row for column names. Column order does not matter.</p>
+      </div>
+      <span class="badge badge-soft badge-neutral">Max 1 MB · 2,000 rows</span>
+    </header>
+    <div class="card-body">
+      {{if .Errors}}
+      <div class="alert alert-soft alert-error import-errors" role="alert">
+        <span class="alert-icon">{{icon "alert-circle"}}</span>
+        <div>
+          <strong>Nothing was imported.</strong>
+          <ul class="import-error-list">
+            {{range .Errors}}<li>{{.}}</li>{{end}}
+          </ul>
+        </div>
+      </div>
+      {{end}}
+
+      <form class="import-form" method="post" action="{{.ActionURL}}" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <label class="import-drop" for="csv-file">
+          <span class="import-drop-icon">{{icon "upload"}}</span>
+          <strong>Choose a CSV file to import</strong>
+          <span>Drag a file here or browse. Accepted format: <code>.csv</code></span>
+          <input class="file-input w-full" id="csv-file" name="file" type="file" accept=".csv,text/csv" required>
+        </label>
+        <div class="import-actions">
+          <a class="btn btn-ghost" href="{{.BackURL}}">Cancel</a>
+          <button class="btn btn-primary" type="submit">{{icon "upload"}} Import <span class="capitalize">{{.Plural}}</span></button>
+        </div>
+      </form>
+
+      <p class="field-hint import-note">Imports are additive. Existing records are not updated. Custom fields are not part of CSV import yet.</p>
+    </div>
+  </section>
+
+  <aside class="import-side">
+    <section class="card">
+      <header class="card-head">
+        <div>
+          <h2>Expected columns</h2>
+          <p>Required columns must be present in the header row.</p>
+        </div>
+      </header>
+      <div class="card-body">
+        <ul class="import-columns">
+          {{range .Columns}}
+          <li>
+            <div class="import-column-head">
+              <code>{{.Name}}</code>
+              {{if .Required}}<span class="badge badge-primary badge-sm">Required</span>{{else}}<span class="badge badge-ghost badge-sm">Optional</span>{{end}}
+            </div>
+            <p>{{.Note}}</p>
+          </li>
+          {{end}}
+        </ul>
+      </div>
+    </section>
+    <div class="side-note">
+      <span class="side-note-icon">{{icon "sparkle"}}</span>
+      <p><strong>Start from the sample.</strong> Download the example CSV, replace the row with your data, then upload it here. Dates use <code>YYYY-MM-DD</code>.</p>
+    </div>
+  </aside>
+</div>
+{{end}}

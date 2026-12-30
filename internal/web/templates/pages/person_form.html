@@ -14,7 +14,7 @@
 </div>
 
 {{if .Errors.form}}
-<div class="alert alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.Errors.form}}</span></div>
+<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.Errors.form}}</span></div>
 {{end}}
 
 <form class="card form-card" method="post" action="{{.ActionURL}}" novalidate>
@@ -27,22 +27,22 @@
     <div class="form-grid">
       <div class="field{{if .Errors.first_name}} has-error{{end}}">
         <label for="person-first-name">First name <span class="required">*</span></label>
-        <input id="person-first-name" name="first_name" type="text" value="{{.Form.FirstName}}" placeholder="Maya" maxlength="100" autocomplete="off" autofocus required>
+        <input class="input w-full" id="person-first-name" name="first_name" type="text" value="{{.Form.FirstName}}" placeholder="Maya" maxlength="100" autocomplete="off" autofocus required>
         {{if .Errors.first_name}}<span class="field-error">{{.Errors.first_name}}</span>{{end}}
       </div>
       <div class="field{{if .Errors.last_name}} has-error{{end}}">
         <label for="person-last-name">Last name</label>
-        <input id="person-last-name" name="last_name" type="text" value="{{.Form.LastName}}" placeholder="Chen" maxlength="100" autocomplete="off">
+        <input class="input w-full" id="person-last-name" name="last_name" type="text" value="{{.Form.LastName}}" placeholder="Chen" maxlength="100" autocomplete="off">
         {{if .Errors.last_name}}<span class="field-error">{{.Errors.last_name}}</span>{{end}}
       </div>
       <div class="field{{if .Errors.job_title}} has-error{{end}}">
         <label for="person-job-title">Job title</label>
-        <input id="person-job-title" name="job_title" type="text" value="{{.Form.JobTitle}}" placeholder="VP, Operations" maxlength="150">
+        <input class="input w-full" id="person-job-title" name="job_title" type="text" value="{{.Form.JobTitle}}" placeholder="VP, Operations" maxlength="150">
         {{if .Errors.job_title}}<span class="field-error">{{.Errors.job_title}}</span>{{end}}
       </div>
       <div class="field{{if .Errors.company_id}} has-error{{end}}">
         <label for="person-company">Company</label>
-        <select id="person-company" name="company_id">
+        <select class="select w-full" id="person-company" name="company_id">
           <option value="">No company</option>
           {{$selected := .Form.CompanyID}}
           {{range .Companies}}<option value="{{.ID}}"{{if eq .ID $selected}} selected{{end}}>{{.Name}}</option>{{end}}
@@ -60,22 +60,22 @@
     <div class="form-grid">
       <div class="field{{if .Errors.email}} has-error{{end}}">
         <label for="person-email">Email</label>
-        <input id="person-email" name="email" type="email" value="{{.Form.Email}}" placeholder="maya@acme.com" maxlength="254" autocomplete="off">
+        <input class="input w-full" id="person-email" name="email" type="email" value="{{.Form.Email}}" placeholder="maya@acme.com" maxlength="254" autocomplete="off">
         {{if .Errors.email}}<span class="field-error">{{.Errors.email}}</span>{{end}}
       </div>
       <div class="field{{if .Errors.phone}} has-error{{end}}">
         <label for="person-phone">Phone</label>
-        <input id="person-phone" name="phone" type="tel" value="{{.Form.Phone}}" placeholder="+1 415 555 0142" maxlength="60" autocomplete="off">
+        <input class="input w-full" id="person-phone" name="phone" type="tel" value="{{.Form.Phone}}" placeholder="+1 415 555 0142" maxlength="60" autocomplete="off">
         {{if .Errors.phone}}<span class="field-error">{{.Errors.phone}}</span>{{end}}
       </div>
       <div class="field{{if .Errors.city}} has-error{{end}}">
         <label for="person-city">City</label>
-        <input id="person-city" name="city" type="text" value="{{.Form.City}}" placeholder="San Francisco" maxlength="100">
+        <input class="input w-full" id="person-city" name="city" type="text" value="{{.Form.City}}" placeholder="San Francisco" maxlength="100">
         {{if .Errors.city}}<span class="field-error">{{.Errors.city}}</span>{{end}}
       </div>
       <div class="field{{if .Errors.country}} has-error{{end}}">
         <label for="person-country">Country</label>
-        <input id="person-country" name="country" type="text" value="{{.Form.Country}}" placeholder="United States" maxlength="100">
+        <input class="input w-full" id="person-country" name="country" type="text" value="{{.Form.Country}}" placeholder="United States" maxlength="100">
         {{if .Errors.country}}<span class="field-error">{{.Errors.country}}</span>{{end}}
       </div>
     </div>
@@ -88,10 +88,12 @@
     </div>
     <div class="field{{if .Errors.description}} has-error{{end}}">
       <label for="person-description">Description</label>
-      <textarea id="person-description" name="description" rows="4" maxlength="5000" placeholder="Their priorities, preferences, and role in the buying process.">{{.Form.Description}}</textarea>
+      <textarea class="textarea w-full" id="person-description" name="description" rows="4" maxlength="5000" placeholder="Their priorities, preferences, and role in the buying process.">{{.Form.Description}}</textarea>
       {{if .Errors.description}}<span class="field-error">{{.Errors.description}}</span>{{end}}
     </div>
   </div>
+
+  {{template "custom-fields-form" .CustomFields}}
 
   <div class="form-actions">
     <a class="btn btn-ghost" href="{{.CancelURL}}">Cancel</a>

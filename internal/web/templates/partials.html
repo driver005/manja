@@ -78,6 +78,57 @@
 {{end}}
 {{end}}
 
+{{define "custom-fields-form"}}
+{{if .}}
+<div class="form-section">
+  <div class="form-section-head">
+    <h2>Additional fields</h2>
+    <p>Workspace-specific details configured in Settings.</p>
+  </div>
+  <div class="form-grid">
+    {{range .}}
+    {{if eq .FieldType "checkbox"}}
+    <div class="field field-checkbox{{if .Error}} has-error{{end}}">
+      <label class="checkbox-label" for="cf-{{.Key}}">
+        <input class="checkbox checkbox-primary checkbox-sm" type="checkbox" id="cf-{{.Key}}" name="cf_{{.Key}}" value="1"{{if .Checked}} checked{{end}}>
+        <span>{{.Label}}</span>
+      </label>
+      {{if .Error}}<span class="field-error">{{.Error}}</span>{{end}}
+    </div>
+    {{else}}
+    <div class="field{{if .Error}} has-error{{end}}">
+      <label for="cf-{{.Key}}">{{.Label}}</label>
+      {{if eq .FieldType "select"}}
+      <select class="select w-full" id="cf-{{.Key}}" name="cf_{{.Key}}">
+        <option value="">Choose…</option>
+        {{$selected := .Value}}
+        {{range .Options}}<option value="{{.}}"{{if eq . $selected}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+      {{else if eq .FieldType "number"}}
+      <input class="input w-full" id="cf-{{.Key}}" name="cf_{{.Key}}" type="text" inputmode="decimal" value="{{.Value}}" placeholder="0" autocomplete="off">
+      {{else if eq .FieldType "date"}}
+      <input class="input w-full" id="cf-{{.Key}}" name="cf_{{.Key}}" type="date" value="{{.Value}}">
+      {{else}}
+      <input class="input w-full" id="cf-{{.Key}}" name="cf_{{.Key}}" type="text" value="{{.Value}}" maxlength="1000" autocomplete="off">
+      {{end}}
+      {{if .Error}}<span class="field-error">{{.Error}}</span>{{end}}
+    </div>
+    {{end}}
+    {{end}}
+  </div>
+</div>
+{{end}}
+{{end}}
+
+{{define "custom-fields-properties"}}
+{{range .}}
+<div class="property">
+  <dt>{{icon "layers"}} {{.Label}}</dt>
+  <dd>{{if .Value}}{{if .IsBool}}<span class="badge badge-soft {{if .IsTrue}}badge-success{{else}}badge-ghost{{end}}">{{.Value}}</span>{{else}}{{.Value}}{{end}}{{else}}<span class="muted">—</span>{{end}}</dd>
+</div>
+{{end}}
+{{end}}
+
 {{define "notes-list"}}
 {{if .}}
 <div class="notes-list">

@@ -1,5 +1,5 @@
 {{define "base"}}<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="manja">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -9,7 +9,9 @@
   <meta name="theme-color" content="#10151d">
   <title>{{.Title}} · Manja CRM</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/daisy.css">
   <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx.min.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
 <body class="app-body">
@@ -26,22 +28,43 @@
           <span class="topbar-page">{{.Title}}</span>
         </div>
         <div class="topbar-actions">
+          <button class="topbar-search" type="button" data-command-open aria-label="Search workspace" aria-haspopup="dialog" aria-controls="command-palette">
+            {{icon "search"}}
+            <span class="topbar-search-label">Search…</span>
+            <kbd class="kbd kbd-sm topbar-search-kbd" data-command-shortcut>Ctrl K</kbd>
+          </button>
           <a class="topbar-icon" href="/tasks?status=open" aria-label="Open tasks" title="Open tasks">{{icon "check-square"}}</a>
           <span class="avatar avatar-sm topbar-avatar" title="{{.Auth.Name}}">{{.Auth.Initials}}</span>
         </div>
       </header>
       <main id="main" class="page">
         {{if .Flash}}
-        <div class="toast" data-toast role="status">
-          <span class="toast-icon">{{icon "check"}}</span>
-          <span class="toast-message">{{.Flash}}</span>
-          <button class="toast-close" type="button" data-dismiss aria-label="Dismiss">{{icon "x"}}</button>
+        <div class="notice" data-notice role="status">
+          <span class="notice-icon">{{icon "check"}}</span>
+          <span class="notice-message">{{.Flash}}</span>
+          <button class="notice-close" type="button" data-dismiss aria-label="Dismiss">{{icon "x"}}</button>
         </div>
         {{end}}
         {{template "content" .}}
       </main>
     </div>
   </div>
-  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+  <div class="notice-region" id="notice-region" aria-live="polite"></div>
+
+  <dialog id="command-palette" class="modal command-modal" aria-label="Search workspace">
+    <div class="modal-box command-box">
+      <div class="command-input-row">
+        {{icon "search"}}
+        <input id="command-input" class="command-input" type="search" name="q" placeholder="Search companies, people, opportunities…" autocomplete="off" spellcheck="false" maxlength="100" aria-label="Search workspace"
+          hx-get="/search" hx-trigger="input changed delay:160ms, search, command-open from:body" hx-target="#command-results" hx-swap="innerHTML" hx-indicator="#command-spinner">
+        <span id="command-spinner" class="loading loading-spinner loading-sm htmx-indicator" aria-hidden="true"></span>
+        <button class="btn btn-ghost btn-sm command-esc" type="button" data-command-close aria-label="Close search"><kbd class="kbd kbd-sm">Esc</kbd></button>
+      </div>
+      <div id="command-results" class="command-results" aria-live="polite">
+        <div class="command-initial">Type a company, person, or opportunity…</div>
+      </div>
+    </div>
+    <form method="dialog" class="modal-backdrop"><button aria-label="Close search">close</button></form>
+  </dialog>
 </body>
 </html>{{end}}

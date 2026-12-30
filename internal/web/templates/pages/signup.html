@@ -6,7 +6,7 @@
 </div>
 
 {{if .Error}}
-<div class="alert alert-error" role="alert">
+<div class="alert alert-soft alert-error" role="alert">
   <span class="alert-icon">{{icon "alert-circle"}}</span>
   <span>{{.Error}}</span>
 </div>
@@ -16,21 +16,21 @@
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <div class="field">
     <label for="signup-name">Full name</label>
-    <input id="signup-name" name="name" type="text" value="{{.Name}}" placeholder="Jordan Lee" autocomplete="name" maxlength="120" autofocus required>
+    <input class="input w-full" id="signup-name" name="name" type="text" value="{{.Name}}" placeholder="Jordan Lee" autocomplete="name" maxlength="120" autofocus required>
   </div>
   <div class="field">
     <label for="signup-email">Work email</label>
-    <input id="signup-email" name="email" type="email" value="{{.Email}}" placeholder="you@company.com" autocomplete="email" maxlength="254" required>
+    <input class="input w-full" id="signup-email" name="email" type="email" value="{{.Email}}" placeholder="you@company.com" autocomplete="email" maxlength="254" required>
   </div>
   <div class="field">
     <label for="signup-workspace">Workspace name</label>
-    <input id="signup-workspace" name="workspace" type="text" value="{{.Workspace}}" placeholder="Northstar Labs" autocomplete="organization" maxlength="120" required>
+    <input class="input w-full" id="signup-workspace" name="workspace" type="text" value="{{.Workspace}}" placeholder="Northstar Labs" autocomplete="organization" maxlength="120" required>
   </div>
   <div class="field">
     <label for="signup-password">Password</label>
     <div class="input-icon-wrap has-toggle">
       {{icon "lock"}}
-      <input id="signup-password" name="password" type="password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" maxlength="256" required>
+      <input class="input w-full" id="signup-password" name="password" type="password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" maxlength="256" required>
       <button class="password-toggle" type="button" data-password-toggle="#signup-password" aria-label="Show password" aria-pressed="false">Show</button>
     </div>
     <span class="field-hint">Use a password manager or a unique passphrase.</span>

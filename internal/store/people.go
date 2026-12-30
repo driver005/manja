@@ -10,15 +10,16 @@ import (
 )
 
 type PersonInput struct {
-	FirstName   string
-	LastName    string
-	Email       string
-	Phone       string
-	JobTitle    string
-	CompanyID   string
-	City        string
-	Country     string
-	Description string
+	FirstName    string
+	LastName     string
+	Email        string
+	Phone        string
+	JobTitle     string
+	CompanyID    string
+	City         string
+	Country      string
+	Description  string
+	CustomFields map[string]any
 }
 
 type PersonFilter struct {
@@ -30,14 +31,19 @@ type PersonFilter struct {
 const personColumns = `
 	p.id::text, p.first_name, p.last_name, p.email, p.phone, p.job_title,
 	COALESCE(p.company_id::text, ''), COALESCE(c.name, ''),
-	p.city, p.country, p.description, p.created_at, p.updated_at`
+	p.city, p.country, p.description, p.created_at, p.updated_at, p.custom_fields`
 
 func scanPerson(row rowScanner) (Person, error) {
 	var p Person
+	var rawFields []byte
 	err := row.Scan(
 		&p.ID, &p.FirstName, &p.LastName, &p.Email, &p.Phone, &p.JobTitle,
-		&p.CompanyID, &p.CompanyName, &p.City, &p.Country, &p.Description, &p.CreatedAt, &p.UpdatedAt,
+		&p.CompanyID, &p.CompanyName, &p.City, &p.Country, &p.Description, &p.CreatedAt, &p.UpdatedAt, &rawFields,
 	)
+	if err != nil {
+		return p, err
+	}
+	p.CustomFields, err = decodeCustomFields(rawFields)
 	return p, err
 }
 
@@ -105,13 +111,17 @@ func (s *Store) CreatePerson(ctx context.Context, workspaceID, actorID string, i
 		}
 	}
 
+	customFields, err := customFieldsParam(in.CustomFields)
+	if err != nil {
+		return "", err
+	}
 	var id string
 	err = tx.QueryRow(ctx, `
-		INSERT INTO people (workspace_id, first_name, last_name, email, phone, job_title, company_id, city, country, description, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO people (workspace_id, first_name, last_name, email, phone, job_title, company_id, city, country, description, custom_fields, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb, $12)
 		RETURNING id::text`,
 		workspaceID, in.FirstName, in.LastName, in.Email, in.Phone, in.JobTitle, nullableID(in.CompanyID),
-		in.City, in.Country, in.Description, actorID,
+		in.City, in.Country, in.Description, string(customFields), actorID,
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("create person: %w", err)
@@ -139,15 +149,19 @@ func (s *Store) UpdatePerson(ctx context.Context, workspaceID, actorID, id strin
 		}
 	}
 
+	customFields, err := customFieldsParam(in.CustomFields)
+	if err != nil {
+		return err
+	}
 	var updatedID string
 	err = tx.QueryRow(ctx, `
 		UPDATE people
 		SET first_name = $3, last_name = $4, email = $5, phone = $6, job_title = $7,
-		    company_id = $8, city = $9, country = $10, description = $11, updated_at = now()
+		    company_id = $8, city = $9, country = $10, description = $11, custom_fields = $12::jsonb, updated_at = now()
 		WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL
 		RETURNING id::text`,
 		id, workspaceID, in.FirstName, in.LastName, in.Email, in.Phone, in.JobTitle,
-		nullableID(in.CompanyID), in.City, in.Country, in.Description,
+		nullableID(in.CompanyID), in.City, in.Country, in.Description, string(customFields),
 	).Scan(&updatedID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound

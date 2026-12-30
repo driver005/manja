@@ -33,8 +33,8 @@ async function pathIs(page, regex, action) {
 
 async function waitFlash(page, text) {
   await page.waitForURL((url) => (url.searchParams.get("flash") || "").includes(text));
-  // App pages use a toast; auth pages use an inline success alert.
-  const banner = page.locator(".toast-message, .alert-success").first();
+  // App pages use a notice; auth pages use an inline success alert.
+  const banner = page.locator(".notice-message, .alert-success").first();
   await banner.waitFor({ timeout: 10000 });
   const flash = await banner.innerText();
   check(flash.includes(text), `expected flash containing "${text}", got "${flash}"`);
@@ -121,6 +121,23 @@ async function main() {
     }
     notes.push("demo login, invalid-password error, dashboard rendered");
 
+    // Command palette: Ctrl/Cmd+K opens the daisyUI modal; HTMX loads live results.
+    await page.keyboard.press("Control+K");
+    const palette = page.locator("#command-palette");
+    await palette.waitFor({ state: "visible" });
+    await page.locator("#command-input").fill("Acme");
+    const commandResults = page.locator("#command-results");
+    await commandResults.locator(".command-result").filter({ hasText: "Acme Robotics" }).first().waitFor();
+    check((await commandResults.locator(".command-result").filter({ hasText: "Acme fleet expansion" }).count()) >= 1, "command palette should find matching opportunities");
+    check((await commandResults.locator(".command-result").filter({ hasText: "Maya Chen" }).count()) >= 1, "command palette should find matching people");
+    if (SCREENSHOT_DIR) {
+      await page.waitForTimeout(220);
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, "command-palette.png"), fullPage: false });
+    }
+    await page.keyboard.press("Escape");
+    await palette.waitFor({ state: "hidden" });
+    notes.push("command palette opened with Ctrl+K, loaded live HTMX results, and closed with Escape");
+
     await page.goto(`${BASE_URL}/companies`);
     await page.getByRole("link", { name: /Acme Robotics/ }).first().waitFor();
     await assertNoPageOverflow(page, "companies", layoutFailures);
@@ -155,6 +172,19 @@ async function main() {
     await page.waitForURL((url) => url.searchParams.get("view") === "table");
     await page.locator("table.data-table").waitFor();
     await assertNoPageOverflow(page, "opportunity table", layoutFailures);
+
+    await page.getByRole("link", { name: /Calendar/ }).click();
+    await page.waitForURL((url) => url.searchParams.get("view") === "calendar");
+    await page.locator(".calendar-card").waitFor();
+    const calendarDayCount = await page.locator(".calendar-day").count();
+    check(calendarDayCount >= 28 && calendarDayCount % 7 === 0, `calendar should render full weeks, got ${calendarDayCount} days`);
+    check((await page.locator(".calendar-toolbar-title h2").innerText()).trim().length > 0, "calendar should show the month label");
+    await assertNoPageOverflow(page, "opportunity calendar", layoutFailures);
+    if (SCREENSHOT_DIR) {
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, "calendar.png"), fullPage: false });
+    }
+    notes.push("calendar view rendered a full Monday-first month grid without overflow");
 
     await page.goto(`${BASE_URL}/tasks`);
     await page.locator(".task-list").waitFor();
@@ -194,6 +224,23 @@ async function main() {
     await waitFlash(app, "Welcome to Manja CRM");
     check(await app.locator("h1").filter({ hasText: "Nadia" }).isVisible(), "new workspace greeting should use signup name");
     notes.push("signup created a fresh workspace and authenticated the owner");
+
+    // Settings: add a custom dropdown field on opportunities before using it in a form.
+    await app.goto(`${BASE_URL}/settings`);
+    await app.selectOption("#field-entity", "opportunity");
+    await app.fill("#field-label", "Renewal risk");
+    await app.selectOption("#field-type", "select");
+    await app.fill("#field-options", "Low, Medium, High");
+    await pathIs(app, /^\/settings$/, () => app.getByRole("button", { name: /Add field/ }).click());
+    await waitFlash(app, "Custom field added.");
+    check(await app.getByText("Renewal risk").first().isVisible(), "new custom field should appear in settings");
+    check(await app.getByText("cf_renewal_risk").first().isVisible(), "custom field key should be visible in settings");
+    if (SCREENSHOT_DIR) {
+      await app.locator("#custom-fields").scrollIntoViewIfNeeded();
+      await app.waitForTimeout(250);
+      await app.screenshot({ path: path.join(SCREENSHOT_DIR, "settings.png"), fullPage: false });
+    }
+    notes.push("custom opportunity field created in Settings with dropdown options");
 
     // Create company
     await app.goto(`${BASE_URL}/companies/new`);
@@ -242,14 +289,18 @@ async function main() {
     await app.selectOption("#opp-stage", { label: "Qualified" });
     await app.selectOption("#opp-contact", { label: "Nadia Hassan" });
     await app.fill("#opp-amount", "42,000");
-    await app.fill("#opp-close-date", isoDate(40));
+    const expectedCloseDate = isoDate(40);
+    await app.fill("#opp-close-date", expectedCloseDate);
     await app.fill("#opp-description", "Pilot expansion covering three regions.");
+    check(await app.locator('label[for="cf-renewal_risk"]').isVisible(), "custom field should render on the opportunity form");
+    await app.selectOption("#cf-renewal_risk", { label: "High" });
     await pathIs(app, /^\/opportunities\/[0-9a-f-]{36}$/, () => app.getByRole("button", { name: /Create opportunity/ }).click());
     await waitFlash(app, "Opportunity created.");
     const opportunityID = idFromURL(app);
     check(await app.locator("h1").filter({ hasText: "E2E Platform Rollout" }).isVisible(), "opportunity detail should show new deal");
     check((await app.locator(".metric-amount").innerText()).includes("$42,000"), "opportunity amount should render as $42,000");
     check((await app.locator(".record-metric .status-pill").innerText()).includes("Qualified"), "new opportunity should be in Qualified");
+    check((await app.locator(".property").filter({ hasText: "Renewal risk" }).first().innerText()).includes("High"), "custom field value should render in the opportunity overview");
 
     // Add note
     const noteText = "Nadia confirmed the pilot budget is approved. Security review starts Monday.";
@@ -264,7 +315,14 @@ async function main() {
     await waitFlash(app, "Stage updated.");
     check((await app.locator(".record-metric .status-pill").innerText()).includes("Proposal"), "stage move should update the badge");
     check(await app.getByText("moved opportunity E2E Platform Rollout from Qualified to Proposal").isVisible(), "stage move should be logged in activity");
-    notes.push("company, person, opportunity, note, and stage move CRUD verified");
+
+    // Calendar view places the newly created deal on its close date.
+    const closeParts = expectedCloseDate.split("-");
+    const closeMonth = `${closeParts[0]}-${closeParts[1]}`;
+    await app.goto(`${BASE_URL}/opportunities?view=calendar&month=${closeMonth}`);
+    await app.locator(".calendar-card").waitFor();
+    check((await app.locator(".calendar-deal").filter({ hasText: "E2E Platform Rollout" }).count()) === 1, "calendar should place the new opportunity on its close date");
+    notes.push("company, person, opportunity, custom field, note, stage move, and calendar placement verified");
 
     // Kanban drag and drop: Proposal -> Negotiation
     await app.goto(`${BASE_URL}/opportunities?view=board`);
@@ -272,7 +330,7 @@ async function main() {
     await card.waitFor();
     const targetColumn = app.locator(".board-col").filter({ has: app.getByRole("heading", { name: "Negotiation", exact: true }) });
     await card.dragTo(targetColumn.locator(".board-drop"));
-    await app.locator("#toast-region .toast").filter({ hasText: "Moved “E2E Platform Rollout” to Negotiation." }).waitFor();
+    await app.locator("#notice-region .notice").filter({ hasText: "Moved “E2E Platform Rollout” to Negotiation." }).waitFor();
     await app.reload();
     await app.locator(".board-col").first().waitFor();
     const movedColumn = app.locator(".board-col").filter({ has: app.getByRole("heading", { name: "Negotiation", exact: true }) });
@@ -288,6 +346,39 @@ async function main() {
     check(await app.getByRole("link", { name: /E2E Labs Updated/ }).first().isVisible(), "company search should be case-insensitive");
     await app.goto(`${BASE_URL}/companies?search=no-such-account-zz`);
     check(await app.getByRole("heading", { name: /No companies match/ }).isVisible(), "empty company search should show an empty state");
+
+    // CSV export dropdown and export download.
+    await app.goto(`${BASE_URL}/companies`);
+    await app.locator('.page-actions .dropdown [role="button"]').click();
+    check(await app.locator(".dropdown-content a").filter({ hasText: "Import from CSV" }).isVisible(), "CSV dropdown should open and show import/export actions");
+    const companyExport = await app.request.get(`${BASE_URL}/companies/export.csv?search=E2E`);
+    check(companyExport.status() === 200, `company export returned ${companyExport.status()}`);
+    const companyCSV = await companyExport.text();
+    check(companyCSV.startsWith("name,domain,industry,employees,city,country,description"), "company export should start with the CSV header");
+    check(companyCSV.includes("E2E Labs Updated,e2elabs.test,Software,25,Berlin,Germany"), "company export should include the E2E account");
+
+    // CSV import: upload two companies through the daisyUI file input.
+    await app.goto(`${BASE_URL}/companies/import`);
+    await app.locator(".import-drop").waitFor();
+    check(await app.getByText("Expected columns").isVisible(), "import page should explain expected columns");
+    if (SCREENSHOT_DIR) {
+      await app.waitForTimeout(300);
+      await app.screenshot({ path: path.join(SCREENSHOT_DIR, "import.png"), fullPage: false });
+    }
+    const importCSV = [
+      "name,domain,industry,employees,city,country,description",
+      "Imported Co One,imported-one.test,Software,15,Berlin,Germany,Imported through the browser workflow",
+      "Imported Co Two,imported-two.test,Consulting,8,Lisbon,Portugal,Second imported row",
+    ].join("\n");
+    await app.setInputFiles("#csv-file", { name: "companies.csv", mimeType: "text/csv", buffer: Buffer.from(importCSV) });
+    await pathIs(app, /^\/companies$/, () => app.getByRole("button", { name: /Import companies/ }).click());
+    await waitFlash(app, "Imported 2 companies.");
+    check(await app.getByRole("link", { name: /Imported Co One/ }).first().isVisible(), "first imported company should appear in the list");
+    check(await app.getByRole("link", { name: /Imported Co Two/ }).first().isVisible(), "second imported company should appear in the list");
+    const importedExport = await app.request.get(`${BASE_URL}/companies/export.csv?search=Imported`);
+    const importedCSV = await importedExport.text();
+    check(importedCSV.includes("Imported Co One,imported-one.test,Software,15,Berlin,Germany") && importedCSV.includes("Imported Co Two"), "imported rows should be exportable");
+    notes.push("CSV dropdown, company export, and two-row company import verified in the browser");
 
     // Tasks: create, complete, reopen, delete
     await app.goto(`${BASE_URL}/tasks`);

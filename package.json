@@ -1,0 +1,15 @@
+{
+  "name": "manja-crm",
+  "private": true,
+  "version": "1.0.0",
+  "description": "CSS build tooling for Manja CRM (daisyUI + Tailwind CSS)",
+  "scripts": {
+    "css:build": "tailwindcss -i ./web/styles/daisy.css -o ./internal/web/static/daisy.css --minify",
+    "css:watch": "tailwindcss -i ./web/styles/daisy.css -o ./internal/web/static/daisy.css --watch"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "daisyui": "5.8.3",
+    "tailwindcss": "4.3.5"
+  }
+}

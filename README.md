@@ -15,13 +15,28 @@ A focused, working CRM written in Go. Manage companies, people, opportunities, n
 - **Notes and activity** — add notes to companies, people, or opportunities; meaningful events appear in a per-record activity timeline.
 - **Tasks** — create tasks linked to a record, set due dates, complete/reopen, delete, and filter by open/completed/all. Overdue tasks are highlighted on the dashboard.
 - **Dashboard** — open pipeline, won-this-quarter value, active company and people counts, task reminders, recent opportunities, pipeline overview, and recent activity.
-- **Settings** — rename your account/workspace and add new pipeline stages.
-- **Responsive UI** — server-rendered HTML, hand-written CSS, a small amount of vanilla JavaScript, self-hosted Geist + Instrument Serif typography, no frontend build step, no Node runtime.
+- **Settings** — rename your account/workspace, add pipeline stages, and create workspace-specific custom fields.
+- **Custom fields** — add text, number, date, checkbox, or dropdown fields to companies, people, and opportunities. Fields render on record forms and overviews, validate input, and remove their stored values when deleted.
+- **Calendar view** — see opportunities on their expected close date in a Monday-first month grid alongside board and table views.
+- **CSV import and export** — export the active list, download sample CSVs, and import companies, people, or opportunities with lookup resolution and all-or-nothing validation.
+- **Global command palette** — press `Ctrl/Cmd+K` to search companies, people, and opportunities through an HTMX-powered live search inside a daisyUI modal.
+- **UI component system** — daisyUI 5 components with a custom `manja` theme and Tailwind CSS 4, built from `web/styles/daisy.css` into `internal/web/static/daisy.css`. The compiled CSS is committed, so Go builds do not require Node.
+- **Responsive UI** — server-rendered HTML, daisyUI/Tailwind styling, a small amount of vanilla JavaScript, HTMX for search fragments, self-hosted Geist + Instrument Serif typography.
 - **Operations** — single Go binary with embedded templates/assets/migrations, health endpoint, Docker Compose, graceful shutdown, structured request logs.
 
 | Pipeline board | Tasks |
 | --- | --- |
 | ![Opportunity board](docs/screenshots/opportunities-board.png) | ![Tasks](docs/screenshots/tasks.png) |
+
+| Command palette | Calendar |
+| --- | --- |
+| ![Command palette](docs/screenshots/command-palette.png) | ![Calendar view](docs/screenshots/calendar.png) |
+
+| Custom fields in Settings | CSV import |
+| --- | --- |
+| ![Custom fields](docs/screenshots/settings.png) | ![CSV import](docs/screenshots/import.png) |
+
+See [docs/TWENTY-GAP-ANALYSIS.md](docs/TWENTY-GAP-ANALYSIS.md) for the current Twenty feature comparison and next priorities.
 
 ## Quick start with Docker Compose
 
@@ -123,7 +138,7 @@ npm install
 BASE_URL=http://127.0.0.1:8080 CHROME_PATH=/path/to/chrome node crm.e2e.js
 ```
 
-Add `SCREENSHOT_DIR=../../docs/screenshots` to refresh the README screenshots. The script creates a fresh workspace for its write operations; it does not modify demo records.
+Add `SCREENSHOT_DIR=../../docs/screenshots` to refresh the README screenshots. The script creates a fresh workspace for its write operations; it covers custom fields, calendar placement, command search, CSV import/export, and the daisyUI dropdowns/modals without modifying demo records.
 
 ## Project layout
 
@@ -133,18 +148,32 @@ internal/
   auth/                         Argon2id hashing and password rules
   config/                       Environment configuration
   db/                           Connection pool + embedded SQL migrations
-    migrations/0001_init.sql    Schema, indexes, constraints
+    migrations/                 Schema, indexes, constraints
   seed/                         Idempotent demo workspace
   store/                        Workspace-scoped PostgreSQL queries
   web/                          HTTP server, middleware, handlers, validation
-    templates/                  html/template layouts and pages
-    static/                     CSS, JS, favicon, self-hosted font
+    templates/                  html/template layouts, pages, fragments
+    static/                     Compiled daisyUI CSS, app CSS/JS, htmx, fonts
+web/styles/daisy.css            daisyUI custom theme source (Tailwind CSS)
+package.json                    CSS build scripts and frontend dev dependencies
 tests/e2e/                      Optional Playwright browser workflow
 docs/screenshots/               Screenshots captured from the running app
 Dockerfile, docker-compose.yml  Single-binary container + PostgreSQL
 ```
 
 Request flow: `net/http.ServeMux` → session middleware → auth/CSRF checks → handler → store method with `workspace_id` → embedded templates. There is no ORM and no code generation.
+
+## UI development
+
+[daisyUI](https://daisyui.com/) provides the component layer (`btn`, `card`, `alert`, `badge`, `input`, `select`, `textarea`, `modal`, `dropdown`, `menu`, `join`, `kbd`, `checkbox`, `file-input`, `loading`). The custom `manja` theme lives in `web/styles/daisy.css`; layout and brand refinements live in `internal/web/static/app.css`.
+
+```bash
+npm install
+npm run css:build     # compiles web/styles/daisy.css -> internal/web/static/daisy.css
+npm run css:watch     # rebuild on change while developing
+```
+
+The compiled `daisy.css` is committed, so production and Docker builds only need Go. Run `npm run css:build` after adding new daisyUI or Tailwind utility classes to templates.
 
 ## Security model
 
@@ -162,7 +191,8 @@ Request flow: `net/http.ServeMux` → session middleware → auth/CSRF checks �
 This is a complete core CRM for a small team, not full Twenty parity. Deliberately out of scope for this version:
 
 - Team invitations, multiple workspaces per user, role management UI, password reset, email verification, 2FA, and login rate limiting.
-- Custom objects/fields, saved views, CSV import/export, public REST/GraphQL API, webhooks, email/calendar sync, automation, billing, and AI features.
+- Custom objects, per-user saved views and a filter builder, public REST/GraphQL API, webhooks, email/calendar sync, workflow automation, billing, and AI features. See the [gap analysis](docs/TWENTY-GAP-ANALYSIS.md).
+- CSV imports are additive only (existing records are not updated), do not include custom fields, and are limited to 1 MB / 2,000 rows per file. Custom fields can be added and deleted in Settings, but not renamed, reordered, or required.
 - Editing/reordering/deleting pipeline stages (new stages can be added), and restoring archived records.
 - Child-record cascade behavior on archive: archiving a company hides the company, while its people and opportunities stay in active lists; archiving a person leaves their opportunities active.
 - Workspace totals are displayed as USD and summed without FX conversion. Individual records support a currency code, so use one reporting currency for meaningful totals.

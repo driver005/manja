@@ -6,7 +6,7 @@
 </div>
 
 {{if .Error}}
-<div class="alert alert-error" role="alert">
+<div class="alert alert-soft alert-error" role="alert">
   <span class="alert-icon">{{icon "alert-circle"}}</span>
   <span>{{.Error}}</span>
 </div>
@@ -18,14 +18,14 @@
     <label for="login-email">Work email</label>
     <div class="input-icon-wrap">
       {{icon "mail"}}
-      <input id="login-email" name="email" type="email" value="{{.Email}}" placeholder="you@company.com" autocomplete="email" autofocus required>
+      <input class="input w-full" id="login-email" name="email" type="email" value="{{.Email}}" placeholder="you@company.com" autocomplete="email" autofocus required>
     </div>
   </div>
   <div class="field">
     <label for="login-password">Password</label>
     <div class="input-icon-wrap has-toggle">
       {{icon "lock"}}
-      <input id="login-password" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+      <input class="input w-full" id="login-password" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
       <button class="password-toggle" type="button" data-password-toggle="#login-password" aria-label="Show password" aria-pressed="false">Show</button>
     </div>
   </div>

@@ -16,5 +16,6 @@
 # Local database data
 .pgdata/
 
-# Optional browser test dependencies
+# Node tooling for CSS builds and optional browser tests
 node_modules/
+tests/e2e/node_modules/

@@ -22,7 +22,7 @@
       <a class="btn btn-secondary" href="/opportunities/{{.Opportunity.ID}}/edit">{{icon "pencil"}} Edit</a>
       <form method="post" action="/opportunities/{{.Opportunity.ID}}/archive" data-confirm="Archive {{.Opportunity.Name}}? It will leave the pipeline, and its notes and activity history will stay in the workspace.">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-        <button class="btn btn-danger-ghost" type="submit">{{icon "archive"}} Archive</button>
+        <button class="btn btn-error btn-soft" type="submit">{{icon "archive"}} Archive</button>
       </form>
     </div>
   </div>
@@ -48,7 +48,7 @@
     <form class="stage-move-form" method="post" action="/opportunities/{{.Opportunity.ID}}/stage">
       <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
       <label for="stage-move">Move to stage</label>
-      <select id="stage-move" name="stage_id">
+      <select class="select select-sm" id="stage-move" name="stage_id">
         {{$currentStage := .Opportunity.StageID}}
         {{range .Stages}}<option value="{{.ID}}"{{if eq .ID $currentStage}} selected{{end}}>{{.Name}}</option>{{end}}
       </select>
@@ -99,6 +99,7 @@
             <dt>{{icon "note"}} Description</dt>
             <dd class="prose">{{if .Opportunity.Description}}{{.Opportunity.Description}}{{else}}<span class="muted">No description yet. Use Edit to add scope, next steps, or buying-process notes.</span>{{end}}</dd>
           </div>
+          {{template "custom-fields-properties" .CustomFields}}
         </dl>
       </div>
     </section>
@@ -111,13 +112,13 @@
         </div>
       </header>
       <div class="card-body">
-        {{if .NoteError}}<div class="alert alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.NoteError}}</span></div>{{end}}
+        {{if .NoteError}}<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.NoteError}}</span></div>{{end}}
         <form class="note-form" method="post" action="/notes">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <input type="hidden" name="relation_type" value="opportunity">
           <input type="hidden" name="relation_id" value="{{.Opportunity.ID}}">
           <label class="sr-only" for="opp-note">Add a note</label>
-          <textarea id="opp-note" name="body" rows="3" maxlength="5000" placeholder="Add a note about this deal…" required></textarea>
+          <textarea class="textarea w-full" id="opp-note" name="body" rows="3" maxlength="5000" placeholder="Add a note about this deal…" required></textarea>
           <div class="note-form-actions">
             <span class="field-hint">Visible to everyone in {{.Auth.Workspace}}.</span>
             <button class="btn btn-primary btn-sm" type="submit">{{icon "plus"}} Add note</button>

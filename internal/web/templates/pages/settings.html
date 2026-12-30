@@ -16,24 +16,24 @@
           <h2>Your account</h2>
           <p>How you and your workspace appear across Manja CRM.</p>
         </div>
-        {{if .ProfileError}}<div class="alert alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.ProfileError}}</span></div>{{end}}
+        {{if .ProfileError}}<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.ProfileError}}</span></div>{{end}}
         <div class="form-grid">
           <div class="field">
             <label for="settings-name">Your name</label>
-            <input id="settings-name" name="name" type="text" value="{{.AccountName}}" maxlength="120" autocomplete="name" required>
+            <input class="input w-full" id="settings-name" name="name" type="text" value="{{.AccountName}}" maxlength="120" autocomplete="name" required>
           </div>
           <div class="field">
             <label for="settings-email">Email</label>
-            <input id="settings-email" type="email" value="{{.AccountEmail}}" disabled>
+            <input class="input w-full" id="settings-email" type="email" value="{{.AccountEmail}}" disabled>
             <span class="field-hint">Email sign-in is tied to this address.</span>
           </div>
           <div class="field">
             <label for="settings-workspace">Workspace name</label>
-            <input id="settings-workspace" name="workspace" type="text" value="{{.WorkspaceName}}" maxlength="120" required>
+            <input class="input w-full" id="settings-workspace" name="workspace" type="text" value="{{.WorkspaceName}}" maxlength="120" required>
           </div>
           <div class="field">
             <label for="settings-slug">Workspace handle</label>
-            <input id="settings-slug" type="text" value="{{.WorkspaceSlug}}" disabled>
+            <input class="input w-full" id="settings-slug" type="text" value="{{.WorkspaceSlug}}" disabled>
             <span class="field-hint">Your role: {{.Role}}</span>
           </div>
         </div>
@@ -69,21 +69,102 @@
         <div class="stage-add">
           <h3>Add a stage</h3>
           <p class="field-hint">New stages are added to the end of your pipeline. Won and lost stages stay unchanged.</p>
-          {{if .StageError}}<div class="alert alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.StageError}}</span></div>{{end}}
+          {{if .StageError}}<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.StageError}}</span></div>{{end}}
           <form class="stage-add-form" method="post" action="/settings/stages" novalidate>
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
             <div class="field">
               <label for="stage-name">Stage name</label>
-              <input id="stage-name" name="stage_name" type="text" value="{{.StageName}}" placeholder="e.g. Technical validation" maxlength="80" required>
+              <input class="input w-full" id="stage-name" name="stage_name" type="text" value="{{.StageName}}" placeholder="e.g. Technical validation" maxlength="80" required>
             </div>
             <div class="field">
               <label for="stage-color">Colour</label>
-              <select id="stage-color" name="color">
+              <select class="select w-full" id="stage-color" name="color">
                 {{$selectedColor := .StageColor}}
                 {{range .Colors}}<option value="{{.}}"{{if eq . $selectedColor}} selected{{end}}>{{.}}</option>{{end}}
               </select>
             </div>
             <button class="btn btn-secondary" type="submit">{{icon "plus"}} Add stage</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" id="custom-fields">
+      <header class="card-head">
+        <div>
+          <h2>Custom fields</h2>
+          <p>Workspace-specific inputs on companies, people, and opportunities</p>
+        </div>
+        <span class="badge badge-soft badge-neutral">Metadata</span>
+      </header>
+      <div class="card-body">
+        {{if hasCustomFields .CustomFieldGroups}}
+        <div class="custom-field-groups">
+          {{range .CustomFieldGroups}}
+          {{if .Fields}}
+          <div class="custom-field-group">
+            <h3 class="custom-field-group-title">{{.EntityLabel}} <span class="badge badge-ghost badge-sm">{{len .Fields}}</span></h3>
+            <ul class="custom-field-list">
+              {{range .Fields}}
+              <li class="custom-field-item">
+                <div class="custom-field-meta">
+                  <span class="custom-field-label">{{.Label}}</span>
+                  <span class="custom-field-key">cf_{{.Key}}</span>
+                </div>
+                <span class="badge badge-soft badge-sm">{{fieldTypeLabel .FieldType}}</span>
+                {{if .Options}}<span class="custom-field-options">{{join .Options " · "}}</span>{{end}}
+                <form method="post" action="/settings/fields/{{.ID}}/delete" data-confirm="Delete the “{{.Label}}” field? This also removes its saved values from every {{.EntityType}} record.">
+                  <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                  <button class="btn btn-ghost btn-xs text-error" type="submit" title="Delete field" aria-label="Delete {{.Label}} field">{{icon "trash"}} Delete</button>
+                </form>
+              </li>
+              {{end}}
+            </ul>
+          </div>
+          {{end}}
+          {{end}}
+        </div>
+        {{else}}
+        <div class="empty-inline-block custom-field-empty">
+          <span class="empty-inline-icon">{{icon "layers"}}</span>
+          <p>No custom fields yet. Add something like <strong>Renewal risk</strong> or <strong>Procurement stage</strong> to capture details unique to your team.</p>
+        </div>
+        {{end}}
+
+        <div class="stage-add custom-field-add">
+          <h3>Add a field</h3>
+          <p class="field-hint">Custom fields appear on the record form and its overview. Dropdown options are comma separated.</p>
+          {{if .FieldError}}<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.FieldError}}</span></div>{{end}}
+          <form class="custom-field-form" method="post" action="/settings/fields" novalidate>
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            <div class="field">
+              <label for="field-entity">Record type</label>
+              <select class="select w-full" id="field-entity" name="entity_type">
+                <option value="company"{{if eq .FieldEntity "company"}} selected{{end}}>Company</option>
+                <option value="person"{{if eq .FieldEntity "person"}} selected{{end}}>Person</option>
+                <option value="opportunity"{{if eq .FieldEntity "opportunity"}} selected{{end}}>Opportunity</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="field-label">Field label</label>
+              <input class="input w-full" id="field-label" name="label" type="text" value="{{.FieldLabel}}" placeholder="e.g. Renewal risk" maxlength="80" required>
+            </div>
+            <div class="field">
+              <label for="field-type">Field type</label>
+              <select class="select w-full" id="field-type" name="field_type">
+                <option value="text"{{if eq .FieldType "text"}} selected{{end}}>Text</option>
+                <option value="number"{{if eq .FieldType "number"}} selected{{end}}>Number</option>
+                <option value="date"{{if eq .FieldType "date"}} selected{{end}}>Date</option>
+                <option value="checkbox"{{if eq .FieldType "checkbox"}} selected{{end}}>Checkbox</option>
+                <option value="select"{{if eq .FieldType "select"}} selected{{end}}>Dropdown</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="field-options">Dropdown options</label>
+              <input class="input w-full" id="field-options" name="options" type="text" value="{{.FieldOptions}}" placeholder="Low, Medium, High" maxlength="1000">
+              <span class="field-hint">Only used when the field type is Dropdown.</span>
+            </div>
+            <button class="btn btn-secondary custom-field-submit" type="submit">{{icon "plus"}} Add field</button>
           </form>
         </div>
       </div>

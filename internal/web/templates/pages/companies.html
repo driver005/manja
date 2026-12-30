@@ -6,6 +6,13 @@
     <p class="page-sub">Accounts, contacts, and revenue in one view.</p>
   </div>
   <div class="page-actions">
+    <div class="dropdown dropdown-end">
+      <div tabindex="0" role="button" class="btn btn-secondary">{{icon "download"}} CSV {{icon "chevron-down"}}</div>
+      <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box z-10 w-56 p-2 shadow-lg border border-base-300">
+        <li><a href="/companies/export.csv{{if .Search}}?search={{.Search}}{{end}}">{{icon "download"}} Export current list</a></li>
+        <li><a href="/companies/import">{{icon "upload"}} Import from CSV</a></li>
+      </ul>
+    </div>
     <a class="btn btn-primary" href="/companies/new">{{icon "plus"}} Add company</a>
   </div>
 </div>
@@ -24,7 +31,7 @@
     <form class="sort-form" method="get" action="/companies">
       <input type="hidden" name="search" value="{{.Search}}">
       <label for="company-sort">Sort</label>
-      <select id="company-sort" name="sort" data-auto-submit>
+      <select class="select select-sm" id="company-sort" name="sort" data-auto-submit>
         <option value="name_asc"{{if eq .Sort "name_asc"}} selected{{end}}>Name A–Z</option>
         <option value="name_desc"{{if eq .Sort "name_desc"}} selected{{end}}>Name Z–A</option>
         <option value="newest"{{if eq .Sort "newest"}} selected{{end}}>Newest first</option>

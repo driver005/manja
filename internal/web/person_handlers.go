@@ -41,13 +41,19 @@ func (s *Server) personNew(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	defs, err := s.customFieldDefs(r, "person")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	data := PersonFormPage{
-		Page:      s.page(r, "New person", "people"),
-		Form:      PersonForm{CompanyID: clean(r.URL.Query().Get("company_id"))},
-		Errors:    map[string]string{},
-		ActionURL: "/people",
-		CancelURL: "/people",
-		Companies: companies,
+		Page:         s.page(r, "New person", "people"),
+		Form:         PersonForm{CompanyID: clean(r.URL.Query().Get("company_id"))},
+		Errors:       map[string]string{},
+		ActionURL:    "/people",
+		CancelURL:    "/people",
+		Companies:    companies,
+		CustomFields: customFieldInputsFromValues(defs, nil),
 	}
 	if data.Form.CompanyID == "" {
 		data.CancelURL = "/people"
@@ -108,16 +114,23 @@ func (s *Server) personCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	auth, _ := authFrom(r)
 	ws := auth.Identity.Workspace.ID
-	in, form, errs := parsePersonForm(r)
 	companies, err := s.personFormDeps(r)
 	if err != nil {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	defs, err := s.customFieldDefs(r, "person")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
+	in, form, errs := parsePersonForm(r)
+	in.CustomFields = parseCustomFields(r, defs, errs)
 	if len(errs) > 0 {
 		data := PersonFormPage{
 			Page: s.page(r, "New person", "people"), Form: form, Errors: errs,
 			ActionURL: "/people", CancelURL: "/people", Companies: companies,
+			CustomFields: customFieldInputsFromRequest(r, defs, errs),
 		}
 		s.render(w, r, http.StatusUnprocessableEntity, "person_form", data)
 		return
@@ -128,6 +141,7 @@ func (s *Server) personCreate(w http.ResponseWriter, r *http.Request) {
 		data := PersonFormPage{
 			Page: s.page(r, "New person", "people"), Form: form, Errors: errs,
 			ActionURL: "/people", CancelURL: "/people", Companies: companies,
+			CustomFields: customFieldInputsFromRequest(r, defs, errs),
 		}
 		s.render(w, r, http.StatusUnprocessableEntity, "person_form", data)
 		return
@@ -163,6 +177,11 @@ func (s *Server) personShow(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	defs, err := s.customFieldDefs(r, "person")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	data := PersonPage{
 		Page:          s.page(r, person.FullName(), "people"),
 		Person:        person,
@@ -170,6 +189,7 @@ func (s *Server) personShow(w http.ResponseWriter, r *http.Request) {
 		Notes:         notes,
 		Activities:    activities,
 		NoteError:     noteError(r),
+		CustomFields:  customFieldViews(defs, person.CustomFields),
 	}
 	s.render(w, r, http.StatusOK, "person_show", data)
 }
@@ -186,17 +206,20 @@ func (s *Server) personEdit(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	defs, err := s.customFieldDefs(r, "person")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	data := PersonFormPage{
 		Page: s.page(r, "Edit "+person.FullName(), "people"),
 		Form: PersonForm{
 			FirstName: person.FirstName, LastName: person.LastName, Email: person.Email, Phone: person.Phone,
 			JobTitle: person.JobTitle, CompanyID: person.CompanyID, City: person.City, Country: person.Country, Description: person.Description,
 		},
-		Errors:    map[string]string{},
-		IsEdit:    true,
-		ActionURL: "/people/" + person.ID,
-		CancelURL: "/people/" + person.ID,
-		Companies: companies,
+		Errors: map[string]string{}, IsEdit: true,
+		ActionURL: "/people/" + person.ID, CancelURL: "/people/" + person.ID,
+		Companies: companies, CustomFields: customFieldInputsFromValues(defs, person.CustomFields),
 	}
 	s.render(w, r, http.StatusOK, "person_form", data)
 }
@@ -214,16 +237,23 @@ func (s *Server) personUpdate(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusBadRequest, "Request expired", "Refresh the page and try again.")
 		return
 	}
-	in, form, errs := parsePersonForm(r)
 	companies, err := s.personFormDeps(r)
 	if err != nil {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	defs, err := s.customFieldDefs(r, "person")
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
+	in, form, errs := parsePersonForm(r)
+	in.CustomFields = parseCustomFields(r, defs, errs)
 	renderInvalid := func() {
 		data := PersonFormPage{
 			Page: s.page(r, "Edit "+person.FullName(), "people"), Form: form, Errors: errs, IsEdit: true,
 			ActionURL: "/people/" + id, CancelURL: "/people/" + id, Companies: companies,
+			CustomFields: customFieldInputsFromRequest(r, defs, errs),
 		}
 		s.render(w, r, http.StatusUnprocessableEntity, "person_form", data)
 	}

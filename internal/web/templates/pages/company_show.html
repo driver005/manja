@@ -23,7 +23,7 @@
       <a class="btn btn-secondary" href="/companies/{{.Company.ID}}/edit">{{icon "pencil"}} Edit</a>
       <form method="post" action="/companies/{{.Company.ID}}/archive" data-confirm="Archive {{.Company.Name}}? It will be removed from active lists, and its people and opportunities will stay in the workspace.">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-        <button class="btn btn-danger-ghost" type="submit">{{icon "archive"}} Archive</button>
+        <button class="btn btn-error btn-soft" type="submit">{{icon "archive"}} Archive</button>
       </form>
     </div>
   </div>
@@ -78,6 +78,7 @@
             <dt>{{icon "note"}} Description</dt>
             <dd class="prose">{{if .Company.Description}}{{.Company.Description}}{{else}}<span class="muted">No description yet. Use Edit to add context about this account.</span>{{end}}</dd>
           </div>
+          {{template "custom-fields-properties" .CustomFields}}
         </dl>
       </div>
     </section>
@@ -159,13 +160,13 @@
         </div>
       </header>
       <div class="card-body">
-        {{if .NoteError}}<div class="alert alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.NoteError}}</span></div>{{end}}
+        {{if .NoteError}}<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.NoteError}}</span></div>{{end}}
         <form class="note-form" method="post" action="/notes">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <input type="hidden" name="relation_type" value="company">
           <input type="hidden" name="relation_id" value="{{.Company.ID}}">
           <label class="sr-only" for="company-note">Add a note</label>
-          <textarea id="company-note" name="body" rows="3" maxlength="5000" placeholder="Add a note about this account…" required></textarea>
+          <textarea class="textarea w-full" id="company-note" name="body" rows="3" maxlength="5000" placeholder="Add a note about this account…" required></textarea>
           <div class="note-form-actions">
             <span class="field-hint">Visible to everyone in {{.Auth.Workspace}}.</span>
             <button class="btn btn-primary btn-sm" type="submit">{{icon "plus"}} Add note</button>
