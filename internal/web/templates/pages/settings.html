@@ -150,7 +150,7 @@
                 {{if .Options}}<span class="custom-field-options">{{join .Options " · "}}</span>{{end}}
                 <form method="post" action="/settings/fields/{{.ID}}/delete" data-confirm="Delete the “{{.Label}}” field? This also removes its saved values from every {{.EntityType}} record.">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="btn btn-ghost btn-xs text-error" type="submit" title="Delete field" aria-label="Delete {{.Label}} field">{{icon "trash"}} Delete</button>
+                  <button class="btn btn-ghost btn-xs custom-field-delete" type="submit" title="Delete field" aria-label="Delete {{.Label}} field">{{icon "trash"}} Delete</button>
                 </form>
               </li>
               {{end}}

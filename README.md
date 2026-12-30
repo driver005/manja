@@ -21,7 +21,7 @@ A focused, working CRM written in Go. Manage companies, people, opportunities, n
 - **CSV import and export** — export the active list, download sample CSVs, and import companies, people, or opportunities with lookup resolution and all-or-nothing validation.
 - **Global command palette** — press `Ctrl/Cmd+K` to search companies, people, and opportunities through an HTMX-powered live search inside a daisyUI modal.
 - **Extensions** — compile-time Go extension API (`pkg/extension`) with dashboard widgets, nav items, gated routes, workspace toggles, and a durable at-least-once event outbox. Built-ins: **Stale deals** widget (enabled by default) and **Won kickoff note** automation (disabled by default). See [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
-- **UI component system** — daisyUI 5 components with a custom `manja` theme and Tailwind CSS 4, built from `web/styles/daisy.css` into `internal/web/static/daisy.css`. The compiled CSS is committed, so Go builds do not require Node.
+- **UI component system** — daisyUI 5 used as an **unstyled component skeleton** (`themes: false`, no daisyUI colors, radius, or shadows). Tailwind CSS 4 compiles the skeletons from `web/styles/daisy.css`; every visual decision lives in Manja's own design tokens and component skin in `internal/web/static/app.css`. The compiled CSS is committed, so Go builds do not require Node.
 - **Responsive UI** — server-rendered HTML, daisyUI/Tailwind styling, a small amount of vanilla JavaScript, HTMX for search fragments, self-hosted Geist + Instrument Serif typography.
 - **Operations** — single Go binary with embedded templates/assets/migrations, health endpoint, Docker Compose, graceful shutdown, structured request logs.
 
@@ -158,7 +158,7 @@ internal/
   web/                          HTTP server, middleware, handlers, validation
     templates/                  html/template layouts, pages, fragments
     static/                     Compiled daisyUI CSS, app CSS/JS, htmx, fonts
-web/styles/daisy.css            daisyUI custom theme source (Tailwind CSS)
+web/styles/daisy.css            Unstyled daisyUI source (Tailwind CSS, themes disabled)
 package.json                    CSS build scripts and frontend dev dependencies
 tests/e2e/                      Optional Playwright browser workflow
 docs/screenshots/               Screenshots captured from the running app
@@ -169,7 +169,9 @@ Request flow: `net/http.ServeMux` → session middleware → auth/CSRF checks �
 
 ## UI development
 
-[daisyUI](https://daisyui.com/) provides the component layer (`btn`, `card`, `alert`, `badge`, `input`, `select`, `textarea`, `modal`, `dropdown`, `menu`, `join`, `kbd`, `checkbox`, `file-input`, `loading`). The custom `manja` theme lives in `web/styles/daisy.css`; layout and brand refinements live in `internal/web/static/app.css`.
+[daisyUI](https://daisyui.com/) provides **unstyled component skeletons** (`btn`, `card`, `alert`, `badge`, `input`, `select`, `textarea`, `modal`, `dropdown`, `menu`, `join`, `kbd`, `checkbox`, `toggle`, `file-input`, `loading`). Themes are disabled in `web/styles/daisy.css` (`themes: false`): daisyUI 5 removed the older `styled: false` switch, so this is the supported headless-style setup. daisyUI contributes structure and state selectors; every color, border, radius, shadow, and visual state is defined by Manja's own tokens and skin in `internal/web/static/app.css`. Templates carry no daisyUI theme color utilities.
+
+The migration replaced theme-dependent utility classes (`bg-base-100`, `border-base-300`, `text-error`) with Manja classes, and removed `data-theme` attributes. Existing tests, browser workflows, and screenshots were re-run after the change.
 
 ```bash
 npm install
