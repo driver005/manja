@@ -34,6 +34,11 @@ func (s *Store) CreateNote(ctx context.Context, workspaceID, actorID, relationTy
 	if err := logActivity(ctx, tx, workspaceID, actorID, "note_added", "added a note", companyID, personID, opportunityID); err != nil {
 		return "", err
 	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "note.added", "note", id, map[string]any{
+		"opportunity_id": opportunityID, "company_id": companyID, "person_id": personID, "body": body,
+	}); err != nil {
+		return "", err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
@@ -226,6 +231,9 @@ func (s *Store) CreateTask(ctx context.Context, workspaceID, actorID string, in 
 	if err := logActivity(ctx, tx, workspaceID, actorID, "task_created", "created task: "+in.Title, companyID, personID, opportunityID); err != nil {
 		return "", err
 	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "task.created", "task", id, map[string]any{"title": in.Title, "status": "open"}); err != nil {
+		return "", err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
@@ -269,6 +277,13 @@ func (s *Store) ToggleTask(ctx context.Context, workspaceID, actorID, id string)
 	if err := logActivity(ctx, tx, workspaceID, actorID, activityType, summary, companyID, personID, opportunityID); err != nil {
 		return "", err
 	}
+	eventName := "task.completed"
+	if newStatus == "open" {
+		eventName = "task.reopened"
+	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, eventName, "task", id, map[string]any{"title": title, "status": newStatus}); err != nil {
+		return "", err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
@@ -297,6 +312,9 @@ func (s *Store) DeleteTask(ctx context.Context, workspaceID, actorID, id string)
 		return fmt.Errorf("delete task: %w", err)
 	}
 	if err := logActivity(ctx, tx, workspaceID, actorID, "task_deleted", "deleted task: "+title, companyID, personID, opportunityID); err != nil {
+		return err
+	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "task.deleted", "task", id, map[string]any{"title": title}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

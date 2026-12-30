@@ -15,8 +15,8 @@ Status values: **Available** · **Partial** · **Not yet**
 | Notes and tasks | Notes, tasks, activity timeline | Available | Per-record notes/activity, linked tasks with due dates and overdue highlight |
 | Import / export | CSV import and export | Partial | Additive CSV import/export for core built-ins; no update mode, custom fields, or history |
 | Search | Global search | Available | `Ctrl/Cmd+K` command palette with HTMX live results across core records |
-| Automation | Workflows, triggers, actions | Not yet | Extension event hooks are the planned foundation |
-| Extensibility | Apps, SDK, custom UI | Not yet | Compile-time Go extension system planned next |
+| Automation | Workflows, triggers, actions | Partial | Compiled extensions can subscribe to durable domain events and call narrow host services; no no-code workflow builder |
+| Extensibility | Apps, SDK, custom UI | Partial | Compile-time Go extension API with dashboard widgets, nav items, gated HTTP routes, workspace toggles, and event outbox; see `docs/EXTENSIONS.md` |
 | Communication | Email, calendar, messaging sync | Not yet | No mailbox or calendar provider integrations |
 | AI | Agents, chats, record enrichment | Not yet | No AI features |
 | Collaboration | Multiple users, invitations, roles, permissions | Partial | Data model supports memberships/roles, but UI and invitations are single-owner only |
@@ -29,14 +29,15 @@ Status values: **Available** · **Partial** · **Not yet**
 - **Calendar view** alongside board and table views.
 - **CSV import/export** with sample files, lookup resolution, and all-or-nothing validation.
 - **Global command search** backed by HTMX fragments, plus a daisyUI component foundation for future UI work.
+- **Extension system v1** — compiled Go extensions with widgets, navigation, gated routes, workspace toggles, host services, an idempotent note writer, and a durable event outbox with retry/backoff.
 
 ## Next priorities
 
-1. **Extension system** — typed compile-time Go extensions with host services, dashboard widgets, routes, settings toggles, and a durable event outbox.
-2. **Saved views and filter builder** — persist filter/sort/group presets per user and workspace across list views.
-3. **Team access** — member invitations, role enforcement (owner/admin/member), and workspace switching.
-4. **External API** — personal API tokens with scoped REST endpoints and signed outbound webhooks.
-5. **Workflow automation** — let extensions or rules react to events with conditions and actions.
+1. **Saved views and filter builder** — persist filter/sort/group presets per user and workspace across list views.
+2. **Team access** — member invitations, role enforcement (owner/admin/member), and workspace switching.
+3. **External API** — personal API tokens with scoped REST endpoints and signed outbound webhooks (reuse the outbox).
+4. **Workflow automation** — expose the event outbox through a no-code rule builder and host actions.
+5. **Extension v2** — record action slots, extension settings UI, and background job registration.
 6. **Email and calendar sync** — connect a mailbox and calendar, log interactions on records.
 
 ## Deliberate non-goals for now

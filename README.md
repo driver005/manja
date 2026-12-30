@@ -20,6 +20,7 @@ A focused, working CRM written in Go. Manage companies, people, opportunities, n
 - **Calendar view** — see opportunities on their expected close date in a Monday-first month grid alongside board and table views.
 - **CSV import and export** — export the active list, download sample CSVs, and import companies, people, or opportunities with lookup resolution and all-or-nothing validation.
 - **Global command palette** — press `Ctrl/Cmd+K` to search companies, people, and opportunities through an HTMX-powered live search inside a daisyUI modal.
+- **Extensions** — compile-time Go extension API (`pkg/extension`) with dashboard widgets, nav items, gated routes, workspace toggles, and a durable at-least-once event outbox. Built-ins: **Stale deals** widget (enabled by default) and **Won kickoff note** automation (disabled by default). See [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
 - **UI component system** — daisyUI 5 components with a custom `manja` theme and Tailwind CSS 4, built from `web/styles/daisy.css` into `internal/web/static/daisy.css`. The compiled CSS is committed, so Go builds do not require Node.
 - **Responsive UI** — server-rendered HTML, daisyUI/Tailwind styling, a small amount of vanilla JavaScript, HTMX for search fragments, self-hosted Geist + Instrument Serif typography.
 - **Operations** — single Go binary with embedded templates/assets/migrations, health endpoint, Docker Compose, graceful shutdown, structured request logs.
@@ -144,7 +145,10 @@ Add `SCREENSHOT_DIR=../../docs/screenshots` to refresh the README screenshots. T
 
 ```text
 main.go                         CLI: serve, migrate, seed-demo, version
+pkg/extension/                  Public compile-time extension API (v1)
+extensions/                     Built-in extensions (stale-deals, won-kickoff)
 internal/
+  extensionhost/                Host services + outbox dispatcher
   auth/                         Argon2id hashing and password rules
   config/                       Environment configuration
   db/                           Connection pool + embedded SQL migrations
@@ -191,7 +195,7 @@ The compiled `daisy.css` is committed, so production and Docker builds only need
 This is a complete core CRM for a small team, not full Twenty parity. Deliberately out of scope for this version:
 
 - Team invitations, multiple workspaces per user, role management UI, password reset, email verification, 2FA, and login rate limiting.
-- Custom objects, per-user saved views and a filter builder, public REST/GraphQL API, webhooks, email/calendar sync, workflow automation, billing, and AI features. See the [gap analysis](docs/TWENTY-GAP-ANALYSIS.md).
+- Custom objects, per-user saved views and a filter builder, public REST/GraphQL API, outbound webhooks, email/calendar sync, no-code workflow automation, billing, and AI features. Extensions cover compiled event hooks, widgets, nav items, and routes; see [docs/EXTENSIONS.md](docs/EXTENSIONS.md) and the [gap analysis](docs/TWENTY-GAP-ANALYSIS.md).
 - CSV imports are additive only (existing records are not updated), do not include custom fields, and are limited to 1 MB / 2,000 rows per file. Custom fields can be added and deleted in Settings, but not renamed, reordered, or required.
 - Editing/reordering/deleting pipeline stages (new stages can be added), and restoring archived records.
 - Child-record cascade behavior on archive: archiving a company hides the company, while its people and opportunities stay in active lists; archiving a person leaves their opportunities active.

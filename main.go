@@ -14,12 +14,16 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/driver005/manja/extensions/staledeals"
+	"github.com/driver005/manja/extensions/wonkickoff"
 	"github.com/driver005/manja/internal/auth"
 	"github.com/driver005/manja/internal/config"
 	"github.com/driver005/manja/internal/db"
+	"github.com/driver005/manja/internal/extensionhost"
 	"github.com/driver005/manja/internal/seed"
 	"github.com/driver005/manja/internal/store"
 	"github.com/driver005/manja/internal/web"
+	"github.com/driver005/manja/pkg/extension"
 )
 
 func main() {
@@ -117,10 +121,20 @@ func serve(ctx context.Context, cfg config.Config, args []string, logger *slog.L
 	}
 
 	st := store.New(pool)
+	extHost := extensionhost.NewHost(st)
+	registry, err := extension.NewRegistry([]extension.Extension{
+		staledeals.New(),
+		wonkickoff.New(),
+	}, extHost.Deps())
+	if err != nil {
+		logger.Error("register extensions", "error", err)
+		return 1
+	}
 	handler, err := web.New(st, web.Options{
 		AppName:      cfg.AppName,
 		CookieSecure: cfg.CookieSecure,
 		SessionTTL:   cfg.SessionTTL,
+		Extensions:   registry,
 	})
 	if err != nil {
 		logger.Error("build server", "error", err)
@@ -137,6 +151,8 @@ func serve(ctx context.Context, cfg config.Config, args []string, logger *slog.L
 	}
 
 	go cleanupSessions(ctx, st, logger)
+	dispatcher := extensionhost.NewDispatcher(st, registry, logger)
+	go dispatcher.Run(ctx)
 
 	errCh := make(chan error, 1)
 	go func() {

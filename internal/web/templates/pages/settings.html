@@ -89,6 +89,41 @@
       </div>
     </section>
 
+    {{if .Extensions}}
+    <section class="card" id="extensions">
+      <header class="card-head">
+        <div>
+          <h2>Extensions</h2>
+          <p>Compiled add-ons for this workspace</p>
+        </div>
+        <span class="badge badge-soft badge-neutral">{{len .Extensions}} installed</span>
+      </header>
+      <div class="card-body">
+        <ul class="extension-settings-list">
+          {{range .Extensions}}
+          <li class="extension-settings-item">
+            <div class="extension-settings-main">
+              <div class="extension-settings-title">
+                <strong>{{.Name}}</strong>
+                <span class="badge badge-ghost badge-sm">v{{.Version}}</span>
+              </div>
+              <p>{{.Description}}</p>
+            </div>
+            <form class="extension-toggle-form" method="post" action="/settings/extensions/{{.ID}}">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <label class="extension-toggle-label" title="Enable or disable {{.Name}}">
+                <span>{{if .Enabled}}Enabled{{else}}Disabled{{end}}</span>
+                <input class="toggle toggle-primary toggle-sm" type="checkbox" data-auto-submit{{if .Enabled}} checked{{end}} aria-label="Enable {{.Name}}">
+              </label>
+              <noscript><button class="btn btn-secondary btn-sm" type="submit">Toggle</button></noscript>
+            </form>
+          </li>
+          {{end}}
+        </ul>
+      </div>
+    </section>
+    {{end}}
+
     <section class="card" id="custom-fields">
       <header class="card-head">
         <div>

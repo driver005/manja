@@ -42,6 +42,14 @@
     <a class="nav-link{{if eq .Active "settings"}} active{{end}}" href="/settings"{{if eq .Active "settings"}} aria-current="page"{{end}}>
       {{icon "settings"}}<span>Settings</span>
     </a>
+    {{if .ExtensionNav}}
+    <p class="nav-label">Extensions</p>
+    {{range .ExtensionNav}}
+    <a class="nav-link{{if hasPrefix $.Path .Href}} active{{end}}" href="{{.Href}}">
+      {{icon .Icon}}<span>{{.Label}}</span>
+    </a>
+    {{end}}
+    {{end}}
   </nav>
 
   <div class="sidebar-footer">

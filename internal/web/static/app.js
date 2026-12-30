@@ -150,9 +150,9 @@
   });
 
   /* ---------- Auto-submit sort selects ---------- */
-  $$("select[data-auto-submit]").forEach((select) => {
-    select.addEventListener("change", () => {
-      if (select.form) select.form.requestSubmit();
+  $$("select[data-auto-submit], input[type=checkbox][data-auto-submit]").forEach((control) => {
+    control.addEventListener("change", () => {
+      if (control.form) control.form.requestSubmit();
     });
   });
 

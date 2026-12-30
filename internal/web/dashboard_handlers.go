@@ -25,6 +25,7 @@ func (s *Server) dashboard(w http.ResponseWriter, r *http.Request) {
 		Dashboard: dashboard,
 		Greeting:  greeting,
 		Today:     time.Now().Format("Monday, January 2"),
+		Widgets:   s.renderWidgets(r),
 	}
 	s.render(w, r, http.StatusOK, "dashboard", data)
 }

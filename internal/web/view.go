@@ -1,9 +1,11 @@
 package web
 
 import (
+	"html/template"
 	"time"
 
 	"github.com/driver005/manja/internal/store"
+	"github.com/driver005/manja/pkg/extension"
 )
 
 type AuthView struct {
@@ -16,11 +18,27 @@ type AuthView struct {
 
 // Page carries the fields shared by every authenticated layout.
 type Page struct {
-	Title     string
-	Active    string
-	CSRFToken string
-	Auth      *AuthView
-	Flash     string
+	Title        string
+	Active       string
+	CSRFToken    string
+	Auth         *AuthView
+	Flash        string
+	Path         string
+	ExtensionNav []extension.NavItem
+}
+
+type ExtensionSetting struct {
+	ID          string
+	Name        string
+	Description string
+	Version     string
+	Enabled     bool
+}
+
+type RenderedWidget struct {
+	ID, ExtensionID, Title, Subtitle string
+	Size                             extension.WidgetSize
+	Body                             template.HTML
 }
 
 type AuthPage struct {
@@ -46,6 +64,7 @@ type DashboardPage struct {
 	Dashboard store.Dashboard
 	Greeting  string
 	Today     string
+	Widgets   []RenderedWidget
 }
 
 type CompaniesPage struct {
@@ -289,6 +308,7 @@ type SettingsPage struct {
 	StageName         string
 	StageColor        string
 	Colors            []string
+	Extensions        []ExtensionSetting
 	CustomFieldGroups []CustomFieldGroup
 	FieldEntity       string
 	FieldLabel        string

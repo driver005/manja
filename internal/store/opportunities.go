@@ -184,6 +184,12 @@ func (s *Store) CreateOpportunity(ctx context.Context, workspaceID, actorID stri
 	if err := logActivity(ctx, tx, workspaceID, actorID, "opportunity_created", "created opportunity "+in.Name, in.CompanyID, in.ContactID, id); err != nil {
 		return "", err
 	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "opportunity.created", "opportunity", id, map[string]any{
+		"name": in.Name, "stage_id": in.StageID, "company_id": in.CompanyID, "contact_id": in.ContactID,
+		"is_won": stage.IsWon, "is_lost": stage.IsLost,
+	}); err != nil {
+		return "", err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
@@ -260,6 +266,18 @@ func (s *Store) UpdateOpportunity(ctx context.Context, workspaceID, actorID, id 
 	if err := logActivity(ctx, tx, workspaceID, actorID, activityType, summary, in.CompanyID, in.ContactID, id); err != nil {
 		return err
 	}
+	eventName := "opportunity.updated"
+	payload := map[string]any{"name": in.Name, "stage_id": in.StageID, "is_won": stage.IsWon, "is_lost": stage.IsLost}
+	if current.StageID != in.StageID {
+		eventName = "opportunity.stage_changed"
+		payload["from_stage_id"] = current.StageID
+		payload["from_stage_name"] = current.StageName
+		payload["to_stage_id"] = in.StageID
+		payload["to_stage_name"] = stage.Name
+	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, eventName, "opportunity", id, payload); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -296,6 +314,12 @@ func (s *Store) MoveOpportunity(ctx context.Context, workspaceID, actorID, id, s
 	if err := logActivity(ctx, tx, workspaceID, actorID, "stage_changed", summary, current.CompanyID, current.ContactID, id); err != nil {
 		return err
 	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "opportunity.stage_changed", "opportunity", id, map[string]any{
+		"name": current.Name, "from_stage_id": current.StageID, "from_stage_name": current.StageName,
+		"to_stage_id": target.ID, "to_stage_name": target.Name, "is_won": target.IsWon, "is_lost": target.IsLost,
+	}); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -316,6 +340,9 @@ func (s *Store) ArchiveOpportunity(ctx context.Context, workspaceID, actorID, id
 		return fmt.Errorf("archive opportunity: %w", err)
 	}
 	if err := logActivity(ctx, tx, workspaceID, actorID, "opportunity_archived", "archived opportunity "+current.Name, current.CompanyID, current.ContactID, id); err != nil {
+		return err
+	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "opportunity.archived", "opportunity", id, map[string]any{"name": current.Name}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

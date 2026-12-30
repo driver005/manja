@@ -125,6 +125,9 @@ func (s *Store) CreateCompany(ctx context.Context, workspaceID, actorID string, 
 	if err := logActivity(ctx, tx, workspaceID, actorID, "company_created", "created company "+in.Name, id, "", ""); err != nil {
 		return "", err
 	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "company.created", "company", id, map[string]any{"name": in.Name}); err != nil {
+		return "", err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
@@ -160,6 +163,9 @@ func (s *Store) UpdateCompany(ctx context.Context, workspaceID, actorID, id stri
 	if err := logActivity(ctx, tx, workspaceID, actorID, "company_updated", "updated company "+in.Name, id, "", ""); err != nil {
 		return err
 	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "company.updated", "company", id, map[string]any{"name": in.Name}); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -182,6 +188,9 @@ func (s *Store) ArchiveCompany(ctx context.Context, workspaceID, actorID, id str
 		return fmt.Errorf("archive company: %w", err)
 	}
 	if err := logActivity(ctx, tx, workspaceID, actorID, "company_archived", "archived company "+name, id, "", ""); err != nil {
+		return err
+	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "company.archived", "company", id, map[string]any{"name": name}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

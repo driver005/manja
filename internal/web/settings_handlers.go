@@ -45,6 +45,7 @@ func (s *Server) renderSettings(w http.ResponseWriter, r *http.Request, status i
 		StageName:         form.StageName,
 		StageColor:        form.StageColor,
 		Colors:            stageColorChoices,
+		Extensions:        s.extensionSettings(r),
 		CustomFieldGroups: groups,
 		FieldEntity:       form.FieldEntity,
 		FieldLabel:        form.FieldLabel,

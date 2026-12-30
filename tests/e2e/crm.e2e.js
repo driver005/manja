@@ -111,6 +111,7 @@ async function main() {
     await page.waitForURL((url) => url.pathname === "/dashboard");
     await page.locator("h1").filter({ hasText: "Jordan" }).waitFor();
     check((await page.title()).includes("Dashboard"), "dashboard title mismatch");
+    check(await page.locator(".extension-widget").filter({ hasText: "Stale deals" }).isVisible(), "stale-deals extension widget should render on the dashboard");
     await assertNoPageOverflow(page, "dashboard", layoutFailures);
     if (SCREENSHOT_DIR) {
       // A taller viewport keeps the fixed sidebar intact and fits the full dashboard.
@@ -225,8 +226,21 @@ async function main() {
     check(await app.locator("h1").filter({ hasText: "Nadia" }).isVisible(), "new workspace greeting should use signup name");
     notes.push("signup created a fresh workspace and authenticated the owner");
 
-    // Settings: add a custom dropdown field on opportunities before using it in a form.
+    // Settings: toggle an extension off and on, then add a custom dropdown field.
     await app.goto(`${BASE_URL}/settings`);
+    const staleWidgetSetting = app.locator(".extension-settings-item").filter({ hasText: "Stale deals" });
+    const staleWidgetToggle = staleWidgetSetting.locator('input[type="checkbox"]');
+    check(await staleWidgetToggle.isChecked(), "stale-deals extension should be enabled by default");
+    await staleWidgetToggle.click();
+    await waitFlash(app, "Extension disabled.");
+    check(!(await app.locator(".extension-settings-item").filter({ hasText: "Stale deals" }).locator('input[type="checkbox"]').isChecked()), "stale-deals toggle should switch off");
+    await app.goto(`${BASE_URL}/dashboard`);
+    check((await app.locator(".extension-widget").count()) === 0, "disabled extension widget should not render on the dashboard");
+    await app.goto(`${BASE_URL}/settings`);
+    await app.locator(".extension-settings-item").filter({ hasText: "Stale deals" }).locator('input[type="checkbox"]').click();
+    await waitFlash(app, "Extension enabled.");
+    notes.push("extension toggle disabled and re-enabled the stale-deals widget for the workspace");
+
     await app.selectOption("#field-entity", "opportunity");
     await app.fill("#field-label", "Renewal risk");
     await app.selectOption("#field-type", "select");
@@ -337,6 +351,30 @@ async function main() {
     check((await movedColumn.locator(".deal-card").filter({ hasText: "E2E Platform Rollout" }).count()) === 1, "drag-and-drop should persist the card in Negotiation");
     check((await movedColumn.locator("[data-count]").innerText()) === "1", "column count should update after drag-and-drop");
     notes.push("Kanban drag-and-drop moved a deal and persisted after reload");
+
+    // Enable won-kickoff extension, close the deal, and wait for the outbox dispatcher to add the note.
+    await app.goto(`${BASE_URL}/settings`);
+    const kickoffSetting = app.locator(".extension-settings-item").filter({ hasText: "Won kickoff note" });
+    check(!(await kickoffSetting.locator('input[type="checkbox"]').isChecked()), "won-kickoff extension should be disabled by default");
+    await kickoffSetting.locator('input[type="checkbox"]').click();
+    await waitFlash(app, "Extension enabled.");
+    check(await app.locator(".extension-settings-item").filter({ hasText: "Won kickoff note" }).locator('input[type="checkbox"]').isChecked(), "won-kickoff toggle should switch on");
+    await app.goto(`${BASE_URL}/opportunities/${opportunityID}`);
+    await app.selectOption("#stage-move", { label: "Closed Won" });
+    await app.getByRole("button", { name: "Update stage" }).click();
+    await waitFlash(app, "Stage updated.");
+    check((await app.locator(".record-metric .status-pill").innerText()).includes("Closed Won"), "opportunity should move to Closed Won");
+    let kickoffNoteVisible = false;
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      await app.waitForTimeout(800);
+      await app.reload();
+      if (await app.getByText("Kickoff checklist:").first().isVisible().catch(() => false)) {
+        kickoffNoteVisible = true;
+        break;
+      }
+    }
+    check(kickoffNoteVisible, "won-kickoff extension should add a kickoff checklist note after the outbox dispatcher runs");
+    notes.push("won-kickoff extension added its note through the durable outbox dispatcher");
 
     // Opportunity table view and search
     await app.goto(`${BASE_URL}/opportunities?view=table&search=E2E`);

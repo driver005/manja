@@ -50,6 +50,23 @@
   </article>
 </section>
 
+{{if .Widgets}}
+<section class="extension-widgets" aria-label="Extension widgets">
+  {{range .Widgets}}
+  <article class="card extension-widget{{if eq .Size "wide"}} extension-widget-wide{{end}}">
+    <header class="card-head">
+      <div>
+        <h2>{{.Title}}</h2>
+        <p>{{.Subtitle}}</p>
+      </div>
+      <span class="badge badge-soft badge-neutral">Extension</span>
+    </header>
+    <div class="card-body">{{.Body}}</div>
+  </article>
+  {{end}}
+</section>
+{{end}}
+
 <div class="dashboard-grid">
   <div class="dashboard-main">
     <section class="card">

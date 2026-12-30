@@ -130,6 +130,9 @@ func (s *Store) CreatePerson(ctx context.Context, workspaceID, actorID string, i
 	if err := logActivity(ctx, tx, workspaceID, actorID, "person_created", "added person "+fullName, in.CompanyID, id, ""); err != nil {
 		return "", err
 	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "person.created", "person", id, map[string]any{"name": fullName, "company_id": in.CompanyID}); err != nil {
+		return "", err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
@@ -173,6 +176,9 @@ func (s *Store) UpdatePerson(ctx context.Context, workspaceID, actorID, id strin
 	if err := logActivity(ctx, tx, workspaceID, actorID, "person_updated", "updated person "+fullName, in.CompanyID, id, ""); err != nil {
 		return err
 	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "person.updated", "person", id, map[string]any{"name": fullName, "company_id": in.CompanyID}); err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 
@@ -197,6 +203,9 @@ func (s *Store) ArchivePerson(ctx context.Context, workspaceID, actorID, id stri
 	}
 	fullName := strings.TrimSpace(firstName + " " + lastName)
 	if err := logActivity(ctx, tx, workspaceID, actorID, "person_archived", "archived person "+fullName, companyID, id, ""); err != nil {
+		return err
+	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "person.archived", "person", id, map[string]any{"name": fullName, "company_id": companyID}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

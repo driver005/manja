@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/driver005/manja/internal/store"
+	"github.com/driver005/manja/pkg/extension"
 )
 
 //go:embed templates/*.html templates/pages/*.html templates/fragments/*.html static/*
@@ -33,6 +34,7 @@ type Options struct {
 	AppName      string
 	CookieSecure bool
 	SessionTTL   time.Duration
+	Extensions   *extension.Registry
 }
 
 type Server struct {
@@ -45,6 +47,7 @@ type Server struct {
 	cookieSecure bool
 	sessionTTL   time.Duration
 	logger       *slog.Logger
+	extensions   *extension.Registry
 }
 
 type ctxKey int
@@ -72,6 +75,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		cookieSecure: opts.CookieSecure,
 		sessionTTL:   opts.SessionTTL,
 		logger:       slog.Default(),
+		extensions:   opts.Extensions,
 	}
 
 	funcs := templateFuncs()
@@ -182,8 +186,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /settings/stages", s.requireAuth(s.settingsStageCreate))
 	mux.HandleFunc("POST /settings/fields", s.requireAuth(s.settingsFieldCreate))
 	mux.HandleFunc("POST /settings/fields/{id}/delete", s.requireAuth(s.settingsFieldDelete))
+	mux.HandleFunc("POST /settings/extensions/{id}", s.requireAuth(s.settingsExtensionToggle))
 
-	return s.recoverer(s.securityHeaders(s.logging(s.withSession(mux))))
+	for _, route := range s.extensions.Routes() {
+		pattern := route.Method + " /ext/" + route.ExtensionID + route.Path
+		mux.HandleFunc(pattern, s.extensionRoute(route))
+	}
+
+	return s.recoverer(s.securityHeaders(s.logging(s.withSession(s.withExtensions(mux)))))
 }
 
 func (s *Server) root(w http.ResponseWriter, r *http.Request) {
@@ -319,9 +329,11 @@ func (s *Server) validCSRF(w http.ResponseWriter, r *http.Request) bool {
 
 func (s *Server) page(r *http.Request, title, active string) Page {
 	page := Page{
-		Title:  title,
-		Active: active,
-		Flash:  r.URL.Query().Get("flash"),
+		Title:        title,
+		Active:       active,
+		Flash:        r.URL.Query().Get("flash"),
+		Path:         r.URL.Path,
+		ExtensionNav: s.extensionNavItems(r),
 	}
 	if auth, ok := authFrom(r); ok {
 		page.CSRFToken = auth.Session.CSRFToken
@@ -431,6 +443,7 @@ func templateFuncs() template.FuncMap {
 		"stageClass":       stageClass,
 		"fieldTypeLabel":   customFieldTypeLabel,
 		"hasCustomFields":  hasCustomFields,
+		"hasPrefix":        strings.HasPrefix,
 		"activityIcon":     activityIcon,
 		"activityTone":     activityTone,
 		"dueLabel":         dueLabel,
