@@ -4,11 +4,12 @@
 @source "../../internal/web/*.go";
 
 /*
- * daisyUI provides unstyled component skeletons only.
- * Themes and theme colors are disabled; every visual decision lives in
- * internal/web/static/app.css under the Manja design tokens.
+ * daisyUI default theme and default component styles.
+ * Manja keeps its page layout, brand typography, and navigation shell, while
+ * buttons, cards, inputs, alerts, badges, modals, menus, and toggles use the
+ * stock daisyUI light theme.
  */
 @plugin "daisyui" {
-  themes: false;
+  themes: light --default;
   logs: false;
 }

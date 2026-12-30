@@ -9,7 +9,7 @@
 
 <div class="settings-grid">
   <div class="settings-main">
-    <form class="card form-card" method="post" action="/settings" novalidate>
+    <form class="card bg-base-100 shadow-sm form-card" method="post" action="/settings" novalidate>
       <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
       <div class="form-section">
         <div class="form-section-head">
@@ -44,7 +44,7 @@
       </div>
     </form>
 
-    <section class="card">
+    <section class="card bg-base-100 shadow-sm">
       <header class="card-head">
         <div>
           <h2>Pipeline stages</h2>
@@ -90,7 +90,7 @@
     </section>
 
     {{if .Extensions}}
-    <section class="card" id="extensions">
+    <section class="card bg-base-100 shadow-sm" id="extensions">
       <header class="card-head">
         <div>
           <h2>Extensions</h2>
@@ -124,7 +124,7 @@
     </section>
     {{end}}
 
-    <section class="card" id="custom-fields">
+    <section class="card bg-base-100 shadow-sm" id="custom-fields">
       <header class="card-head">
         <div>
           <h2>Custom fields</h2>
@@ -150,7 +150,7 @@
                 {{if .Options}}<span class="custom-field-options">{{join .Options " · "}}</span>{{end}}
                 <form method="post" action="/settings/fields/{{.ID}}/delete" data-confirm="Delete the “{{.Label}}” field? This also removes its saved values from every {{.EntityType}} record.">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                  <button class="btn btn-ghost btn-xs custom-field-delete" type="submit" title="Delete field" aria-label="Delete {{.Label}} field">{{icon "trash"}} Delete</button>
+                  <button class="btn btn-ghost btn-xs text-error" type="submit" title="Delete field" aria-label="Delete {{.Label}} field">{{icon "trash"}} Delete</button>
                 </form>
               </li>
               {{end}}
@@ -207,7 +207,7 @@
   </div>
 
   <aside class="settings-side">
-    <section class="card workspace-card">
+    <section class="card bg-base-100 shadow-sm workspace-card">
       <span class="workspace-card-mark">{{initials .Auth.Workspace}}</span>
       <h2>{{.WorkspaceName}}</h2>
       <p class="workspace-card-slug">{{.WorkspaceSlug}}</p>

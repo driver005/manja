@@ -19,7 +19,7 @@
       {{if gt .Counts.Overdue 0}}<span class="task-overdue-note">{{icon "alert-circle"}} {{.Counts.Overdue}} overdue</span>{{end}}
     </nav>
 
-    <section class="card">
+    <section class="card bg-base-100 shadow-sm">
       <header class="card-head task-list-head">
         <div>
           <h2>{{if eq .Status "open"}}Open tasks{{else if eq .Status "done"}}Completed tasks{{else}}All tasks{{end}}</h2>
@@ -89,7 +89,7 @@
   </div>
 
   <aside class="task-side">
-    <section class="card task-form-card" id="new-task">
+    <section class="card bg-base-100 shadow-sm task-form-card" id="new-task">
       <header class="card-head">
         <div>
           <h2>Add a task</h2>

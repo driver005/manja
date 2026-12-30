@@ -8,7 +8,7 @@
   <div class="page-actions">
     <div class="dropdown dropdown-end">
       <div tabindex="0" role="button" class="btn btn-secondary">{{icon "download"}} CSV {{icon "chevron-down"}}</div>
-      <ul tabindex="0" class="dropdown-content menu">
+      <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box z-10 w-56 p-2 shadow-lg border border-base-300">
         <li><a href="/people/export.csv{{if .Search}}?search={{.Search}}{{end}}">{{icon "download"}} Export current list</a></li>
         <li><a href="/people/import">{{icon "upload"}} Import from CSV</a></li>
       </ul>
@@ -17,7 +17,7 @@
   </div>
 </div>
 
-<section class="card table-card">
+<section class="card bg-base-100 shadow-sm table-card">
   <div class="table-toolbar">
     <form class="filter-form" method="get" action="/people">
       <label class="search-box" for="people-search">

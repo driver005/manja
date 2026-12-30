@@ -17,7 +17,7 @@
 <div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.Errors.form}}</span></div>
 {{end}}
 
-<form class="card form-card" method="post" action="{{.ActionURL}}" novalidate>
+<form class="card bg-base-100 shadow-sm form-card" method="post" action="{{.ActionURL}}" novalidate>
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <div class="form-section">
     <div class="form-section-head">
