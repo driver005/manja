@@ -1,0 +1,115 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Pipeline</p>
+    <h1>Opportunities <span class="count-badge">{{.Total}}</span></h1>
+    <p class="page-sub">A live view of every deal and the stage it is in.</p>
+  </div>
+  <div class="page-actions">
+    <div class="segmented" role="group" aria-label="View">
+      <a class="segmented-item{{if eq .View "board"}} active{{end}}" href="/opportunities?view=board{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Board view">{{icon "kanban"}} Board</a>
+      <a class="segmented-item{{if eq .View "table"}} active{{end}}" href="/opportunities?view=table{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Table view">{{icon "list"}} Table</a>
+    </div>
+    <a class="btn btn-primary" href="/opportunities/new">{{icon "plus"}} New opportunity</a>
+  </div>
+</div>
+
+<div class="list-toolbar">
+  <form class="filter-form" method="get" action="/opportunities">
+    <input type="hidden" name="view" value="{{.View}}">
+    <label class="search-box" for="opp-search">
+      {{icon "search"}}
+      <input id="opp-search" name="search" type="search" value="{{.Search}}" placeholder="Search opportunities, companies, contacts…" aria-label="Search opportunities">
+    </label>
+    {{if .Search}}<a class="btn btn-ghost btn-sm" href="/opportunities?view={{.View}}">Clear</a>{{end}}
+    <button class="btn btn-secondary btn-sm" type="submit">Search</button>
+  </form>
+  <div class="list-summary">
+    <span><strong>{{formatMoney .TotalValue "USD"}}</strong> open pipeline</span>
+    <span class="summary-sep"></span>
+    <span><strong>{{.Total}}</strong> {{if eq .Total 1}}deal{{else}}deals{{end}}{{if .Search}} found{{end}}</span>
+  </div>
+</div>
+
+{{if eq .View "board"}}
+<div class="board" data-board>
+  {{range .Columns}}
+  <section class="board-col" data-stage-id="{{.Stage.ID}}">
+    <header class="board-col-head">
+      <div class="board-col-title">
+        <i class="stage-dot {{stageClass .Stage.Color}}"></i>
+        <h2>{{.Stage.Name}}</h2>
+        <span class="board-count" data-count>{{len .Opportunities}}</span>
+      </div>
+      <span class="board-col-value">{{if .Stage.IsWon}}Won{{else if .Stage.IsLost}}Lost{{else}}{{formatMoney .Stage.TotalValue "USD"}}{{end}}</span>
+    </header>
+    <div class="board-drop" data-stage-id="{{.Stage.ID}}" data-stage-name="{{.Stage.Name}}">
+      {{range .Opportunities}}
+      <article class="deal-card{{if or .StageIsWon .StageIsLost}} deal-card-closed{{end}}" draggable="true" data-opp-id="{{.ID}}" data-stage-id="{{.StageID}}" tabindex="0">
+        <a class="deal-title" href="/opportunities/{{.ID}}">{{.Name}}</a>
+        <p class="deal-company">{{icon "building"}}{{if .CompanyName}}{{.CompanyName}}{{else}}No company{{end}}</p>
+        <div class="deal-foot">
+          <strong>{{formatMoney .Amount .Currency}}</strong>
+          <span>{{icon "calendar"}}{{formatDate .CloseDate}}</span>
+        </div>
+        <div class="deal-owner">
+          <span class="avatar avatar-xs">{{initials .OwnerName}}</span>
+          <span>{{if .OwnerName}}{{.OwnerName}}{{else}}Unassigned{{end}}</span>
+        </div>
+      </article>
+      {{end}}
+      <div class="board-empty"{{if .Opportunities}} hidden{{end}}>Drop a deal here</div>
+    </div>
+  </section>
+  {{end}}
+</div>
+<p class="board-hint">{{icon "sparkle"}} Drag a card to another stage to update it. The change saves instantly.</p>
+{{else}}
+<section class="card table-card">
+  {{if .Opportunities}}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Opportunity</th><th>Company</th><th>Stage</th><th class="num">Amount</th><th>Close date</th><th>Owner</th><th></th></tr>
+      </thead>
+      <tbody>
+        {{range .Opportunities}}
+        <tr data-href="/opportunities/{{.ID}}">
+          <td>
+            <a class="record-cell" href="/opportunities/{{.ID}}">
+              <span class="record-mark mark-amber">{{icon "target"}}</span>
+              <span><strong>{{.Name}}</strong><small>{{if .ContactName}}{{.ContactName}}{{else}}No primary contact{{end}}</small></span>
+            </a>
+          </td>
+          <td>{{if .CompanyID}}<a class="inline-link" href="/companies/{{.CompanyID}}">{{.CompanyName}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
+          <td><span class="status-pill {{stageClass .StageColor}}"><i></i>{{.StageName}}</span></td>
+          <td class="num"><strong>{{formatMoney .Amount .Currency}}</strong></td>
+          <td>{{formatDate .CloseDate}}</td>
+          <td>{{if .OwnerName}}{{.OwnerName}}{{else}}<span class="muted">Unassigned</span>{{end}}</td>
+          <td class="cell-action"><a class="icon-btn ghost" href="/opportunities/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  <footer class="table-foot">
+    <span>Showing {{.Total}} {{if eq .Total 1}}opportunity{{else}}opportunities{{end}}{{if .Search}} matching “{{.Search}}”{{end}}</span>
+    <span class="table-foot-hint">Switch back to Board to move deals between stages.</span>
+  </footer>
+  {{else}}
+  <div class="empty-state">
+    <span class="empty-icon">{{icon "target"}}</span>
+    {{if .Search}}
+    <h2>No opportunities match “{{.Search}}”</h2>
+    <p>Try a different name or clear the search to see the full pipeline.</p>
+    <a class="btn btn-secondary" href="/opportunities?view={{.View}}">Clear search</a>
+    {{else}}
+    <h2>Your pipeline is empty</h2>
+    <p>Create your first opportunity and move it through the stages as the deal progresses.</p>
+    <a class="btn btn-primary" href="/opportunities/new">{{icon "plus"}} New opportunity</a>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}
+{{end}}

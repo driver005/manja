@@ -1,0 +1,206 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/driver005/manja/internal/auth"
+	"github.com/driver005/manja/internal/config"
+	"github.com/driver005/manja/internal/db"
+	"github.com/driver005/manja/internal/seed"
+	"github.com/driver005/manja/internal/store"
+	"github.com/driver005/manja/internal/web"
+)
+
+func main() {
+	os.Exit(run())
+}
+
+func run() int {
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
+	cfg := config.Load()
+
+	command := "serve"
+	if len(os.Args) > 1 {
+		command = os.Args[1]
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	switch command {
+	case "serve":
+		return serve(ctx, cfg, os.Args[2:], logger)
+	case "migrate":
+		pool, err := openWithRetry(ctx, cfg.DatabaseURL)
+		if err != nil {
+			logger.Error("database unavailable", "error", err)
+			return 1
+		}
+		defer pool.Close()
+		if err := db.Migrate(ctx, pool); err != nil {
+			logger.Error("migration failed", "error", err)
+			return 1
+		}
+		logger.Info("migrations applied")
+		return 0
+	case "seed-demo":
+		pool, err := openWithRetry(ctx, cfg.DatabaseURL)
+		if err != nil {
+			logger.Error("database unavailable", "error", err)
+			return 1
+		}
+		defer pool.Close()
+		if err := db.Migrate(ctx, pool); err != nil {
+			logger.Error("migration failed", "error", err)
+			return 1
+		}
+		created, err := seedDemo(ctx, pool, logger)
+		if err != nil {
+			logger.Error("demo seed failed", "error", err)
+			return 1
+		}
+		if created {
+			logger.Info("demo workspace created", "email", seed.DemoEmail, "password", seed.DemoPassword)
+		} else {
+			logger.Info("demo workspace already exists", "email", seed.DemoEmail)
+		}
+		return 0
+	case "version":
+		fmt.Println("Manja CRM")
+		return 0
+	default:
+		fmt.Fprintf(os.Stderr, "usage: manja [serve|migrate|seed-demo|version]\n")
+		return 2
+	}
+}
+
+func serve(ctx context.Context, cfg config.Config, args []string, logger *slog.Logger) int {
+	flags := flag.NewFlagSet("serve", flag.ContinueOnError)
+	addr := flags.String("addr", cfg.Addr, "HTTP listen address")
+	seedFlag := flags.Bool("seed-demo", cfg.SeedDemo, "create the demo workspace if missing")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+
+	pool, err := openWithRetry(ctx, cfg.DatabaseURL)
+	if err != nil {
+		logger.Error("database unavailable", "error", err)
+		return 1
+	}
+	defer pool.Close()
+
+	if err := db.Migrate(ctx, pool); err != nil {
+		logger.Error("migration failed", "error", err)
+		return 1
+	}
+	if *seedFlag {
+		created, err := seedDemo(ctx, pool, logger)
+		if err != nil {
+			logger.Error("demo seed failed", "error", err)
+			return 1
+		}
+		if created {
+			logger.Info("demo workspace created", "email", seed.DemoEmail)
+		}
+	}
+
+	st := store.New(pool)
+	handler, err := web.New(st, web.Options{
+		AppName:      cfg.AppName,
+		CookieSecure: cfg.CookieSecure,
+		SessionTTL:   cfg.SessionTTL,
+	})
+	if err != nil {
+		logger.Error("build server", "error", err)
+		return 1
+	}
+
+	server := &http.Server{
+		Addr:              *addr,
+		Handler:           handler.Handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	go cleanupSessions(ctx, st, logger)
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("Manja CRM listening", "addr", *addr)
+		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil {
+			logger.Error("server failed", "error", err)
+			return 1
+		}
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			logger.Error("graceful shutdown failed", "error", err)
+			return 1
+		}
+		logger.Info("server stopped")
+	}
+	return 0
+}
+
+func openWithRetry(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
+	var lastErr error
+	for attempt := 0; attempt < 15; attempt++ {
+		pool, err := db.Open(ctx, databaseURL)
+		if err == nil {
+			return pool, nil
+		}
+		lastErr = err
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+	return nil, fmt.Errorf("after retries: %w", lastErr)
+}
+
+func seedDemo(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) (bool, error) {
+	hash, err := auth.HashPassword(seed.DemoPassword)
+	if err != nil {
+		return false, err
+	}
+	return seed.Demo(ctx, pool, store.New(pool), hash)
+}
+
+func cleanupSessions(ctx context.Context, st *store.Store, logger *slog.Logger) {
+	ticker := time.NewTicker(30 * time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := st.DeleteExpiredSessions(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				logger.Warn("session cleanup failed", "error", err)
+			}
+		}
+	}
+}

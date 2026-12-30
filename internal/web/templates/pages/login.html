@@ -1,0 +1,45 @@
+{{define "content"}}
+<div class="auth-heading">
+  <span class="eyebrow">Welcome back</span>
+  <h2>Sign in to your workspace</h2>
+  <p>Pick up where you left off with your team, pipeline, and conversations.</p>
+</div>
+
+{{if .Error}}
+<div class="alert alert-error" role="alert">
+  <span class="alert-icon">{{icon "alert-circle"}}</span>
+  <span>{{.Error}}</span>
+</div>
+{{end}}
+
+<form class="auth-form" method="post" action="/login" novalidate>
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <div class="field">
+    <label for="login-email">Work email</label>
+    <div class="input-icon-wrap">
+      {{icon "mail"}}
+      <input id="login-email" name="email" type="email" value="{{.Email}}" placeholder="you@company.com" autocomplete="email" autofocus required>
+    </div>
+  </div>
+  <div class="field">
+    <label for="login-password">Password</label>
+    <div class="input-icon-wrap">
+      {{icon "lock"}}
+      <input id="login-password" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+    </div>
+  </div>
+  <button class="btn btn-primary btn-lg btn-block" type="submit">Sign in {{icon "arrow-right"}}</button>
+</form>
+
+{{if .ShowDemo}}
+<div class="auth-demo">
+  <span class="auth-demo-icon">{{icon "sparkle"}}</span>
+  <div>
+    <strong>Just exploring?</strong>
+    <p>Demo workspace: <code>demo@manja.app</code> <span class="demo-sep">/</span> <code>manja-demo</code></p>
+  </div>
+</div>
+{{end}}
+
+<p class="auth-switch">New to Manja? <a href="/signup">Create a workspace</a></p>
+{{end}}

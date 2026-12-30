@@ -1,0 +1,403 @@
+/*
+ * End-to-end browser verification for Manja CRM.
+ *
+ * Run against a seeded app:
+ *   BASE_URL=http://127.0.0.1:8080 CHROME_PATH=/path/to/chrome node tests/e2e/crm.e2e.js
+ *
+ * Requires `playwright-core` (see tests/e2e/package.json). The script drives a
+ * real browser through signup, CRUD, notes, stage changes, Kanban drag-and-drop,
+ * task completion, settings, archive, logout, and cross-workspace isolation.
+ */
+const fs = require("node:fs");
+const path = require("node:path");
+const { chromium } = require("playwright-core");
+
+const BASE_URL = (process.env.BASE_URL || "http://127.0.0.1:8080").replace(/\/$/, "");
+const CHROME_PATH = process.env.CHROME_PATH || "";
+const SCREENSHOT_DIR = process.env.SCREENSHOT_DIR || "";
+const VIEWPORT = { width: 1440, height: 960 };
+
+function check(condition, message) {
+  if (!condition) throw new Error(message);
+}
+
+function isoDate(daysFromNow) {
+  const d = new Date();
+  d.setDate(d.getDate() + daysFromNow);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+async function pathIs(page, regex, action) {
+  await Promise.all([page.waitForURL((url) => regex.test(url.pathname)), action()]);
+}
+
+async function waitFlash(page, text) {
+  await page.waitForURL((url) => (url.searchParams.get("flash") || "").includes(text));
+  // App pages use a toast; auth pages use an inline success alert.
+  const banner = page.locator(".toast-message, .alert-success").first();
+  await banner.waitFor({ timeout: 10000 });
+  const flash = await banner.innerText();
+  check(flash.includes(text), `expected flash containing "${text}", got "${flash}"`);
+}
+
+function idFromURL(page) {
+  return new URL(page.url()).pathname.split("/").filter(Boolean).pop();
+}
+
+async function assertNoPageOverflow(page, label, failures) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  if (overflow > 1) failures.push(`${label}: horizontal overflow ${overflow}px`);
+}
+
+async function login(page, email, password) {
+  await page.goto(`${BASE_URL}/login`);
+  await page.fill("#login-email", email);
+  await page.fill("#login-password", password);
+  await page.locator(".auth-form button[type=submit]").click();
+  await page.waitForURL((url) => url.pathname === "/dashboard");
+}
+
+async function main() {
+  const browser = await chromium.launch({
+    executablePath: CHROME_PATH || undefined,
+    headless: true,
+    args: ["--no-sandbox"],
+  });
+
+  const errors = [];
+  const notes = [];
+  const layoutFailures = [];
+  let demoContext;
+
+  try {
+    /* ------------------------------------------------------------------ */
+    /* Demo workspace: login validation, read-only tour, screenshots       */
+    /* ------------------------------------------------------------------ */
+    const demo = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+    demoContext = demo;
+    const page = await demo.newPage();
+    page.on("console", (message) => {
+      // Intentional 401/404 responses appear here as resource-load errors; JS errors are still captured.
+      if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) {
+        errors.push(`demo console: ${message.text()}`);
+      }
+    });
+    page.on("pageerror", (error) => errors.push(`demo pageerror: ${error.message}`));
+
+    await page.goto(`${BASE_URL}/login`);
+    await page.fill("#login-email", "demo@manja.app");
+    await page.fill("#login-password", "definitely-wrong");
+    await page.locator(".auth-form button[type=submit]").click();
+    await page.locator(".alert-error").waitFor();
+    check((await page.locator(".alert-error").innerText()).includes("Incorrect email or password"), "invalid login should show a generic error");
+    check(new URL(page.url()).pathname === "/login", "invalid login should stay on /login");
+
+    if (SCREENSHOT_DIR) {
+      fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, "login.png"), fullPage: true });
+    }
+
+    await page.fill("#login-password", "manja-demo");
+    await page.locator(".auth-form button[type=submit]").click();
+    await page.waitForURL((url) => url.pathname === "/dashboard");
+    await page.locator("h1").filter({ hasText: "Jordan Lee" }).waitFor();
+    check((await page.title()).includes("Dashboard"), "dashboard title mismatch");
+    await assertNoPageOverflow(page, "dashboard", layoutFailures);
+    if (SCREENSHOT_DIR) {
+      // A taller viewport keeps the fixed sidebar intact and fits the full dashboard.
+      await page.setViewportSize({ width: 1440, height: 1400 });
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, "dashboard.png"), fullPage: false });
+      await page.setViewportSize(VIEWPORT);
+    }
+    notes.push("demo login, invalid-password error, dashboard rendered");
+
+    await page.goto(`${BASE_URL}/companies`);
+    await page.getByRole("link", { name: /Acme Robotics/ }).first().waitFor();
+    await assertNoPageOverflow(page, "companies", layoutFailures);
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, "companies.png"), fullPage: false });
+    }
+    await page.getByRole("link", { name: /Acme Robotics/ }).first().click();
+    await page.waitForURL((url) => /^\/companies\/[0-9a-f-]{36}$/.test(url.pathname));
+    await page.locator("h1").filter({ hasText: "Acme Robotics" }).waitFor();
+    check(await page.getByText("Maya Chen").first().isVisible(), "company page should list Maya Chen");
+    check(await page.getByText("Acme fleet expansion").first().isVisible(), "company page should list Acme fleet expansion");
+    await assertNoPageOverflow(page, "company detail", layoutFailures);
+
+    await page.goto(`${BASE_URL}/people`);
+    await page.getByRole("link", { name: /Maya Chen/ }).first().click();
+    await page.waitForURL((url) => /^\/people\/[0-9a-f-]{36}$/.test(url.pathname));
+    await page.locator("h1").filter({ hasText: "Maya Chen" }).waitFor();
+    check(await page.getByText("VP, Operations").first().isVisible(), "person page should show job title");
+    await assertNoPageOverflow(page, "person detail", layoutFailures);
+
+    await page.goto(`${BASE_URL}/opportunities`);
+    await page.locator(".board-col").first().waitFor();
+    check((await page.locator(".board-col").count()) === 6, "board should render six pipeline stages");
+    check((await page.locator(".deal-card").count()) >= 10, "board should render seeded deals");
+    await assertNoPageOverflow(page, "opportunity board", layoutFailures);
+    if (SCREENSHOT_DIR) {
+      await page.setViewportSize({ width: 1920, height: 1000 });
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, "opportunities-board.png"), fullPage: false });
+      await page.setViewportSize(VIEWPORT);
+    }
+    await page.getByRole("link", { name: /Table/ }).click();
+    await page.waitForURL((url) => url.searchParams.get("view") === "table");
+    await page.locator("table.data-table").waitFor();
+    await assertNoPageOverflow(page, "opportunity table", layoutFailures);
+
+    await page.goto(`${BASE_URL}/tasks`);
+    await page.locator(".task-list").waitFor();
+    check((await page.locator(".task-item").count()) > 0, "tasks should render seeded tasks");
+    await assertNoPageOverflow(page, "tasks", layoutFailures);
+    if (SCREENSHOT_DIR) {
+      await page.screenshot({ path: path.join(SCREENSHOT_DIR, "tasks.png"), fullPage: false });
+    }
+
+    await page.goto(`${BASE_URL}/settings`);
+    await page.locator(".stage-settings-item").first().waitFor();
+    check((await page.locator(".stage-settings-item").count()) === 6, "settings should list six stages");
+    await assertNoPageOverflow(page, "settings", layoutFailures);
+    notes.push("demo records, board, table, tasks, and settings rendered without overflow");
+
+    /* ------------------------------------------------------------------ */
+    /* New workspace: full CRUD workflow                                   */
+    /* ------------------------------------------------------------------ */
+    const owner = await browser.newContext({ viewport: VIEWPORT, deviceScaleFactor: 1 });
+    const app = await owner.newPage();
+    app.on("console", (message) => {
+      if (message.type() === "error" && !message.text().startsWith("Failed to load resource")) {
+        errors.push(`app console: ${message.text()}`);
+      }
+    });
+    app.on("pageerror", (error) => errors.push(`app pageerror: ${error.message}`));
+
+    const stamp = Date.now();
+    const email = `e2e+${stamp}@manja.test`;
+    const password = "e2e-password-123";
+    await app.goto(`${BASE_URL}/signup`);
+    await app.fill("#signup-name", "Nadia Hassan");
+    await app.fill("#signup-email", email);
+    await app.fill("#signup-workspace", "E2E Workspace");
+    await app.fill("#signup-password", password);
+    await pathIs(app, /^\/dashboard$/, () => app.locator(".auth-form button[type=submit]").click());
+    await waitFlash(app, "Welcome to Manja CRM");
+    check(await app.locator("h1").filter({ hasText: "Nadia Hassan" }).isVisible(), "new workspace greeting should use signup name");
+    notes.push("signup created a fresh workspace and authenticated the owner");
+
+    // Create company
+    await app.goto(`${BASE_URL}/companies/new`);
+    await app.fill("#company-name", "E2E Labs");
+    await app.fill("#company-domain", "https://e2elabs.test/");
+    await app.fill("#company-industry", "Software");
+    await app.fill("#company-employees", "25");
+    await app.fill("#company-city", "Berlin");
+    await app.fill("#company-country", "Germany");
+    await app.fill("#company-description", "A test account created by the browser verification workflow.");
+    await pathIs(app, /^\/companies\/[0-9a-f-]{36}$/, () => app.getByRole("button", { name: /Create company/ }).click());
+    await waitFlash(app, "Company created.");
+    const companyID = idFromURL(app);
+    check(await app.locator("h1").filter({ hasText: "E2E Labs" }).isVisible(), "company detail should show new company");
+
+    // Edit company
+    await app.locator('a[href$="/edit"]').first().click();
+    await app.waitForURL((url) => url.pathname.endsWith("/edit"));
+    await app.fill("#company-name", "E2E Labs Updated");
+    await pathIs(app, /^\/companies\/[0-9a-f-]{36}$/, () => app.getByRole("button", { name: /Save changes/ }).click());
+    await waitFlash(app, "Company updated.");
+    check(await app.locator("h1").filter({ hasText: "E2E Labs Updated" }).isVisible(), "company rename should be reflected");
+
+    // Add person with company preselected
+    await app.locator(`a[href="/people/new?company_id=${companyID}"]`).first().click();
+    await app.waitForURL((url) => url.pathname === "/people/new");
+    check((await app.inputValue("#person-company")) === companyID, "new person form should preselect the company");
+    await app.fill("#person-first-name", "Nadia");
+    await app.fill("#person-last-name", "Hassan");
+    await app.fill("#person-job-title", "Head of Operations");
+    await app.fill("#person-email", "nadia@e2elabs.test");
+    await app.fill("#person-phone", "+49 30 555 0100");
+    await pathIs(app, /^\/people\/[0-9a-f-]{36}$/, () => app.getByRole("button", { name: /Add person/ }).click());
+    await waitFlash(app, "Person added.");
+    const personID = idFromURL(app);
+    check(await app.locator("h1").filter({ hasText: "Nadia Hassan" }).isVisible(), "person detail should show new contact");
+    await app.goto(`${BASE_URL}/companies/${companyID}`);
+    check(await app.getByRole("link", { name: /Nadia Hassan/ }).first().isVisible(), "company record should link the new person");
+
+    // Add opportunity with company preselected
+    await app.locator(`a[href="/opportunities/new?company_id=${companyID}"]`).first().click();
+    await app.waitForURL((url) => url.pathname === "/opportunities/new");
+    check((await app.inputValue("#opp-company")) === companyID, "new opportunity form should preselect the company");
+    check((await app.inputValue("#opp-stage")) !== "", "new opportunity form should default to the first open stage");
+    await app.fill("#opp-name", "E2E Platform Rollout");
+    await app.selectOption("#opp-stage", { label: "Qualified" });
+    await app.selectOption("#opp-contact", { label: "Nadia Hassan" });
+    await app.fill("#opp-amount", "42,000");
+    await app.fill("#opp-close-date", isoDate(40));
+    await app.fill("#opp-description", "Pilot expansion covering three regions.");
+    await pathIs(app, /^\/opportunities\/[0-9a-f-]{36}$/, () => app.getByRole("button", { name: /Create opportunity/ }).click());
+    await waitFlash(app, "Opportunity created.");
+    const opportunityID = idFromURL(app);
+    check(await app.locator("h1").filter({ hasText: "E2E Platform Rollout" }).isVisible(), "opportunity detail should show new deal");
+    check((await app.locator(".metric-amount").innerText()).includes("$42,000"), "opportunity amount should render as $42,000");
+    check((await app.locator(".record-metric .status-pill").innerText()).includes("Qualified"), "new opportunity should be in Qualified");
+
+    // Add note
+    const noteText = "Nadia confirmed the pilot budget is approved. Security review starts Monday.";
+    await app.fill("#opp-note", noteText);
+    await app.getByRole("button", { name: /Add note/ }).click();
+    await waitFlash(app, "Note added.");
+    check(await app.getByText(noteText).isVisible(), "new note should appear on the opportunity");
+
+    // Move stage from the record page
+    await app.selectOption("#stage-move", { label: "Proposal" });
+    await app.getByRole("button", { name: "Update stage" }).click();
+    await waitFlash(app, "Stage updated.");
+    check((await app.locator(".record-metric .status-pill").innerText()).includes("Proposal"), "stage move should update the badge");
+    check(await app.getByText("moved opportunity E2E Platform Rollout from Qualified to Proposal").isVisible(), "stage move should be logged in activity");
+    notes.push("company, person, opportunity, note, and stage move CRUD verified");
+
+    // Kanban drag and drop: Proposal -> Negotiation
+    await app.goto(`${BASE_URL}/opportunities?view=board`);
+    const card = app.locator(".deal-card").filter({ hasText: "E2E Platform Rollout" });
+    await card.waitFor();
+    const targetColumn = app.locator(".board-col").filter({ has: app.getByRole("heading", { name: "Negotiation", exact: true }) });
+    await card.dragTo(targetColumn.locator(".board-drop"));
+    await app.locator("#toast-region .toast").filter({ hasText: "Moved “E2E Platform Rollout” to Negotiation." }).waitFor();
+    await app.reload();
+    await app.locator(".board-col").first().waitFor();
+    const movedColumn = app.locator(".board-col").filter({ has: app.getByRole("heading", { name: "Negotiation", exact: true }) });
+    check((await movedColumn.locator(".deal-card").filter({ hasText: "E2E Platform Rollout" }).count()) === 1, "drag-and-drop should persist the card in Negotiation");
+    check((await movedColumn.locator("[data-count]").innerText()) === "1", "column count should update after drag-and-drop");
+    notes.push("Kanban drag-and-drop moved a deal and persisted after reload");
+
+    // Opportunity table view and search
+    await app.goto(`${BASE_URL}/opportunities?view=table&search=E2E`);
+    await app.locator("table.data-table").waitFor();
+    check((await app.locator("tbody tr").count()) === 1, "opportunity search should find the one E2E deal");
+    await app.goto(`${BASE_URL}/companies?search=e2e`);
+    check(await app.getByRole("link", { name: /E2E Labs Updated/ }).first().isVisible(), "company search should be case-insensitive");
+    await app.goto(`${BASE_URL}/companies?search=no-such-account-zz`);
+    check(await app.getByRole("heading", { name: /No companies match/ }).isVisible(), "empty company search should show an empty state");
+
+    // Tasks: create, complete, reopen, delete
+    await app.goto(`${BASE_URL}/tasks`);
+    await app.fill("#task-title", "E2E follow up on security review");
+    await app.fill("#task-description", "Ask Nadia for the completed vendor questionnaire.");
+    await app.fill("#task-due", isoDate(2));
+    await app.selectOption("#task-related", { label: "E2E Platform Rollout" });
+    await pathIs(app, /^\/tasks$/, () => app.getByRole("button", { name: /Add task/ }).click());
+    await waitFlash(app, "Task created.");
+    let taskRow = app.locator(".task-item").filter({ hasText: "E2E follow up on security review" });
+    await taskRow.waitFor();
+    await pathIs(app, /^\/tasks$/, () => taskRow.locator('button[title="Mark complete"]').click());
+    await waitFlash(app, "Task completed.");
+    await app.goto(`${BASE_URL}/tasks?status=done`);
+    taskRow = app.locator(".task-item").filter({ hasText: "E2E follow up on security review" });
+    await taskRow.waitFor();
+    check((await taskRow.getAttribute("class")).includes("is-done"), "completed task should be marked done");
+    // Reopen
+    await pathIs(app, /^\/tasks$/, () => taskRow.locator('button[title="Reopen task"]').click());
+    await waitFlash(app, "Task reopened.");
+    await app.goto(`${BASE_URL}/tasks`);
+    taskRow = app.locator(".task-item").filter({ hasText: "E2E follow up on security review" });
+    await taskRow.waitFor();
+    // Delete
+    app.once("dialog", (dialog) => dialog.accept());
+    await pathIs(app, /^\/tasks$/, () => taskRow.locator('button[title="Delete task"]').click());
+    await waitFlash(app, "Task deleted.");
+    check((await app.locator(".task-item").filter({ hasText: "E2E follow up on security review" }).count()) === 0, "deleted task should be removed from the list");
+    notes.push("task create, complete, reopen, and delete verified");
+
+    // Settings: rename workspace, add stage
+    await app.goto(`${BASE_URL}/settings`);
+    await app.fill("#settings-workspace", "E2E Workspace Updated");
+    await pathIs(app, /^\/settings$/, () => app.getByRole("button", { name: /Save changes/ }).click());
+    await waitFlash(app, "Workspace updated.");
+    check((await app.locator(".workspace-name").innerText()).includes("E2E Workspace Updated"), "sidebar should show renamed workspace");
+    await app.fill("#stage-name", "Technical validation");
+    await app.selectOption("#stage-color", "teal");
+    await pathIs(app, /^\/settings$/, () => app.getByRole("button", { name: /Add stage/ }).click());
+    await waitFlash(app, "Pipeline stage added.");
+    check((await app.locator(".stage-settings-name").allInnerTexts()).includes("Technical validation"), "new stage should appear in settings");
+    await app.goto(`${BASE_URL}/opportunities/new`);
+    check((await app.locator("#opp-stage option").allInnerTexts()).includes("Technical validation"), "new stage should be selectable on opportunity forms");
+    notes.push("workspace rename and custom pipeline stage verified");
+
+    // Archive company (people/opportunities remain in workspace)
+    await app.goto(`${BASE_URL}/companies/${companyID}`);
+    app.once("dialog", (dialog) => dialog.accept());
+    await pathIs(app, /^\/companies$/, () => app.locator(".record-actions button", { hasText: "Archive" }).click());
+    await waitFlash(app, "Company archived.");
+    check((await app.locator("table").getByText("E2E Labs Updated").count()) === 0, "archived company should leave the active list");
+    // Archived company detail should now be 404 for its own workspace too.
+    const archivedResponse = await app.goto(`${BASE_URL}/companies/${companyID}`);
+    check(archivedResponse.status() === 404, "archived company should return 404");
+    notes.push("company archive and active-list removal verified");
+
+    // Logout and session protection
+    await app.goto(`${BASE_URL}/dashboard`);
+    await app.locator('form[action="/logout"] button[type=submit]').click();
+    await app.waitForURL((url) => url.pathname === "/login");
+    await waitFlash(app, "You have been signed out.");
+    await app.goto(`${BASE_URL}/dashboard`);
+    await app.waitForURL((url) => url.pathname === "/login");
+    notes.push("logout cleared the session and /dashboard redirected to /login");
+
+    /* ------------------------------------------------------------------ */
+    /* Cross-workspace isolation in the browser                            */
+    /* ------------------------------------------------------------------ */
+    const demoPage = await demo.newPage();
+    const isolated = await demoPage.goto(`${BASE_URL}/people/${personID}`);
+    check(isolated.status() === 404, `other workspace person should be 404, got ${isolated.status()}`);
+    check(await demoPage.getByRole("heading", { name: "Page not found" }).isVisible(), "cross-workspace access should render the not-found page");
+    const isolatedOpportunity = await demoPage.goto(`${BASE_URL}/opportunities/${opportunityID}`);
+    check(isolatedOpportunity.status() === 404, `other workspace opportunity should be 404, got ${isolatedOpportunity.status()}`);
+    await demoPage.close();
+    notes.push("cross-workspace record URLs returned 404");
+
+    /* ------------------------------------------------------------------ */
+    /* Mobile responsive spot checks                                       */
+    /* ------------------------------------------------------------------ */
+    const mobile = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 });
+    const m = await mobile.newPage();
+    await login(m, "demo@manja.app", "manja-demo");
+    await m.locator("h1").filter({ hasText: "Jordan Lee" }).waitFor();
+    await assertNoPageOverflow(m, "mobile dashboard", layoutFailures);
+    await m.locator("[data-sidebar-toggle]").click();
+    await m.locator("#sidebar.open").waitFor();
+    if (SCREENSHOT_DIR) {
+      await m.waitForTimeout(350); // let the slide-in transition finish before capturing
+      await m.screenshot({ path: path.join(SCREENSHOT_DIR, "mobile-dashboard.png"), fullPage: false });
+    }
+    await m.locator(".sidebar-scrim").click({ position: { x: 360, y: 400 } });
+    check(!(await m.locator("#sidebar").getAttribute("class")).includes("open"), "mobile sidebar should close from the scrim");
+    await m.goto(`${BASE_URL}/opportunities`);
+    await m.locator(".board-col").first().waitFor();
+    await assertNoPageOverflow(m, "mobile opportunity board", layoutFailures);
+    await m.goto(`${BASE_URL}/tasks`);
+    await m.locator(".task-list").waitFor();
+    await assertNoPageOverflow(m, "mobile tasks", layoutFailures);
+    await m.goto(`${BASE_URL}/settings`);
+    await m.locator(".stage-settings-item").first().waitFor();
+    await assertNoPageOverflow(m, "mobile settings", layoutFailures);
+    await mobile.close();
+    notes.push("mobile sidebar and 390px layout checks passed");
+
+    await owner.close();
+
+    check(layoutFailures.length === 0, `layout failures:\n${layoutFailures.join("\n")}`);
+    check(errors.length === 0, `browser errors:\n${errors.join("\n")}`);
+
+    console.log("PASS: Manja CRM browser workflow");
+    notes.forEach((note) => console.log(`  ✓ ${note}`));
+    console.log(`  ✓ no console errors, no page errors, no horizontal overflow at tested sizes`);
+  } finally {
+    if (demoContext) await demoContext.close().catch(() => {});
+    await browser.close().catch(() => {});
+  }
+}
+
+main().catch((error) => {
+  console.error("FAIL:", error.message);
+  process.exit(1);
+});

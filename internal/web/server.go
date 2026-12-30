@@ -1,0 +1,597 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/subtle"
+	"embed"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"log/slog"
+	"math"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/driver005/manja/internal/store"
+)
+
+//go:embed templates/*.html templates/pages/*.html static/*
+var webFiles embed.FS
+
+const (
+	sessionCookie  = "manja_session"
+	anonCSRFCookie = "manja_csrf"
+)
+
+type Options struct {
+	AppName      string
+	CookieSecure bool
+	SessionTTL   time.Duration
+}
+
+type Server struct {
+	store        *store.Store
+	templates    map[string]*template.Template
+	errorTmpl    *template.Template
+	static       http.Handler
+	appName      string
+	cookieSecure bool
+	sessionTTL   time.Duration
+	logger       *slog.Logger
+}
+
+type ctxKey int
+
+const authContextKey ctxKey = 1
+
+type authContext struct {
+	Identity store.Identity
+	Session  store.Session
+}
+
+// New loads templates and builds the HTTP server.
+func New(st *store.Store, opts Options) (*Server, error) {
+	if opts.SessionTTL <= 0 {
+		opts.SessionTTL = 7 * 24 * time.Hour
+	}
+	if opts.AppName == "" {
+		opts.AppName = "Manja CRM"
+	}
+	s := &Server{
+		store:        st,
+		templates:    make(map[string]*template.Template),
+		appName:      opts.AppName,
+		cookieSecure: opts.CookieSecure,
+		sessionTTL:   opts.SessionTTL,
+		logger:       slog.Default(),
+	}
+
+	funcs := templateFuncs()
+	pageNames := []string{
+		"dashboard", "companies", "company_form", "company_show",
+		"people", "person_form", "person_show",
+		"opportunities", "opportunity_form", "opportunity_show",
+		"tasks", "settings",
+	}
+	for _, name := range pageNames {
+		tmpl, err := template.New("base").Funcs(funcs).ParseFS(webFiles,
+			"templates/base.html", "templates/partials.html", "templates/pages/"+name+".html")
+		if err != nil {
+			return nil, fmt.Errorf("parse template %s: %w", name, err)
+		}
+		s.templates[name] = tmpl
+	}
+	for _, name := range []string{"login", "signup"} {
+		tmpl, err := template.New("base").Funcs(funcs).ParseFS(webFiles,
+			"templates/auth_base.html", "templates/pages/"+name+".html")
+		if err != nil {
+			return nil, fmt.Errorf("parse auth template %s: %w", name, err)
+		}
+		s.templates[name] = tmpl
+	}
+	errorTmpl, err := template.New("error").Funcs(funcs).ParseFS(webFiles, "templates/error.html")
+	if err != nil {
+		return nil, fmt.Errorf("parse error template: %w", err)
+	}
+	s.errorTmpl = errorTmpl
+
+	staticFS, err := fs.Sub(webFiles, "static")
+	if err != nil {
+		return nil, err
+	}
+	s.static = http.StripPrefix("/static/", http.FileServerFS(staticFS))
+	return s, nil
+}
+
+// Handler returns the fully wired HTTP handler.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("GET /static/", s.static)
+	mux.HandleFunc("GET /healthz", s.health)
+
+	mux.HandleFunc("GET /login", s.loginPage)
+	mux.HandleFunc("POST /login", s.loginPost)
+	mux.HandleFunc("GET /signup", s.signupPage)
+	mux.HandleFunc("POST /signup", s.signupPost)
+
+	mux.HandleFunc("GET /{$}", s.requireAuth(s.root))
+	mux.HandleFunc("POST /logout", s.requireAuth(s.logoutPost))
+	mux.HandleFunc("GET /dashboard", s.requireAuth(s.dashboard))
+
+	mux.HandleFunc("GET /companies", s.requireAuth(s.companiesIndex))
+	mux.HandleFunc("GET /companies/new", s.requireAuth(s.companyNew))
+	mux.HandleFunc("POST /companies", s.requireAuth(s.companyCreate))
+	mux.HandleFunc("GET /companies/{id}", s.requireAuth(s.companyShow))
+	mux.HandleFunc("GET /companies/{id}/edit", s.requireAuth(s.companyEdit))
+	mux.HandleFunc("POST /companies/{id}", s.requireAuth(s.companyUpdate))
+	mux.HandleFunc("POST /companies/{id}/archive", s.requireAuth(s.companyArchive))
+
+	mux.HandleFunc("GET /people", s.requireAuth(s.peopleIndex))
+	mux.HandleFunc("GET /people/new", s.requireAuth(s.personNew))
+	mux.HandleFunc("POST /people", s.requireAuth(s.personCreate))
+	mux.HandleFunc("GET /people/{id}", s.requireAuth(s.personShow))
+	mux.HandleFunc("GET /people/{id}/edit", s.requireAuth(s.personEdit))
+	mux.HandleFunc("POST /people/{id}", s.requireAuth(s.personUpdate))
+	mux.HandleFunc("POST /people/{id}/archive", s.requireAuth(s.personArchive))
+
+	mux.HandleFunc("GET /opportunities", s.requireAuth(s.opportunitiesIndex))
+	mux.HandleFunc("GET /opportunities/new", s.requireAuth(s.opportunityNew))
+	mux.HandleFunc("POST /opportunities", s.requireAuth(s.opportunityCreate))
+	mux.HandleFunc("GET /opportunities/{id}", s.requireAuth(s.opportunityShow))
+	mux.HandleFunc("GET /opportunities/{id}/edit", s.requireAuth(s.opportunityEdit))
+	mux.HandleFunc("POST /opportunities/{id}", s.requireAuth(s.opportunityUpdate))
+	mux.HandleFunc("POST /opportunities/{id}/archive", s.requireAuth(s.opportunityArchive))
+	mux.HandleFunc("POST /opportunities/{id}/stage", s.requireAuth(s.opportunityStage))
+
+	mux.HandleFunc("GET /tasks", s.requireAuth(s.tasksIndex))
+	mux.HandleFunc("POST /tasks", s.requireAuth(s.taskCreate))
+	mux.HandleFunc("POST /tasks/{id}/toggle", s.requireAuth(s.taskToggle))
+	mux.HandleFunc("POST /tasks/{id}/delete", s.requireAuth(s.taskDelete))
+
+	mux.HandleFunc("POST /notes", s.requireAuth(s.noteCreate))
+
+	mux.HandleFunc("GET /settings", s.requireAuth(s.settingsIndex))
+	mux.HandleFunc("POST /settings", s.requireAuth(s.settingsUpdate))
+	mux.HandleFunc("POST /settings/stages", s.requireAuth(s.settingsStageCreate))
+
+	return s.recoverer(s.securityHeaders(s.logging(s.withSession(mux))))
+}
+
+func (s *Server) root(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.Ping(r.Context()); err != nil {
+		http.Error(w, `{"status":"unhealthy"}`, http.StatusServiceUnavailable)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write([]byte(`{"status":"ok"}`))
+}
+
+func (s *Server) withSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+		}
+		if cookie, err := r.Cookie(sessionCookie); err == nil && cookie.Value != "" {
+			identity, session, err := s.store.IdentityBySession(r.Context(), cookie.Value)
+			if err == nil {
+				ctx := context.WithValue(r.Context(), authContextKey, authContext{Identity: identity, Session: session})
+				r = r.WithContext(ctx)
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := authFrom(r); !ok {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func authFrom(r *http.Request) (authContext, bool) {
+	value, ok := r.Context().Value(authContextKey).(authContext)
+	return value, ok
+}
+
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'")
+		next.ServeHTTP(w, r)
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(status int) {
+	w.status = status
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (s *Server) logging(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, r)
+		if r.URL.Path != "/healthz" && !strings.HasPrefix(r.URL.Path, "/static/") {
+			s.logger.Info("request", "method", r.Method, "path", r.URL.Path, "status", sw.status, "duration", time.Since(start).Round(time.Millisecond))
+		}
+	})
+}
+
+func (s *Server) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				s.logger.Error("panic recovered", "panic", rec, "path", r.URL.Path)
+				s.renderError(w, r, http.StatusInternalServerError, "Something went wrong", "The request could not be completed. Please try again.")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// csrfToken returns the session CSRF token or provisions an anonymous double-submit cookie.
+func (s *Server) csrfToken(w http.ResponseWriter, r *http.Request) string {
+	if auth, ok := authFrom(r); ok {
+		return auth.Session.CSRFToken
+	}
+	if cookie, err := r.Cookie(anonCSRFCookie); err == nil && len(cookie.Value) >= 32 {
+		return cookie.Value
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return ""
+	}
+	token := base64.RawURLEncoding.EncodeToString(buf)
+	http.SetCookie(w, &http.Cookie{
+		Name:     anonCSRFCookie,
+		Value:    token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   s.cookieSecure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   12 * 60 * 60,
+	})
+	return token
+}
+
+// validCSRF checks a form field or X-CSRF-Token header against the session token.
+func (s *Server) validCSRF(w http.ResponseWriter, r *http.Request) bool {
+	_ = r.ParseForm()
+	provided := r.PostFormValue("csrf_token")
+	if provided == "" {
+		provided = r.Header.Get("X-CSRF-Token")
+	}
+	expected := s.csrfToken(w, r)
+	if expected == "" || provided == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
+}
+
+func (s *Server) page(r *http.Request, title, active string) Page {
+	page := Page{
+		Title:  title,
+		Active: active,
+		Flash:  r.URL.Query().Get("flash"),
+	}
+	if auth, ok := authFrom(r); ok {
+		page.CSRFToken = auth.Session.CSRFToken
+		page.Auth = &AuthView{
+			Name:      auth.Identity.User.Name,
+			Email:     auth.Identity.User.Email,
+			Workspace: auth.Identity.Workspace.Name,
+			Role:      auth.Identity.Role,
+			Initials:  initials(auth.Identity.User.Name),
+		}
+	}
+	return page
+}
+
+func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {
+	tmpl, ok := s.templates[name]
+	if !ok {
+		s.logger.Error("template not found", "name", name)
+		http.Error(w, "template not found", http.StatusInternalServerError)
+		return
+	}
+	var buf bytes.Buffer
+	if err := tmpl.ExecuteTemplate(&buf, "base", data); err != nil {
+		s.logger.Error("render template", "name", name, "error", err)
+		http.Error(w, "could not render page", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = w.Write(buf.Bytes())
+}
+
+func (s *Server) renderError(w http.ResponseWriter, r *http.Request, status int, title, message string) {
+	data := ErrorPage{Title: title, Message: message, Code: fmt.Sprintf("%d", status)}
+	var buf bytes.Buffer
+	if err := s.errorTmpl.ExecuteTemplate(&buf, "error", data); err != nil {
+		http.Error(w, message, status)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = buf.WriteTo(w)
+}
+
+func (s *Server) notFound(w http.ResponseWriter, r *http.Request) {
+	s.renderError(w, r, http.StatusNotFound, "Page not found", "The record may have been archived, or you may not have access to it.")
+}
+
+func redirectFlash(w http.ResponseWriter, r *http.Request, path, message string) {
+	if message != "" {
+		path += "?flash=" + url.QueryEscape(message)
+	}
+	http.Redirect(w, r, path, http.StatusSeeOther)
+}
+
+func (s *Server) handleStoreError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		s.notFound(w, r)
+		return
+	}
+	s.logger.Error("request failed", "path", r.URL.Path, "error", err)
+	s.renderError(w, r, http.StatusInternalServerError, "Something went wrong", "The request could not be completed. Please try again.")
+}
+
+func clean(value string) string {
+	return strings.TrimSpace(value)
+}
+
+func truncate(value string, max int) string {
+	runes := []rune(value)
+	if len(runes) <= max {
+		return value
+	}
+	return string(runes[:max]) + "…"
+}
+
+func templateFuncs() template.FuncMap {
+	return template.FuncMap{
+		"icon":             icon,
+		"formatMoney":      formatMoney,
+		"formatDate":       formatDate,
+		"formatDateTime":   formatDateTime,
+		"formatTimeAgo":    formatTimeAgo,
+		"dateInput":        dateInput,
+		"initials":         initials,
+		"stageClass":       stageClass,
+		"activityIcon":     activityIcon,
+		"activityTone":     activityTone,
+		"dueLabel":         dueLabel,
+		"dueClass":         dueClass,
+		"join":             strings.Join,
+		"truncate":         truncate,
+		"add":              func(a, b int) int { return a + b },
+		"sub":              func(a, b int) int { return a - b },
+		"currencySymbol":   currencySymbol,
+		"opportunityValue": opportunityValue,
+		"percent":          percent,
+	}
+}
+
+func formatMoney(value float64, currency string) string {
+	symbol := currencySymbol(currency)
+	negative := value < 0
+	value = math.Abs(value)
+	whole := math.Floor(value)
+	decimals := math.Round((value - whole) * 100)
+	wholeText := formatThousands(int64(whole))
+	result := symbol + wholeText
+	if decimals > 0 {
+		result += fmt.Sprintf(".%02d", int(decimals))
+	}
+	if negative {
+		result = "-" + result
+	}
+	return result
+}
+
+func formatThousands(value int64) string {
+	digits := fmt.Sprintf("%d", value)
+	if len(digits) <= 3 {
+		return digits
+	}
+	var parts []string
+	for len(digits) > 3 {
+		parts = append([]string{digits[len(digits)-3:]}, parts...)
+		digits = digits[:len(digits)-3]
+	}
+	parts = append([]string{digits}, parts...)
+	return strings.Join(parts, ",")
+}
+
+func currencySymbol(currency string) string {
+	switch strings.ToUpper(currency) {
+	case "USD", "CAD", "AUD", "NZD", "SGD", "HKD":
+		return "$"
+	case "EUR":
+		return "€"
+	case "GBP":
+		return "£"
+	case "JPY":
+		return "¥"
+	case "SEK", "NOK", "DKK":
+		return strings.ToUpper(currency) + " "
+	default:
+		if currency == "" {
+			return "$"
+		}
+		return strings.ToUpper(currency) + " "
+	}
+}
+
+func formatDate(value *time.Time) string {
+	if value == nil {
+		return "—"
+	}
+	return value.Format("Jan 2, 2006")
+}
+
+func formatDateTime(value time.Time) string {
+	return value.Format("Jan 2, 2006 · 3:04 PM")
+}
+
+func dateInput(value *time.Time) string {
+	if value == nil {
+		return ""
+	}
+	return value.Format("2006-01-02")
+}
+
+func formatTimeAgo(value time.Time) string {
+	delta := time.Since(value)
+	switch {
+	case delta < time.Minute:
+		return "just now"
+	case delta < time.Hour:
+		return fmt.Sprintf("%dm ago", int(delta.Minutes()))
+	case delta < 24*time.Hour:
+		return fmt.Sprintf("%dh ago", int(delta.Hours()))
+	case delta < 14*24*time.Hour:
+		return fmt.Sprintf("%dd ago", int(delta.Hours()/24))
+	default:
+		return value.Format("Jan 2")
+	}
+}
+
+func initials(name string) string {
+	fields := strings.Fields(strings.TrimSpace(name))
+	if len(fields) == 0 {
+		return "?"
+	}
+	first := []rune(fields[0])
+	out := strings.ToUpper(string(first[0]))
+	if len(fields) > 1 {
+		last := []rune(fields[len(fields)-1])
+		out += strings.ToUpper(string(last[0]))
+	}
+	return out
+}
+
+func stageClass(color string) string {
+	if store.ValidStageColors[color] {
+		return "stage-" + color
+	}
+	return "stage-slate"
+}
+
+func activityIcon(activityType string) string {
+	switch {
+	case strings.HasPrefix(activityType, "company_"):
+		return "building"
+	case strings.HasPrefix(activityType, "person_"):
+		return "users"
+	case strings.HasPrefix(activityType, "opportunity_") || activityType == "stage_changed":
+		return "target"
+	case activityType == "note_added":
+		return "note"
+	case strings.HasPrefix(activityType, "task_"):
+		return "check-square"
+	default:
+		return "sparkle"
+	}
+}
+
+func activityTone(activityType string) string {
+	switch {
+	case strings.HasPrefix(activityType, "company_"):
+		return "blue"
+	case strings.HasPrefix(activityType, "person_"):
+		return "violet"
+	case strings.HasPrefix(activityType, "opportunity_") || activityType == "stage_changed":
+		return "amber"
+	case activityType == "note_added":
+		return "teal"
+	case strings.HasPrefix(activityType, "task_"):
+		return "green"
+	default:
+		return "slate"
+	}
+}
+
+func startOfDay(t time.Time) time.Time {
+	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+}
+
+func dueLabel(due *time.Time, done bool) string {
+	if due == nil {
+		return "No due date"
+	}
+	if done {
+		return due.Format("Jan 2")
+	}
+	today := startOfDay(time.Now())
+	target := time.Date(due.Year(), due.Month(), due.Day(), 0, 0, 0, 0, today.Location())
+	diff := int(target.Sub(today).Hours() / 24)
+	switch diff {
+	case 0:
+		return "Today"
+	case 1:
+		return "Tomorrow"
+	case -1:
+		return "Yesterday"
+	default:
+		if diff < 0 {
+			return fmt.Sprintf("%d days overdue", -diff)
+		}
+		return due.Format("Jan 2")
+	}
+}
+
+func dueClass(due *time.Time, done bool) string {
+	if due == nil || done {
+		return "due-neutral"
+	}
+	today := startOfDay(time.Now())
+	target := time.Date(due.Year(), due.Month(), due.Day(), 0, 0, 0, 0, today.Location())
+	switch {
+	case target.Before(today):
+		return "due-overdue"
+	case target.Equal(today):
+		return "due-today"
+	default:
+		return "due-upcoming"
+	}
+}
+
+func opportunityValue(o store.Opportunity) float64 {
+	if o.StageIsWon || o.StageIsLost {
+		return 0
+	}
+	return o.Amount
+}
+
+func percent(part, total float64) float64 {
+	if total <= 0 {
+		return 0
+	}
+	return math.Round(part / total * 100)
+}

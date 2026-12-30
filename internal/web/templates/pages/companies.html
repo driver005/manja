@@ -1,0 +1,90 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Records</p>
+    <h1>Companies <span class="count-badge">{{.Total}}</span></h1>
+    <p class="page-sub">Accounts, contacts, and revenue in one view.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="/companies/new">{{icon "plus"}} Add company</a>
+  </div>
+</div>
+
+<section class="card table-card">
+  <div class="table-toolbar">
+    <form class="filter-form" method="get" action="/companies">
+      <label class="search-box" for="company-search">
+        {{icon "search"}}
+        <input id="company-search" name="search" type="search" value="{{.Search}}" placeholder="Search companies, domains, industries…" aria-label="Search companies">
+      </label>
+      <input type="hidden" name="sort" value="{{.Sort}}">
+      {{if .Search}}<a class="btn btn-ghost btn-sm" href="/companies?sort={{.Sort}}">Clear</a>{{end}}
+      <button class="btn btn-secondary btn-sm" type="submit">Search</button>
+    </form>
+    <form class="sort-form" method="get" action="/companies">
+      <input type="hidden" name="search" value="{{.Search}}">
+      <label for="company-sort">Sort</label>
+      <select id="company-sort" name="sort" data-auto-submit>
+        <option value="name_asc"{{if eq .Sort "name_asc"}} selected{{end}}>Name A–Z</option>
+        <option value="name_desc"{{if eq .Sort "name_desc"}} selected{{end}}>Name Z–A</option>
+        <option value="newest"{{if eq .Sort "newest"}} selected{{end}}>Newest first</option>
+        <option value="pipeline_desc"{{if eq .Sort "pipeline_desc"}} selected{{end}}>Highest pipeline</option>
+      </select>
+    </form>
+  </div>
+
+  {{if .Companies}}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Company</th>
+          <th>Industry</th>
+          <th>Location</th>
+          <th class="num">People</th>
+          <th class="num">Open pipeline</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Companies}}
+        <tr data-href="/companies/{{.ID}}">
+          <td>
+            <a class="record-cell" href="/companies/{{.ID}}">
+              <span class="record-mark mark-blue">{{initials .Name}}</span>
+              <span>
+                <strong>{{.Name}}</strong>
+                <small>{{if .Domain}}{{.Domain}}{{else}}No domain yet{{end}}</small>
+              </span>
+            </a>
+          </td>
+          <td>{{if .Industry}}<span class="soft-pill">{{.Industry}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+          <td>{{if or .City .Country}}<span class="location-cell">{{icon "map-pin"}}{{if .City}}{{.City}}{{if .Country}}, {{.Country}}{{end}}{{else}}{{.Country}}{{end}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
+          <td class="num">{{.PeopleCount}}</td>
+          <td class="num"><strong>{{formatMoney .OpenPipeline "USD"}}</strong></td>
+          <td class="cell-action"><a class="icon-btn ghost" href="/companies/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  <footer class="table-foot">
+    <span>Showing {{.Total}} {{if eq .Total 1}}company{{else}}companies{{end}}{{if .Search}} matching “{{.Search}}”{{end}}</span>
+    <span class="table-foot-hint">Tip: click any row to open the full record.</span>
+  </footer>
+  {{else}}
+  <div class="empty-state">
+    <span class="empty-icon">{{icon "building"}}</span>
+    {{if .Search}}
+    <h2>No companies match “{{.Search}}”</h2>
+    <p>Try a shorter search term, or clear the filter to see every company.</p>
+    <a class="btn btn-secondary" href="/companies">Clear search</a>
+    {{else}}
+    <h2>No companies yet</h2>
+    <p>Add your first account to start organizing contacts, deals, and conversations around it.</p>
+    <a class="btn btn-primary" href="/companies/new">{{icon "plus"}} Add company</a>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}

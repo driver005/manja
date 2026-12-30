@@ -1,0 +1,168 @@
+{{define "content"}}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/people">{{icon "arrow-left"}} People</a>
+  <span class="breadcrumb-sep">{{icon "chevron-right"}}</span>
+  <span>{{.Person.FullName}}</span>
+</nav>
+
+<section class="record-hero card">
+  <div class="record-hero-top">
+    <div class="record-identity">
+      <span class="record-avatar mark-violet">{{initials .Person.FullName}}</span>
+      <div>
+        <p class="eyebrow">Person</p>
+        <h1>{{.Person.FullName}}</h1>
+        <div class="record-subline">
+          {{if .Person.JobTitle}}<span>{{.Person.JobTitle}}</span>{{end}}
+          {{if .Person.CompanyID}}<span class="dot-sep">·</span><a href="/companies/{{.Person.CompanyID}}">{{.Person.CompanyName}}</a>{{else if not .Person.JobTitle}}<span>Contact</span>{{end}}
+          {{if or .Person.City .Person.Country}}<span class="dot-sep">·</span><span>{{if .Person.City}}{{.Person.City}}{{if .Person.Country}}, {{.Person.Country}}{{end}}{{else}}{{.Person.Country}}{{end}}</span>{{end}}
+        </div>
+      </div>
+    </div>
+    <div class="record-actions">
+      {{if .Person.Email}}<a class="btn btn-secondary" href="mailto:{{.Person.Email}}">{{icon "mail"}} Email</a>{{end}}
+      <a class="btn btn-secondary" href="/people/{{.Person.ID}}/edit">{{icon "pencil"}} Edit</a>
+      <form method="post" action="/people/{{.Person.ID}}/archive" data-confirm="Archive {{.Person.FullName}}? Their notes and activity history will remain in the workspace.">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <button class="btn btn-danger-ghost" type="submit">{{icon "archive"}} Archive</button>
+      </form>
+    </div>
+  </div>
+  <div class="record-metrics">
+    <div class="record-metric">
+      <span>Opportunities</span>
+      <strong>{{len .Opportunities}}</strong>
+    </div>
+    <div class="record-metric">
+      <span>Company</span>
+      <strong>{{if .Person.CompanyName}}{{.Person.CompanyName}}{{else}}—{{end}}</strong>
+    </div>
+    <div class="record-metric">
+      <span>Added</span>
+      <strong>{{.Person.CreatedAt.Format "Jan 2, 2006"}}</strong>
+    </div>
+  </div>
+</section>
+
+<div class="detail-grid">
+  <div class="detail-main">
+    <section class="card">
+      <header class="card-head">
+        <div>
+          <h2>Overview</h2>
+          <p>Contact details and context</p>
+        </div>
+      </header>
+      <div class="card-body">
+        <dl class="property-grid">
+          <div class="property">
+            <dt>{{icon "mail"}} Email</dt>
+            <dd>{{if .Person.Email}}<a href="mailto:{{.Person.Email}}">{{.Person.Email}}</a>{{else}}<span class="muted">Not provided</span>{{end}}</dd>
+          </div>
+          <div class="property">
+            <dt>{{icon "phone"}} Phone</dt>
+            <dd>{{if .Person.Phone}}<a href="tel:{{.Person.Phone}}">{{.Person.Phone}}</a>{{else}}<span class="muted">Not provided</span>{{end}}</dd>
+          </div>
+          <div class="property">
+            <dt>{{icon "building"}} Company</dt>
+            <dd>{{if .Person.CompanyID}}<a href="/companies/{{.Person.CompanyID}}">{{.Person.CompanyName}}</a>{{else}}<span class="muted">Not linked</span>{{end}}</dd>
+          </div>
+          <div class="property">
+            <dt>{{icon "briefcase"}} Job title</dt>
+            <dd>{{if .Person.JobTitle}}{{.Person.JobTitle}}{{else}}<span class="muted">Not provided</span>{{end}}</dd>
+          </div>
+          <div class="property">
+            <dt>{{icon "map-pin"}} Location</dt>
+            <dd>{{if or .Person.City .Person.Country}}{{if .Person.City}}{{.Person.City}}{{if .Person.Country}}, {{.Person.Country}}{{end}}{{else}}{{.Person.Country}}{{end}}{{else}}<span class="muted">Not provided</span>{{end}}</dd>
+          </div>
+          <div class="property">
+            <dt>{{icon "calendar"}} Added</dt>
+            <dd>{{.Person.CreatedAt.Format "Jan 2, 2006"}}</dd>
+          </div>
+          <div class="property property-wide">
+            <dt>{{icon "note"}} Description</dt>
+            <dd class="prose">{{if .Person.Description}}{{.Person.Description}}{{else}}<span class="muted">No description yet. Use Edit to add context about this contact.</span>{{end}}</dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="card">
+      <header class="card-head">
+        <div>
+          <h2>Opportunities <span class="count-badge">{{len .Opportunities}}</span></h2>
+          <p>Deals where {{.Person.FirstName}} is the primary contact</p>
+        </div>
+        <a class="btn btn-secondary btn-sm" href="/opportunities/new?contact_id={{.Person.ID}}{{if .Person.CompanyID}}&amp;company_id={{.Person.CompanyID}}{{end}}">{{icon "plus"}} Add opportunity</a>
+      </header>
+      {{if .Opportunities}}
+      <div class="table-wrap">
+        <table class="data-table data-table-compact">
+          <thead>
+            <tr><th>Opportunity</th><th>Stage</th><th class="num">Amount</th><th>Close date</th><th></th></tr>
+          </thead>
+          <tbody>
+            {{range .Opportunities}}
+            <tr data-href="/opportunities/{{.ID}}">
+              <td>
+                <a class="strong-link" href="/opportunities/{{.ID}}">{{.Name}}</a>
+                {{if .CompanyName}}<small class="cell-sub">{{.CompanyName}}</small>{{end}}
+              </td>
+              <td><span class="status-pill {{stageClass .StageColor}}"><i></i>{{.StageName}}</span></td>
+              <td class="num">{{formatMoney .Amount .Currency}}</td>
+              <td>{{formatDate .CloseDate}}</td>
+              <td class="cell-action"><a class="icon-btn ghost" href="/opportunities/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+      {{else}}
+      <div class="empty-inline-block">
+        <span class="empty-inline-icon">{{icon "target"}}</span>
+        <p>No opportunities linked to {{.Person.FirstName}} yet.</p>
+        <a class="btn btn-secondary btn-sm" href="/opportunities/new?contact_id={{.Person.ID}}{{if .Person.CompanyID}}&amp;company_id={{.Person.CompanyID}}{{end}}">{{icon "plus"}} Create an opportunity</a>
+      </div>
+      {{end}}
+    </section>
+
+    <section class="card">
+      <header class="card-head">
+        <div>
+          <h2>Notes <span class="count-badge">{{len .Notes}}</span></h2>
+          <p>Context shared by your team</p>
+        </div>
+      </header>
+      <div class="card-body">
+        {{if .NoteError}}<div class="alert alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.NoteError}}</span></div>{{end}}
+        <form class="note-form" method="post" action="/notes">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="relation_type" value="person">
+          <input type="hidden" name="relation_id" value="{{.Person.ID}}">
+          <label class="sr-only" for="person-note">Add a note</label>
+          <textarea id="person-note" name="body" rows="3" maxlength="5000" placeholder="Add a note about {{.Person.FirstName}}…" required></textarea>
+          <div class="note-form-actions">
+            <span class="field-hint">Visible to everyone in {{.Auth.Workspace}}.</span>
+            <button class="btn btn-primary btn-sm" type="submit">{{icon "plus"}} Add note</button>
+          </div>
+        </form>
+        {{template "notes-list" .Notes}}
+      </div>
+    </section>
+  </div>
+
+  <aside class="detail-side">
+    <section class="card activity-card">
+      <header class="card-head">
+        <div>
+          <h2>Activity</h2>
+          <p>Recent changes and touchpoints</p>
+        </div>
+      </header>
+      <div class="card-body">
+        {{template "activity-feed" .Activities}}
+      </div>
+    </section>
+  </aside>
+</div>
+{{end}}

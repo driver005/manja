@@ -1,0 +1,9 @@
+.git
+.gitignore
+bin
+manja
+.env
+.env.*
+.pgdata
+docs
+*.out

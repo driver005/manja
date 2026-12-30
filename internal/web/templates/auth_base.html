@@ -1,0 +1,89 @@
+{{define "base"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>{{.Title}} · Manja CRM</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body class="auth-body">
+  <div class="auth-shell">
+    <section class="auth-showcase" aria-label="About Manja CRM">
+      <a class="brand brand-light" href="/login">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" fill="none"><path d="M6 21V8.5L14 15l8-6.5V21" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="20.5" r="1.8" fill="currentColor"/></svg>
+        </span>
+        <span class="brand-word">Manja<span class="brand-tag">CRM</span></span>
+      </a>
+
+      <div class="auth-showcase-copy">
+        <span class="eyebrow-light">The calm sales workspace</span>
+        <h1>Relationships in focus.<br>Busywork out of sight.</h1>
+        <p>Track every company, conversation, and deal in one considered place — from first hello to closed won.</p>
+      </div>
+
+      <div class="auth-preview" aria-hidden="true">
+        <div class="preview-window">
+          <div class="preview-side">
+            <span class="preview-dot"></span>
+            <span class="preview-bar w-60"></span>
+            <span class="preview-bar w-40"></span>
+            <span class="preview-bar w-50"></span>
+          </div>
+          <div class="preview-main">
+            <div class="preview-head">
+              <div>
+                <span class="preview-kicker">Open pipeline</span>
+                <strong>$1.24M</strong>
+              </div>
+              <span class="preview-chip">+12.4%</span>
+            </div>
+            <div class="preview-columns">
+              <div class="preview-col">
+                <span class="preview-col-title"><i class="stage-dot stage-slate"></i>Qualified</span>
+                <div class="preview-card"><b>Atlas dispatch</b><span>$275,000</span></div>
+                <div class="preview-card"><b>Meridian reporting</b><span>$64,000</span></div>
+              </div>
+              <div class="preview-col">
+                <span class="preview-col-title"><i class="stage-dot stage-amber"></i>Proposal</span>
+                <div class="preview-card preview-card-active"><b>Acme fleet expansion</b><span>$185,000</span><em>Updated today</em></div>
+                <div class="preview-card"><b>Halcyon wind farm</b><span>$320,000</span></div>
+              </div>
+              <div class="preview-col">
+                <span class="preview-col-title"><i class="stage-dot stage-green"></i>Won</span>
+                <div class="preview-card"><b>Acme pilot renewal</b><span>$48,000</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <p class="auth-showcase-foot">Companies · People · Opportunities · Tasks · Notes</p>
+    </section>
+
+    <main class="auth-panel">
+      <div class="auth-mobile-brand">
+        <a class="brand" href="/login">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 28 28" fill="none"><path d="M6 21V8.5L14 15l8-6.5V21" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="20.5" r="1.8" fill="currentColor"/></svg>
+          </span>
+          <span class="brand-word">Manja<span class="brand-tag">CRM</span></span>
+        </a>
+      </div>
+      <div class="auth-form-wrap">
+        {{if .Flash}}
+        <div class="alert alert-success" role="status">
+          <span class="alert-icon">{{icon "check"}}</span>
+          <span>{{.Flash}}</span>
+        </div>
+        {{end}}
+        {{template "content" .}}
+      </div>
+      <p class="auth-copyright">© 2026 Manja CRM · A focused workspace for customer relationships.</p>
+    </main>
+  </div>
+</body>
+</html>{{end}}

@@ -1,1 +1,20 @@
-/target
+# Build output
+/bin/
+/manja
+*.test
+*.out
+
+# Local environment
+.env
+.env.local
+
+# Editor and OS files
+.DS_Store
+.idea/
+.vscode/
+
+# Local database data
+.pgdata/
+
+# Optional browser test dependencies
+node_modules/

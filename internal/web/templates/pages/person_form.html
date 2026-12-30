@@ -1,0 +1,101 @@
+{{define "content"}}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/people">{{icon "arrow-left"}} People</a>
+  <span class="breadcrumb-sep">{{icon "chevron-right"}}</span>
+  <span>{{if .IsEdit}}Edit person{{else}}New person{{end}}</span>
+</nav>
+
+<div class="page-head">
+  <div>
+    <p class="eyebrow">{{if .IsEdit}}Contact record{{else}}New record{{end}}</p>
+    <h1>{{if .IsEdit}}Edit person{{else}}Add a person{{end}}</h1>
+    <p class="page-sub">{{if .IsEdit}}Update their role, contact details, or company link.{{else}}A good contact record makes every future conversation easier.{{end}}</p>
+  </div>
+</div>
+
+{{if .Errors.form}}
+<div class="alert alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.Errors.form}}</span></div>
+{{end}}
+
+<form class="card form-card" method="post" action="{{.ActionURL}}" novalidate>
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <div class="form-section">
+    <div class="form-section-head">
+      <h2>Who they are</h2>
+      <p>Name, role, and the company they work for.</p>
+    </div>
+    <div class="form-grid">
+      <div class="field{{if .Errors.first_name}} has-error{{end}}">
+        <label for="person-first-name">First name <span class="required">*</span></label>
+        <input id="person-first-name" name="first_name" type="text" value="{{.Form.FirstName}}" placeholder="Maya" maxlength="100" autocomplete="off" autofocus required>
+        {{if .Errors.first_name}}<span class="field-error">{{.Errors.first_name}}</span>{{end}}
+      </div>
+      <div class="field{{if .Errors.last_name}} has-error{{end}}">
+        <label for="person-last-name">Last name</label>
+        <input id="person-last-name" name="last_name" type="text" value="{{.Form.LastName}}" placeholder="Chen" maxlength="100" autocomplete="off">
+        {{if .Errors.last_name}}<span class="field-error">{{.Errors.last_name}}</span>{{end}}
+      </div>
+      <div class="field{{if .Errors.job_title}} has-error{{end}}">
+        <label for="person-job-title">Job title</label>
+        <input id="person-job-title" name="job_title" type="text" value="{{.Form.JobTitle}}" placeholder="VP, Operations" maxlength="150">
+        {{if .Errors.job_title}}<span class="field-error">{{.Errors.job_title}}</span>{{end}}
+      </div>
+      <div class="field{{if .Errors.company_id}} has-error{{end}}">
+        <label for="person-company">Company</label>
+        <select id="person-company" name="company_id">
+          <option value="">No company</option>
+          {{$selected := .Form.CompanyID}}
+          {{range .Companies}}<option value="{{.ID}}"{{if eq .ID $selected}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+        {{if .Errors.company_id}}<span class="field-error">{{.Errors.company_id}}</span>{{else}}<span class="field-hint">Link this person to an account to see them in the company record.</span>{{end}}
+      </div>
+    </div>
+  </div>
+
+  <div class="form-section">
+    <div class="form-section-head">
+      <h2>Reach them</h2>
+      <p>Email, phone, and where they are based.</p>
+    </div>
+    <div class="form-grid">
+      <div class="field{{if .Errors.email}} has-error{{end}}">
+        <label for="person-email">Email</label>
+        <input id="person-email" name="email" type="email" value="{{.Form.Email}}" placeholder="maya@acme.com" maxlength="254" autocomplete="off">
+        {{if .Errors.email}}<span class="field-error">{{.Errors.email}}</span>{{end}}
+      </div>
+      <div class="field{{if .Errors.phone}} has-error{{end}}">
+        <label for="person-phone">Phone</label>
+        <input id="person-phone" name="phone" type="tel" value="{{.Form.Phone}}" placeholder="+1 415 555 0142" maxlength="60" autocomplete="off">
+        {{if .Errors.phone}}<span class="field-error">{{.Errors.phone}}</span>{{end}}
+      </div>
+      <div class="field{{if .Errors.city}} has-error{{end}}">
+        <label for="person-city">City</label>
+        <input id="person-city" name="city" type="text" value="{{.Form.City}}" placeholder="San Francisco" maxlength="100">
+        {{if .Errors.city}}<span class="field-error">{{.Errors.city}}</span>{{end}}
+      </div>
+      <div class="field{{if .Errors.country}} has-error{{end}}">
+        <label for="person-country">Country</label>
+        <input id="person-country" name="country" type="text" value="{{.Form.Country}}" placeholder="United States" maxlength="100">
+        {{if .Errors.country}}<span class="field-error">{{.Errors.country}}</span>{{end}}
+      </div>
+    </div>
+  </div>
+
+  <div class="form-section">
+    <div class="form-section-head">
+      <h2>Working notes</h2>
+      <p>Useful context for anyone who speaks with them next.</p>
+    </div>
+    <div class="field{{if .Errors.description}} has-error{{end}}">
+      <label for="person-description">Description</label>
+      <textarea id="person-description" name="description" rows="4" maxlength="5000" placeholder="Their priorities, preferences, and role in the buying process.">{{.Form.Description}}</textarea>
+      {{if .Errors.description}}<span class="field-error">{{.Errors.description}}</span>{{end}}
+    </div>
+  </div>
+
+  <div class="form-actions">
+    <a class="btn btn-ghost" href="{{.CancelURL}}">Cancel</a>
+    <button class="btn btn-primary" type="submit">{{if .IsEdit}}Save changes{{else}}Add person{{end}} {{icon "arrow-right"}}</button>
+  </div>
+</form>
+{{end}}

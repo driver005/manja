@@ -1,0 +1,45 @@
+{{define "base"}}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{.CSRFToken}}">
+  <meta name="color-scheme" content="light">
+  <title>{{.Title}} · Manja CRM</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body class="app-body">
+  <a class="skip-link" href="#main">Skip to content</a>
+  <div class="app-shell">
+    {{template "sidebar" .}}
+    <div class="sidebar-scrim" data-sidebar-close></div>
+    <div class="app-main">
+      <header class="topbar">
+        <button class="icon-btn mobile-menu" type="button" data-sidebar-toggle aria-label="Open navigation" aria-controls="sidebar">{{icon "menu"}}</button>
+        <div class="topbar-context">
+          <span class="topbar-workspace">{{.Auth.Workspace}}</span>
+          <span class="topbar-sep">{{icon "chevron-right"}}</span>
+          <span class="topbar-page">{{.Title}}</span>
+        </div>
+        <div class="topbar-actions">
+          <a class="topbar-icon" href="/tasks?status=open" aria-label="Open tasks" title="Open tasks">{{icon "check-square"}}</a>
+          <span class="avatar avatar-sm topbar-avatar" title="{{.Auth.Name}}">{{.Auth.Initials}}</span>
+        </div>
+      </header>
+      <main id="main" class="page">
+        {{if .Flash}}
+        <div class="toast" data-toast role="status">
+          <span class="toast-icon">{{icon "check"}}</span>
+          <span class="toast-message">{{.Flash}}</span>
+          <button class="toast-close" type="button" data-dismiss aria-label="Dismiss">{{icon "x"}}</button>
+        </div>
+        {{end}}
+        {{template "content" .}}
+      </main>
+    </div>
+  </div>
+  <div class="toast-region" id="toast-region" aria-live="polite"></div>
+</body>
+</html>{{end}}

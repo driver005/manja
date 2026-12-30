@@ -1,0 +1,103 @@
+{{define "sidebar"}}
+<aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+  <div class="sidebar-top">
+    <a class="brand brand-light" href="/dashboard" aria-label="Manja CRM dashboard">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 28 28" fill="none"><path d="M6 21V8.5L14 15l8-6.5V21" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="20.5" r="1.8" fill="currentColor"/></svg>
+      </span>
+      <span class="brand-word">Manja<span class="brand-tag">CRM</span></span>
+    </a>
+    <div class="workspace-pill">
+      <span class="workspace-avatar">{{initials .Auth.Workspace}}</span>
+      <span class="workspace-meta">
+        <span class="workspace-name">{{.Auth.Workspace}}</span>
+        <span class="workspace-role">{{.Auth.Role}} · Workspace</span>
+      </span>
+    </div>
+  </div>
+
+  <nav class="nav">
+    <p class="nav-label">Overview</p>
+    <a class="nav-link{{if eq .Active "dashboard"}} active{{end}}" href="/dashboard"{{if eq .Active "dashboard"}} aria-current="page"{{end}}>
+      {{icon "dashboard"}}<span>Dashboard</span>
+    </a>
+
+    <p class="nav-label">Records</p>
+    <a class="nav-link{{if eq .Active "companies"}} active{{end}}" href="/companies"{{if eq .Active "companies"}} aria-current="page"{{end}}>
+      {{icon "building"}}<span>Companies</span>
+    </a>
+    <a class="nav-link{{if eq .Active "people"}} active{{end}}" href="/people"{{if eq .Active "people"}} aria-current="page"{{end}}>
+      {{icon "users"}}<span>People</span>
+    </a>
+    <a class="nav-link{{if eq .Active "opportunities"}} active{{end}}" href="/opportunities"{{if eq .Active "opportunities"}} aria-current="page"{{end}}>
+      {{icon "target"}}<span>Opportunities</span>
+    </a>
+
+    <p class="nav-label">Execution</p>
+    <a class="nav-link{{if eq .Active "tasks"}} active{{end}}" href="/tasks"{{if eq .Active "tasks"}} aria-current="page"{{end}}>
+      {{icon "check-square"}}<span>Tasks</span>
+    </a>
+
+    <p class="nav-label">Workspace</p>
+    <a class="nav-link{{if eq .Active "settings"}} active{{end}}" href="/settings"{{if eq .Active "settings"}} aria-current="page"{{end}}>
+      {{icon "settings"}}<span>Settings</span>
+    </a>
+  </nav>
+
+  <div class="sidebar-footer">
+    <div class="sidebar-user">
+      <span class="avatar avatar-sm">{{.Auth.Initials}}</span>
+      <span class="sidebar-user-meta">
+        <span class="sidebar-user-name">{{.Auth.Name}}</span>
+        <span class="sidebar-user-email">{{.Auth.Email}}</span>
+      </span>
+      <form method="post" action="/logout" class="logout-form">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <button class="sidebar-icon-btn" type="submit" aria-label="Sign out" title="Sign out">{{icon "logout"}}</button>
+      </form>
+    </div>
+  </div>
+</aside>
+{{end}}
+
+{{define "activity-feed"}}
+{{if .}}
+<ol class="timeline">
+  {{range .}}
+  <li class="timeline-item">
+    <span class="timeline-icon tone-{{activityTone .Type}}">{{icon (activityIcon .Type)}}</span>
+    <div class="timeline-body">
+      <p><strong>{{.ActorName}}</strong> {{.Summary}}</p>
+      <time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{formatTimeAgo .CreatedAt}}</time>
+    </div>
+  </li>
+  {{end}}
+</ol>
+{{else}}
+<p class="empty-inline">No activity has been recorded yet.</p>
+{{end}}
+{{end}}
+
+{{define "notes-list"}}
+{{if .}}
+<div class="notes-list">
+  {{range .}}
+  <article class="note">
+    <span class="avatar avatar-sm note-avatar">{{initials .AuthorName}}</span>
+    <div class="note-content">
+      <header class="note-head">
+        <strong>{{.AuthorName}}</strong>
+        <time datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{formatDateTime .CreatedAt}}</time>
+      </header>
+      <p>{{.Body}}</p>
+    </div>
+  </article>
+  {{end}}
+</div>
+{{else}}
+<div class="empty-inline-block">
+  <span class="empty-inline-icon">{{icon "note"}}</span>
+  <p>No notes yet. Capture context, decisions, and next steps while they are fresh.</p>
+</div>
+{{end}}
+{{end}}

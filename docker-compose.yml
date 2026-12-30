@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: manja
+      POSTGRES_PASSWORD: manja
+      POSTGRES_DB: manja
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - manja_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U manja -d manja"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
+    restart: unless-stopped
+
+  app:
+    build: .
+    environment:
+      APP_NAME: Manja CRM
+      APP_ADDR: ":8080"
+      DATABASE_URL: "postgres://manja:manja@db:5432/manja?sslmode=disable"
+      SEED_DEMO: "true"
+      COOKIE_SECURE: "false"
+      SESSION_TTL_HOURS: "168"
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  manja_pgdata:

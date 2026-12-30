@@ -1,27 +1,28 @@
-CARGO := cargo +1.100.0
-PACKAGE := abi
-
-.PHONY: all check build test fmt header check-c clean
-
-all: check
-
-check:
-	$(CARGO) check --workspace
+.PHONY: build run test fmt vet migrate seed docker-up docker-down
 
 build:
-	$(CARGO) build --workspace
+	go build -o bin/manja .
+
+run:
+	go run . serve -seed-demo
 
 test:
-	$(CARGO) test --workspace
+	go test ./...
 
 fmt:
-	$(CARGO) fmt --all
+	gofmt -w .
 
-header:
-	$(CARGO) check -p $(PACKAGE)
+vet:
+	go vet ./...
 
-check-c: header
-	printf '#include "abi.h"\nint main(void) { return 0; }\n' | cc -x c -std=c99 -fsyntax-only -Isrc/abi/include -
+migrate:
+	go run . migrate
 
-clean:
-	$(CARGO) clean
+seed:
+	go run . seed-demo
+
+docker-up:
+	docker compose up --build
+
+docker-down:
+	docker compose down

@@ -1,0 +1,106 @@
+{{define "content"}}
+<nav class="breadcrumb" aria-label="Breadcrumb">
+  <a href="/opportunities">{{icon "arrow-left"}} Opportunities</a>
+  <span class="breadcrumb-sep">{{icon "chevron-right"}}</span>
+  <span>{{if .IsEdit}}Edit opportunity{{else}}New opportunity{{end}}</span>
+</nav>
+
+<div class="page-head">
+  <div>
+    <p class="eyebrow">{{if .IsEdit}}Pipeline record{{else}}New record{{end}}</p>
+    <h1>{{if .IsEdit}}Edit opportunity{{else}}New opportunity{{end}}</h1>
+    <p class="page-sub">{{if .IsEdit}}Update the value, stage, or relationships for this deal.{{else}}Give the deal a clear name, then connect it to a company and the people involved.{{end}}</p>
+  </div>
+</div>
+
+{{if .Errors.form}}
+<div class="alert alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.Errors.form}}</span></div>
+{{end}}
+
+<form class="card form-card" method="post" action="{{.ActionURL}}" novalidate>
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <div class="form-section">
+    <div class="form-section-head">
+      <h2>Deal basics</h2>
+      <p>What are you selling, and where does it stand?</p>
+    </div>
+    <div class="form-grid">
+      <div class="field field-span-2{{if .Errors.name}} has-error{{end}}">
+        <label for="opp-name">Opportunity name <span class="required">*</span></label>
+        <input id="opp-name" name="name" type="text" value="{{.Form.Name}}" placeholder="Acme fleet expansion" maxlength="180" autofocus required>
+        {{if .Errors.name}}<span class="field-error">{{.Errors.name}}</span>{{end}}
+      </div>
+      <div class="field{{if .Errors.stage_id}} has-error{{end}}">
+        <label for="opp-stage">Pipeline stage <span class="required">*</span></label>
+        <select id="opp-stage" name="stage_id" required>
+          <option value="">Choose a stage…</option>
+          {{$stage := .Form.StageID}}
+          {{range .Stages}}<option value="{{.ID}}"{{if eq .ID $stage}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+        {{if .Errors.stage_id}}<span class="field-error">{{.Errors.stage_id}}</span>{{end}}
+      </div>
+      <div class="field{{if .Errors.close_date}} has-error{{end}}">
+        <label for="opp-close-date">Expected close date</label>
+        <input id="opp-close-date" name="close_date" type="date" value="{{.Form.CloseDate}}">
+        {{if .Errors.close_date}}<span class="field-error">{{.Errors.close_date}}</span>{{end}}
+      </div>
+      <div class="field{{if .Errors.amount}} has-error{{end}}">
+        <label for="opp-amount">Amount</label>
+        <input id="opp-amount" name="amount" type="text" inputmode="decimal" value="{{.Form.Amount}}" placeholder="0.00" autocomplete="off">
+        {{if .Errors.amount}}<span class="field-error">{{.Errors.amount}}</span>{{else}}<span class="field-hint">Use numbers only, for example 185000 or 185,000.50.</span>{{end}}
+      </div>
+      <div class="field{{if .Errors.currency}} has-error{{end}}">
+        <label for="opp-currency">Currency</label>
+        <select id="opp-currency" name="currency">
+          {{$currency := .Form.Currency}}
+          {{range .Currencies}}<option value="{{.}}"{{if eq . $currency}} selected{{end}}>{{.}}</option>{{end}}
+        </select>
+        {{if .Errors.currency}}<span class="field-error">{{.Errors.currency}}</span>{{end}}
+      </div>
+    </div>
+  </div>
+
+  <div class="form-section">
+    <div class="form-section-head">
+      <h2>Who is involved</h2>
+      <p>Link the deal to an account and your primary contact.</p>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="opp-company">Company</label>
+        <select id="opp-company" name="company_id">
+          <option value="">No company</option>
+          {{$company := .Form.CompanyID}}
+          {{range .Companies}}<option value="{{.ID}}"{{if eq .ID $company}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+      </div>
+      <div class="field">
+        <label for="opp-contact">Primary contact</label>
+        <select id="opp-contact" name="contact_id">
+          <option value="">No primary contact</option>
+          {{$contact := .Form.ContactID}}
+          {{range .People}}<option value="{{.ID}}"{{if eq .ID $contact}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+        <span class="field-hint">Only active people in this workspace are listed.</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="form-section">
+    <div class="form-section-head">
+      <h2>Context</h2>
+      <p>Scope, next steps, and anything that helps the team move this forward.</p>
+    </div>
+    <div class="field{{if .Errors.description}} has-error{{end}}">
+      <label for="opp-description">Description</label>
+      <textarea id="opp-description" name="description" rows="5" maxlength="5000" placeholder="What is included, what is the buying process, and what needs to happen next?">{{.Form.Description}}</textarea>
+      {{if .Errors.description}}<span class="field-error">{{.Errors.description}}</span>{{end}}
+    </div>
+  </div>
+
+  <div class="form-actions">
+    <a class="btn btn-ghost" href="{{.CancelURL}}">Cancel</a>
+    <button class="btn btn-primary" type="submit">{{if .IsEdit}}Save changes{{else}}Create opportunity{{end}} {{icon "arrow-right"}}</button>
+  </div>
+</form>
+{{end}}

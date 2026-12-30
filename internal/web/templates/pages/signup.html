@@ -1,0 +1,38 @@
+{{define "content"}}
+<div class="auth-heading">
+  <span class="eyebrow">Start fresh</span>
+  <h2>Create your workspace</h2>
+  <p>A clean CRM for your team, ready in less than a minute.</p>
+</div>
+
+{{if .Error}}
+<div class="alert alert-error" role="alert">
+  <span class="alert-icon">{{icon "alert-circle"}}</span>
+  <span>{{.Error}}</span>
+</div>
+{{end}}
+
+<form class="auth-form" method="post" action="/signup" novalidate>
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <div class="field">
+    <label for="signup-name">Full name</label>
+    <input id="signup-name" name="name" type="text" value="{{.Name}}" placeholder="Jordan Lee" autocomplete="name" maxlength="120" autofocus required>
+  </div>
+  <div class="field">
+    <label for="signup-email">Work email</label>
+    <input id="signup-email" name="email" type="email" value="{{.Email}}" placeholder="you@company.com" autocomplete="email" maxlength="254" required>
+  </div>
+  <div class="field">
+    <label for="signup-workspace">Workspace name</label>
+    <input id="signup-workspace" name="workspace" type="text" value="{{.Workspace}}" placeholder="Northstar Labs" autocomplete="organization" maxlength="120" required>
+  </div>
+  <div class="field">
+    <label for="signup-password">Password</label>
+    <input id="signup-password" name="password" type="password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" maxlength="256" required>
+    <span class="field-hint">Use a password manager or a unique passphrase.</span>
+  </div>
+  <button class="btn btn-primary btn-lg btn-block" type="submit">Create workspace {{icon "arrow-right"}}</button>
+</form>
+
+<p class="auth-switch">Already have an account? <a href="/login">Sign in</a></p>
+{{end}}

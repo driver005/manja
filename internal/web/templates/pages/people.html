@@ -1,0 +1,89 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Records</p>
+    <h1>People <span class="count-badge">{{.Total}}</span></h1>
+    <p class="page-sub">The humans behind every account and opportunity.</p>
+  </div>
+  <div class="page-actions">
+    <a class="btn btn-primary" href="/people/new">{{icon "user-plus"}} Add person</a>
+  </div>
+</div>
+
+<section class="card table-card">
+  <div class="table-toolbar">
+    <form class="filter-form" method="get" action="/people">
+      <label class="search-box" for="people-search">
+        {{icon "search"}}
+        <input id="people-search" name="search" type="search" value="{{.Search}}" placeholder="Search people, roles, companies, emails…" aria-label="Search people">
+      </label>
+      <input type="hidden" name="sort" value="{{.Sort}}">
+      {{if .Search}}<a class="btn btn-ghost btn-sm" href="/people?sort={{.Sort}}">Clear</a>{{end}}
+      <button class="btn btn-secondary btn-sm" type="submit">Search</button>
+    </form>
+    <form class="sort-form" method="get" action="/people">
+      <input type="hidden" name="search" value="{{.Search}}">
+      <label for="people-sort">Sort</label>
+      <select id="people-sort" name="sort" data-auto-submit>
+        <option value="name"{{if eq .Sort "name"}} selected{{end}}>First name</option>
+        <option value="company"{{if eq .Sort "company"}} selected{{end}}>Company</option>
+        <option value="newest"{{if eq .Sort "newest"}} selected{{end}}>Newest first</option>
+      </select>
+    </form>
+  </div>
+
+  {{if .People}}
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Job title</th>
+          <th>Company</th>
+          <th>Email</th>
+          <th>Phone</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .People}}
+        <tr data-href="/people/{{.ID}}">
+          <td>
+            <a class="record-cell" href="/people/{{.ID}}">
+              <span class="avatar avatar-md mark-violet">{{initials .FullName}}</span>
+              <span>
+                <strong>{{.FullName}}</strong>
+                <small>{{if .City}}{{.City}}{{if .Country}}, {{.Country}}{{end}}{{else}}Contact{{end}}</small>
+              </span>
+            </a>
+          </td>
+          <td>{{if .JobTitle}}{{.JobTitle}}{{else}}<span class="muted">—</span>{{end}}</td>
+          <td>{{if .CompanyID}}<a class="inline-link" href="/companies/{{.CompanyID}}">{{.CompanyName}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
+          <td>{{if .Email}}<a class="inline-link" href="mailto:{{.Email}}">{{.Email}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
+          <td>{{if .Phone}}{{.Phone}}{{else}}<span class="muted">—</span>{{end}}</td>
+          <td class="cell-action"><a class="icon-btn ghost" href="/people/{{.ID}}" aria-label="Open {{.FullName}}">{{icon "chevron-right"}}</a></td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+  <footer class="table-foot">
+    <span>Showing {{.Total}} {{if eq .Total 1}}person{{else}}people{{end}}{{if .Search}} matching “{{.Search}}”{{end}}</span>
+    <span class="table-foot-hint">Every contact stays connected to their company and deals.</span>
+  </footer>
+  {{else}}
+  <div class="empty-state">
+    <span class="empty-icon">{{icon "users"}}</span>
+    {{if .Search}}
+    <h2>No people match “{{.Search}}”</h2>
+    <p>Try a different name, company, or role — or clear the search to see everyone.</p>
+    <a class="btn btn-secondary" href="/people">Clear search</a>
+    {{else}}
+    <h2>No people yet</h2>
+    <p>Add the first contact so every call, note, and deal has a face attached to it.</p>
+    <a class="btn btn-primary" href="/people/new">{{icon "user-plus"}} Add person</a>
+    {{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}

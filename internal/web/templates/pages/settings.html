@@ -1,0 +1,110 @@
+{{define "content"}}
+<div class="page-head">
+  <div>
+    <p class="eyebrow">Workspace</p>
+    <h1>Settings</h1>
+    <p class="page-sub">Your account, workspace, and the stages that shape your pipeline.</p>
+  </div>
+</div>
+
+<div class="settings-grid">
+  <div class="settings-main">
+    <form class="card form-card" method="post" action="/settings" novalidate>
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      <div class="form-section">
+        <div class="form-section-head">
+          <h2>Your account</h2>
+          <p>How you and your workspace appear across Manja CRM.</p>
+        </div>
+        {{if .ProfileError}}<div class="alert alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.ProfileError}}</span></div>{{end}}
+        <div class="form-grid">
+          <div class="field">
+            <label for="settings-name">Your name</label>
+            <input id="settings-name" name="name" type="text" value="{{.AccountName}}" maxlength="120" autocomplete="name" required>
+          </div>
+          <div class="field">
+            <label for="settings-email">Email</label>
+            <input id="settings-email" type="email" value="{{.AccountEmail}}" disabled>
+            <span class="field-hint">Email sign-in is tied to this address.</span>
+          </div>
+          <div class="field">
+            <label for="settings-workspace">Workspace name</label>
+            <input id="settings-workspace" name="workspace" type="text" value="{{.WorkspaceName}}" maxlength="120" required>
+          </div>
+          <div class="field">
+            <label for="settings-slug">Workspace handle</label>
+            <input id="settings-slug" type="text" value="{{.WorkspaceSlug}}" disabled>
+            <span class="field-hint">Your role: {{.Role}}</span>
+          </div>
+        </div>
+      </div>
+      <div class="form-actions">
+        <span class="form-actions-note">Changes apply to everyone in this workspace.</span>
+        <button class="btn btn-primary" type="submit">Save changes {{icon "arrow-right"}}</button>
+      </div>
+    </form>
+
+    <section class="card">
+      <header class="card-head">
+        <div>
+          <h2>Pipeline stages</h2>
+          <p>The columns deals move through, in order</p>
+        </div>
+        <span class="soft-pill">{{len .Stages}} stages</span>
+      </header>
+      <div class="card-body">
+        <ol class="stage-settings-list">
+          {{range .Stages}}
+          <li class="stage-settings-item">
+            <span class="stage-order">{{.Position}}</span>
+            <i class="stage-dot {{stageClass .Color}}"></i>
+            <span class="stage-settings-name">{{.Name}}</span>
+            {{if .IsWon}}<span class="tag tag-green">Won</span>{{end}}
+            {{if .IsLost}}<span class="tag tag-red">Lost</span>{{end}}
+            <span class="stage-settings-count">{{.OpportunityCount}} {{if eq .OpportunityCount 1}}deal{{else}}deals{{end}}</span>
+          </li>
+          {{end}}
+        </ol>
+
+        <div class="stage-add">
+          <h3>Add a stage</h3>
+          <p class="field-hint">New stages are added to the end of your pipeline. Won and lost stages stay unchanged.</p>
+          {{if .StageError}}<div class="alert alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.StageError}}</span></div>{{end}}
+          <form class="stage-add-form" method="post" action="/settings/stages" novalidate>
+            <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+            <div class="field">
+              <label for="stage-name">Stage name</label>
+              <input id="stage-name" name="stage_name" type="text" value="{{.StageName}}" placeholder="e.g. Technical validation" maxlength="80" required>
+            </div>
+            <div class="field">
+              <label for="stage-color">Colour</label>
+              <select id="stage-color" name="color">
+                {{$selectedColor := .StageColor}}
+                {{range .Colors}}<option value="{{.}}"{{if eq . $selectedColor}} selected{{end}}>{{.}}</option>{{end}}
+              </select>
+            </div>
+            <button class="btn btn-secondary" type="submit">{{icon "plus"}} Add stage</button>
+          </form>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <aside class="settings-side">
+    <section class="card workspace-card">
+      <span class="workspace-card-mark">{{initials .Auth.Workspace}}</span>
+      <h2>{{.WorkspaceName}}</h2>
+      <p class="workspace-card-slug">{{.WorkspaceSlug}}</p>
+      <dl class="workspace-facts">
+        <div><dt>Signed in as</dt><dd>{{.AccountEmail}}</dd></div>
+        <div><dt>Role</dt><dd>{{.Role}}</dd></div>
+        <div><dt>Currency</dt><dd>Amounts shown in USD for workspace totals</dd></div>
+      </dl>
+    </section>
+    <div class="side-note">
+      <span class="side-note-icon">{{icon "lock"}}</span>
+      <p><strong>Your data stays in your workspace.</strong> Every company, person, deal, note, and task is isolated from other workspaces.</p>
+    </div>
+  </aside>
+</div>
+{{end}}
