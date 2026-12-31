@@ -168,6 +168,31 @@ type Activity struct {
 	CreatedAt time.Time
 }
 
+type AuditEvent struct {
+	ID             string
+	WorkspaceID    string
+	ActorID        string
+	ActorName      string
+	Action         string
+	EntityType     string
+	EntityID       string
+	EntityName     string
+	BeforeSnapshot map[string]any
+	AfterSnapshot  map[string]any
+	IPAddress      string
+	UserAgent      string
+	CreatedAt      time.Time
+}
+
+type AuditEventFilter struct {
+	ActorID    string
+	EntityType string
+	Action     string
+	DateFrom   string
+	DateTo     string
+	Search     string
+}
+
 type Interaction struct {
 	ID              string
 	WorkspaceID     string

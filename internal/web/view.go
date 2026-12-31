@@ -86,6 +86,21 @@ type AnalyticsPage struct {
 	OverdueTasks        int
 }
 
+type AuditPage struct {
+	Page
+	Events  []store.AuditEvent
+	Total   int
+	Filters store.AuditEventFilter
+	Actors  []struct {
+		ID   string
+		Name string
+	}
+	EntityTypes []string
+	Actions     []string
+	PageNum     int
+	PageSize    int
+}
+
 type CompaniesPage struct {
 	Page
 	Companies []store.Company
