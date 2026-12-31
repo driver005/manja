@@ -42,12 +42,13 @@ func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 		now = time.Now
 	}
 	h := &handler{
-		repo:     NewSQLRepository(deps.Storage),
-		records:  deps.Records,
-		jobs:     deps.Jobs,
-		settings: deps.Settings,
-		secrets:  deps.Secrets,
-		now:      now,
+		repo:       NewSQLRepository(deps.Storage),
+		records:    deps.Records,
+		jobs:       deps.Jobs,
+		settings:   deps.Settings,
+		secrets:    deps.Secrets,
+		httpClient: newProviderHTTPClient(),
+		now:        now,
 	}
 
 	if err := reg.AddMigration("001_create_aiassist_tables", migrationSQL); err != nil {

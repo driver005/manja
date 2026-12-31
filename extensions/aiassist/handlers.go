@@ -3,6 +3,7 @@ package aiassist
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -600,10 +601,20 @@ func (h *handler) enrichCompany(w http.ResponseWriter, r *http.Request) {
 	writer, _ := h.records.(extension.RecordWriter)
 	deps := EnrichDeps{Records: h.records, RecordWriter: writer, HTTPClient: h.httpClient, Now: h.now}
 	if err := EnrichCompany(r.Context(), id, info.WorkspaceID, deps); err != nil {
-		http.Error(w, err.Error(), http.StatusTooManyRequests)
+		status := http.StatusInternalServerError
+		if errors.Is(err, ErrEnrichmentRateLimit) {
+			status = http.StatusTooManyRequests
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	rec, err := h.records.GetRecord(r.Context(), info.WorkspaceID, extension.RecordCompany, id)
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		_ = json.NewEncoder(w).Encode(map[string]any{"enriched": true, "id": id})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"id": rec.ID, "title": rec.Title, "fields": rec.Fields})
 }
 
 func (h *handler) enrichPerson(w http.ResponseWriter, r *http.Request) {
@@ -615,8 +626,18 @@ func (h *handler) enrichPerson(w http.ResponseWriter, r *http.Request) {
 	writer, _ := h.records.(extension.RecordWriter)
 	deps := EnrichDeps{Records: h.records, RecordWriter: writer, HTTPClient: h.httpClient, Now: h.now}
 	if err := EnrichPerson(r.Context(), id, info.WorkspaceID, deps); err != nil {
-		http.Error(w, err.Error(), http.StatusTooManyRequests)
+		status := http.StatusInternalServerError
+		if errors.Is(err, ErrEnrichmentRateLimit) {
+			status = http.StatusTooManyRequests
+		}
+		http.Error(w, err.Error(), status)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	rec, err := h.records.GetRecord(r.Context(), info.WorkspaceID, extension.RecordPerson, id)
+	w.Header().Set("Content-Type", "application/json")
+	if err != nil {
+		_ = json.NewEncoder(w).Encode(map[string]any{"enriched": true, "id": id})
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]any{"id": rec.ID, "title": rec.Title, "fields": rec.Fields})
 }

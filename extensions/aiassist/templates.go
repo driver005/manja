@@ -116,3 +116,18 @@ var indexTemplate = template.Must(template.New("aiassist-index").Parse(`
 </div>
 {{end}}
 `))
+
+var enrichButtonsTemplate = template.Must(template.New("aiassist-enrich-buttons").Parse(`
+{{define "enrich-buttons"}}
+<div class="flex gap-2">
+  <form method="post" action="/ext/aiassist/enrich/company/{{.CompanyID}}">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <button class="btn btn-sm btn-secondary" type="submit">Enrich company</button>
+  </form>
+  <form method="post" action="/ext/aiassist/enrich/person/{{.PersonID}}">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <button class="btn btn-sm btn-secondary" type="submit">Enrich person</button>
+  </form>
+</div>
+{{end}}
+`))
