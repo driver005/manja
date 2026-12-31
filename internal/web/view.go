@@ -363,3 +363,22 @@ type NotificationsPage struct {
 	UnreadCount   int
 	UnreadOnly    bool
 }
+
+type SSOPage struct {
+	Page
+	Providers     []store.SSOProvider
+	ProviderType  string
+	Name          string
+	IssuerURL     string
+	ClientID      string
+	ClientSecret  string
+	Scopes        string
+	IdPEntityID   string
+	IdPSSOURL     string
+	IdPCert       string
+	SPEntityID    string
+	AutoProvision bool
+	DefaultRole   string
+	EditID        string
+	Error         string
+}

@@ -83,7 +83,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		"dashboard", "companies", "company_form", "company_show",
 		"people", "person_form", "person_show",
 		"opportunities", "opportunity_form", "opportunity_show",
-		"tasks", "settings", "import", "extension_page", "team", "notifications", "analytics", "audit",
+		"tasks", "settings", "import", "extension_page", "team", "notifications", "analytics", "audit", "sso",
 	}
 	for _, name := range pageNames {
 		tmpl, err := template.New("base").Funcs(funcs).ParseFS(webFiles,
@@ -218,6 +218,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /settings/fields", s.requireAuth(manager(s.settingsFieldCreate)))
 	mux.HandleFunc("POST /settings/fields/{id}/delete", s.requireAuth(manager(s.settingsFieldDelete)))
 	mux.HandleFunc("POST /settings/extensions/{id}", s.requireAuth(manager(s.settingsExtensionToggle)))
+
+	mux.HandleFunc("GET /sso/login", s.ssoLogin)
+	mux.HandleFunc("GET /sso/callback", s.ssoCallback)
+	mux.HandleFunc("GET /sso/saml/acs", s.ssoSAMLACS)
+	mux.HandleFunc("POST /sso/saml/acs", s.ssoSAMLACS)
+	mux.HandleFunc("GET /sso/saml/metadata", s.ssoSAMLMetadata)
+
+	mux.HandleFunc("GET /settings/sso", s.requireAuth(s.requireRole("owner", "admin")(s.ssoSettingsPage)))
+	mux.HandleFunc("POST /settings/sso", s.requireAuth(s.requireRole("owner", "admin")(s.ssoSettingsSave)))
+	mux.HandleFunc("POST /settings/sso/{id}/delete", s.requireAuth(s.requireRole("owner", "admin")(s.ssoSettingsDelete)))
+	mux.HandleFunc("POST /settings/sso/{id}/toggle", s.requireAuth(s.requireRole("owner", "admin")(s.ssoSettingsToggle)))
 
 	for _, route := range s.extensions.Routes() {
 		pattern := route.Method + " /ext/" + route.ExtensionID + route.Path

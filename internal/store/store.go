@@ -437,3 +437,35 @@ func logActivity(ctx context.Context, q querier, workspaceID, actorID, activityT
 	}
 	return nil
 }
+
+type SSOProvider struct {
+	ID             string
+	WorkspaceID    string
+	ProviderType   string
+	Name           string
+	Enabled        bool
+	IssuerURL      string
+	ClientID       string
+	ClientSecret   string
+	Scopes         string
+	IdPEntityID    string
+	IdPSSOURL      string
+	IdPCertificate string
+	SPEntityID     string
+	AutoProvision  bool
+	DefaultRole    string
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+}
+
+type SSOIdentity struct {
+	ID          string
+	WorkspaceID string
+	UserID      string
+	ProviderID  string
+	ExternalID  string
+	Email       string
+	Name        string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
