@@ -28,6 +28,7 @@ var webFiles embed.FS
 const (
 	sessionCookie  = "manja_session"
 	anonCSRFCookie = "manja_csrf"
+	themeCookie    = "manja_theme"
 )
 
 type Options struct {
@@ -222,6 +223,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /settings/fields", s.requireAuth(manager(s.settingsFieldCreate)))
 	mux.HandleFunc("POST /settings/fields/{id}/delete", s.requireAuth(manager(s.settingsFieldDelete)))
 	mux.HandleFunc("POST /settings/extensions/{id}", s.requireAuth(manager(s.settingsExtensionToggle)))
+	mux.HandleFunc("POST /settings/theme", s.requireAuth(s.settingsTheme))
 
 	mux.HandleFunc("GET /sso/login", s.ssoLogin)
 	mux.HandleFunc("GET /sso/callback", s.ssoCallback)
@@ -389,6 +391,7 @@ func (s *Server) page(r *http.Request, title, active string) Page {
 	page := Page{
 		Title:        title,
 		Active:       active,
+		Theme:        s.themeFromRequest(r),
 		Flash:        r.URL.Query().Get("flash"),
 		Path:         r.URL.Path,
 		ExtensionNav: s.extensionNavItems(r),
@@ -410,6 +413,28 @@ func (s *Server) page(r *http.Request, title, active string) Page {
 		}
 	}
 	return page
+}
+
+func (s *Server) themeFromRequest(r *http.Request) string {
+	if c, err := r.Cookie(themeCookie); err == nil {
+		switch c.Value {
+		case "light", "dark", "system":
+			return c.Value
+		}
+	}
+	return "light"
+}
+
+func (s *Server) setThemeCookie(w http.ResponseWriter, value string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     themeCookie,
+		Value:    value,
+		Path:     "/",
+		HttpOnly: false,
+		Secure:   s.cookieSecure,
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   365 * 24 * 60 * 60,
+	})
 }
 
 func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name string, data any) {

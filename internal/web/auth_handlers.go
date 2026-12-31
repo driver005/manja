@@ -80,6 +80,7 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 	data := AuthPage{
 		Title:     "Sign in",
 		CSRFToken: s.csrfToken(w, r),
+		Theme:     s.themeFromRequest(r),
 		Flash:     r.URL.Query().Get("flash"),
 		ShowDemo:  s.demoAvailable(r),
 		Next:      next,
@@ -98,6 +99,7 @@ func (s *Server) renderLoginError(w http.ResponseWriter, r *http.Request, status
 	data := AuthPage{
 		Title:     "Sign in",
 		CSRFToken: s.csrfToken(w, r),
+		Theme:     s.themeFromRequest(r),
 		Error:     message,
 		Email:     email,
 		ShowDemo:  s.demoAvailable(r),
@@ -151,6 +153,7 @@ func (s *Server) signupPage(w http.ResponseWriter, r *http.Request) {
 	data := AuthPage{
 		Title:     "Create your workspace",
 		CSRFToken: s.csrfToken(w, r),
+		Theme:     s.themeFromRequest(r),
 		IsSignup:  true,
 		Next:      next,
 	}
@@ -161,6 +164,7 @@ func (s *Server) renderSignupError(w http.ResponseWriter, r *http.Request, statu
 	data := AuthPage{
 		Title:     "Create your workspace",
 		CSRFToken: s.csrfToken(w, r),
+		Theme:     s.themeFromRequest(r),
 		IsSignup:  true,
 		Error:     message,
 		Name:      name,

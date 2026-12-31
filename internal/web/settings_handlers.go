@@ -161,6 +161,25 @@ func (s *Server) settingsFieldCreate(w http.ResponseWriter, r *http.Request) {
 	redirectFlash(w, r, "/settings", "Custom field added.")
 }
 
+func (s *Server) settingsTheme(w http.ResponseWriter, r *http.Request) {
+	if !s.validCSRF(w, r) {
+		s.renderError(w, r, http.StatusBadRequest, "Request expired", "Refresh the page and try again.")
+		return
+	}
+	theme := clean(r.PostFormValue("theme"))
+	switch theme {
+	case "light", "dark", "system":
+	default:
+		theme = "light"
+	}
+	s.setThemeCookie(w, theme)
+	next := safeNext(r.PostFormValue("next"))
+	if next == "" {
+		next = "/settings"
+	}
+	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
 func (s *Server) settingsFieldDelete(w http.ResponseWriter, r *http.Request) {
 	if !s.validCSRF(w, r) {
 		s.renderError(w, r, http.StatusBadRequest, "Request expired", "Refresh the page and try again.")

@@ -21,6 +21,7 @@ type Page struct {
 	Title              string
 	Active             string
 	CSRFToken          string
+	Theme              string
 	Auth               *AuthView
 	Flash              string
 	Path               string
@@ -51,6 +52,7 @@ type RenderedWidget struct {
 type AuthPage struct {
 	Title     string
 	CSRFToken string
+	Theme     string
 	Error     string
 	Flash     string
 	IsSignup  bool

@@ -358,6 +358,7 @@ func (s *Server) workspaceSwitch(w http.ResponseWriter, r *http.Request) {
 
 type InvitePage struct {
 	Title         string
+	Theme         string
 	Flash         string
 	CSRFToken     string
 	Error         string
@@ -378,6 +379,7 @@ func (s *Server) renderInvite(w http.ResponseWriter, r *http.Request, status int
 	auth, signedIn := authFrom(r)
 	data := InvitePage{
 		Title:         "Join " + invite.WorkspaceName,
+		Theme:         s.themeFromRequest(r),
 		CSRFToken:     s.csrfToken(w, r),
 		Error:         message,
 		Token:         token,

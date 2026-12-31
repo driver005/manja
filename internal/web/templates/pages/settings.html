@@ -60,6 +60,30 @@
       <div class="card-body">
         <div class="flex items-center justify-between mb-4">
           <div>
+            <h2 class="card-title">Appearance</h2>
+            <p class="text-sm text-base-content/50">Choose how Manja CRM looks for you.</p>
+          </div>
+        </div>
+        <form class="flex flex-col sm:flex-row sm:items-end gap-4" method="post" action="/settings/theme">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="hidden" name="next" value="/settings">
+          <div class="field flex-1">
+            <label class="label" for="settings-theme">Theme</label>
+            <select class="select select-bordered w-full" id="settings-theme" name="theme">
+              <option value="light"{{if eq .Theme "light"}} selected{{end}}>Light</option>
+              <option value="dark"{{if eq .Theme "dark"}} selected{{end}}>Dark</option>
+              <option value="system"{{if eq .Theme "system"}} selected{{end}}>System</option>
+            </select>
+          </div>
+          <button class="btn btn-primary" type="submit">Apply theme</button>
+        </form>
+      </div>
+    </section>
+
+    <section class="card bg-base-100 shadow-sm">
+      <div class="card-body">
+        <div class="flex items-center justify-between mb-4">
+          <div>
             <h2 class="card-title">Pipeline stages</h2>
             <p class="text-sm text-base-content/50">The columns deals move through, in order</p>
           </div>

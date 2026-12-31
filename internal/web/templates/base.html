@@ -1,5 +1,5 @@
 {{define "base"}}<!doctype html>
-<html lang="en">
+<html lang="en" data-theme="{{.Theme}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -33,7 +33,14 @@
             <kbd class="kbd kbd-sm topbar-search-kbd hidden sm:inline-flex" data-command-shortcut>Ctrl K</kbd>
           </button>
           <a class="topbar-icon btn btn-ghost btn-sm" href="/tasks?status=open" aria-label="Open tasks" title="Open tasks">{{icon "check-square"}}</a>
-          <span class="avatar avatar-sm" title="{{.Auth.Name}}">{{.Auth.Initials}}</span>
+          <form method="post" action="/settings/theme" class="inline-flex">
+              <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+              <input type="hidden" name="theme" value="{{if eq .Theme "dark"}}light{{else}}dark{{end}}">
+              <button class="btn btn-ghost btn-sm" type="submit" aria-label="Toggle theme">
+                {{if eq .Theme "dark"}}<svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>{{else}}<svg class="icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>{{end}}
+              </button>
+            </form>
+            <span class="avatar avatar-sm" title="{{.Auth.Name}}">{{.Auth.Initials}}</span>
         </div>
       </header>
       <main id="main" class="page flex-1 p-4 lg:p-6">
