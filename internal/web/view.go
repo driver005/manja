@@ -402,6 +402,25 @@ type ProviderSyncPage struct {
 	Error               string
 }
 
+type SlackTeamsPage struct {
+	Page
+	Configs                []store.SlackTeamsConfig
+	ProviderType           string
+	Name                   string
+	WebhookURL             string
+	BotToken               string
+	ChannelID              string
+	Enabled                bool
+	NotifyOnNewCompany     bool
+	NotifyOnNewPerson      bool
+	NotifyOnNewOpportunity bool
+	NotifyOnStageChange    bool
+	NotifyOnTaskDue        bool
+	NotifyOnNoteAdded      bool
+	EditID                 string
+	Error                  string
+}
+
 type BillingPage struct {
 	Page
 	Subscription    store.WorkspaceSubscription

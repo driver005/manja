@@ -558,3 +558,36 @@ type UsageRecord struct {
 	Value       int
 	RecordedAt  time.Time
 }
+
+type SlackTeamsConfig struct {
+	ID                     string
+	WorkspaceID            string
+	ProviderType           string
+	Name                   string
+	Enabled                bool
+	WebhookURL             string
+	BotToken               string
+	ChannelID              string
+	NotifyOnNewCompany     bool
+	NotifyOnNewPerson      bool
+	NotifyOnNewOpportunity bool
+	NotifyOnStageChange    bool
+	NotifyOnTaskDue        bool
+	NotifyOnNoteAdded      bool
+	LastNotificationAt     time.Time
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+}
+
+type SlackTeamsMessage struct {
+	ID                string
+	WorkspaceID       string
+	ConfigID          string
+	Channel           string
+	MessageType       string
+	Content           string
+	ExternalMessageID string
+	Status            string
+	ErrorMessage      string
+	CreatedAt         time.Time
+}

@@ -84,7 +84,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		"dashboard", "companies", "company_form", "company_show",
 		"people", "person_form", "person_show",
 		"opportunities", "opportunity_form", "opportunity_show",
-		"tasks", "settings", "import", "extension_page", "team", "notifications", "analytics", "audit", "sso", "provider_sync", "billing",
+		"tasks", "settings", "import", "extension_page", "team", "notifications", "analytics", "audit", "sso", "provider_sync", "billing", "slack_teams",
 	}
 	for _, name := range pageNames {
 		tmpl, err := template.New("base").Funcs(funcs).ParseFS(webFiles,
@@ -242,7 +242,17 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /settings/sync/{id}/delete", s.requireAuth(s.providerSyncDelete))
 	mux.HandleFunc("POST /settings/sync/{id}/toggle", s.requireAuth(s.providerSyncToggle))
 	mux.HandleFunc("POST /settings/sync/{id}/sync-now", s.requireAuth(s.providerSyncNow))
+
+	mux.HandleFunc("GET /settings/integrations", s.requireAuth(s.requireRole("owner", "admin")(s.slackTeamsIndex)))
+	mux.HandleFunc("POST /settings/integrations", s.requireAuth(s.requireRole("owner", "admin")(s.slackTeamsCreate)))
+	mux.HandleFunc("POST /settings/integrations/{id}/update", s.requireAuth(s.requireRole("owner", "admin")(s.slackTeamsUpdate)))
+	mux.HandleFunc("POST /settings/integrations/{id}/delete", s.requireAuth(s.requireRole("owner", "admin")(s.slackTeamsDelete)))
+	mux.HandleFunc("POST /settings/integrations/{id}/toggle", s.requireAuth(s.requireRole("owner", "admin")(s.slackTeamsToggle)))
+	mux.HandleFunc("POST /settings/integrations/{id}/test", s.requireAuth(s.requireRole("owner", "admin")(s.slackTeamsTest)))
 	mux.HandleFunc("GET /settings/sync/status", s.requireAuth(s.providerSyncStatus))
+
+	mux.HandleFunc("POST /webhooks/slack", s.slackBotWebhook)
+	mux.HandleFunc("POST /webhooks/teams", s.teamsBotWebhook)
 
 	for _, route := range s.extensions.Routes() {
 		pattern := route.Method + " /ext/" + route.ExtensionID + route.Path

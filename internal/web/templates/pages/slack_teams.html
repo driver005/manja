@@ -1,0 +1,107 @@
+{{define "content"}}
+<section class="max-w-5xl mx-auto space-y-6">
+  <div class="flex items-center justify-between">
+    <h1 class="text-2xl font-bold">Integrations (Slack / Teams)</h1>
+  </div>
+  {{if .Flash}}<div class="alert alert-success">{{.Flash}}</div>{{end}}
+
+  <div class="card bg-base-100 shadow-sm">
+    <div class="card-body">
+      <h2 class="card-title">Configured integrations</h2>
+      <div class="space-y-4">
+        {{range .Configs}}
+        <div class="border rounded-box p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <div class="font-semibold">{{.Name}} <span class="badge badge-neutral">{{.ProviderType}}</span></div>
+            <div>
+              {{if .Enabled}}<span class="badge badge-success">Enabled</span>{{else}}<span class="badge badge-ghost">Disabled</span>{{end}}
+            </div>
+          </div>
+          <div class="text-sm opacity-70">Webhook: {{.WebhookURL}}</div>
+          <div class="flex gap-2 flex-wrap">
+            <form method="post" action="/settings/integrations/{{.ID}}/test" class="inline">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <button class="btn btn-xs btn-primary">Test</button>
+            </form>
+            <form method="post" action="/settings/integrations/{{.ID}}/toggle" class="inline">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <button class="btn btn-xs">{{if .Enabled}}Disable{{else}}Enable{{end}}</button>
+            </form>
+            <form method="post" action="/settings/integrations/{{.ID}}/delete" class="inline" onsubmit="return confirm('Delete this integration?')">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <button class="btn btn-xs btn-error">Delete</button>
+            </form>
+          </div>
+          <form method="post" action="/settings/integrations/{{.ID}}/update" class="space-y-2 mt-2">
+            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+            <div class="grid grid-cols-2 gap-2">
+              <input name="name" value="{{.Name}}" class="input input-bordered input-sm" placeholder="Name">
+              <select name="provider_type" class="select select-bordered select-sm">
+                <option value="slack" {{if eq .ProviderType "slack"}}selected{{end}}>Slack</option>
+                <option value="teams" {{if eq .ProviderType "teams"}}selected{{end}}>Teams</option>
+              </select>
+              <input name="webhook_url" value="{{.WebhookURL}}" class="input input-bordered input-sm" placeholder="Webhook URL">
+              <input name="bot_token" value="{{.BotToken}}" class="input input-bordered input-sm" placeholder="Bot token">
+              <input name="channel_id" value="{{.ChannelID}}" class="input input-bordered input-sm" placeholder="Channel ID">
+            </div>
+            <div class="flex flex-wrap gap-4 text-sm">
+              <label><input type="checkbox" name="notify_on_new_company" class="checkbox checkbox-sm" {{if .NotifyOnNewCompany}}checked{{end}}> New company</label>
+              <label><input type="checkbox" name="notify_on_new_person" class="checkbox checkbox-sm" {{if .NotifyOnNewPerson}}checked{{end}}> New person</label>
+              <label><input type="checkbox" name="notify_on_new_opportunity" class="checkbox checkbox-sm" {{if .NotifyOnNewOpportunity}}checked{{end}}> New opportunity</label>
+              <label><input type="checkbox" name="notify_on_stage_change" class="checkbox checkbox-sm" {{if .NotifyOnStageChange}}checked{{end}}> Stage change</label>
+              <label><input type="checkbox" name="notify_on_task_due" class="checkbox checkbox-sm" {{if .NotifyOnTaskDue}}checked{{end}}> Task due</label>
+              <label><input type="checkbox" name="notify_on_note_added" class="checkbox checkbox-sm" {{if .NotifyOnNoteAdded}}checked{{end}}> Note added</label>
+              <label><input type="checkbox" name="enabled" class="checkbox checkbox-sm" {{if .Enabled}}checked{{end}}> Enabled</label>
+            </div>
+            <button class="btn btn-sm btn-outline">Update</button>
+          </form>
+        </div>
+        {{end}}
+        {{if not .Configs}}<div class="opacity-60">No integrations configured.</div>{{end}}
+      </div>
+    </div>
+  </div>
+
+  <div class="card bg-base-100 shadow-sm">
+    <div class="card-body">
+      <h2 class="card-title">Add integration</h2>
+      <form method="post" action="/settings/integrations" class="space-y-4">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <div class="form-control">
+          <label class="label">Provider</label>
+          <select name="provider_type" class="select select-bordered">
+            <option value="slack">Slack</option>
+            <option value="teams">Teams</option>
+          </select>
+        </div>
+        <div class="form-control">
+          <label class="label">Name</label>
+          <input name="name" class="input input-bordered" required>
+        </div>
+        <div class="form-control">
+          <label class="label">Webhook URL</label>
+          <input name="webhook_url" class="input input-bordered" required>
+        </div>
+        <div class="form-control">
+          <label class="label">Bot token (optional)</label>
+          <input name="bot_token" class="input input-bordered">
+        </div>
+        <div class="form-control">
+          <label class="label">Channel ID (optional)</label>
+          <input name="channel_id" class="input input-bordered">
+        </div>
+        <div class="flex flex-wrap gap-4 text-sm">
+          <label><input type="checkbox" name="notify_on_new_company" class="checkbox checkbox-sm" checked> New company</label>
+          <label><input type="checkbox" name="notify_on_new_person" class="checkbox checkbox-sm" checked> New person</label>
+          <label><input type="checkbox" name="notify_on_new_opportunity" class="checkbox checkbox-sm" checked> New opportunity</label>
+          <label><input type="checkbox" name="notify_on_stage_change" class="checkbox checkbox-sm" checked> Stage change</label>
+          <label><input type="checkbox" name="notify_on_task_due" class="checkbox checkbox-sm" checked> Task due</label>
+          <label><input type="checkbox" name="notify_on_note_added" class="checkbox checkbox-sm"> Note added</label>
+          <label><input type="checkbox" name="enabled" class="checkbox checkbox-sm"> Enabled</label>
+        </div>
+        <button class="btn btn-primary">Create</button>
+      </form>
+    </div>
+  </div>
+</section>
+{{end}}
