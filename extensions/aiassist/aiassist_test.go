@@ -81,6 +81,67 @@ func (f *fakeRepo) GetConversation(_ context.Context, workspaceID, userID, id st
 	return c, msgs, nil
 }
 
+func (f *fakeRepo) GetConversationByID(_ context.Context, workspaceID, id string) (Conversation, []Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.lastErr != nil {
+		return Conversation{}, nil, f.lastErr
+	}
+	c, ok := f.convs[id]
+	if !ok || c.WorkspaceID != workspaceID {
+		return Conversation{}, nil, ErrNotFound
+	}
+	msgs := make([]Message, len(f.msgs[id]))
+	copy(msgs, f.msgs[id])
+	return c, msgs, nil
+}
+
+func (f *fakeRepo) ReplyExists(_ context.Context, workspaceID, userMessageID string) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.lastErr != nil {
+		return false, f.lastErr
+	}
+	for _, msgs := range f.msgs {
+		for _, msg := range msgs {
+			if msg.WorkspaceID == workspaceID && msg.ReplyTo == userMessageID {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func (f *fakeRepo) AddReplyMessage(_ context.Context, workspaceID, conversationID, replyTo, content string) (Message, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.lastErr != nil {
+		return Message{}, false, f.lastErr
+	}
+	c, ok := f.convs[conversationID]
+	if !ok || c.WorkspaceID != workspaceID {
+		return Message{}, false, nil
+	}
+	for _, msg := range f.msgs[conversationID] {
+		if msg.WorkspaceID == workspaceID && msg.ReplyTo == replyTo {
+			return Message{}, false, nil
+		}
+	}
+	f.msgSeq++
+	msg := Message{
+		ID:             fmt.Sprintf("msg-%d", f.msgSeq),
+		ConversationID: conversationID,
+		WorkspaceID:    workspaceID,
+		OwnerID:        c.OwnerID,
+		Role:           "assistant",
+		Content:        content,
+		ReplyTo:        replyTo,
+		CreatedAt:      time.Now().UTC(),
+	}
+	f.msgs[conversationID] = append(f.msgs[conversationID], msg)
+	return msg, true, nil
+}
+
 func (f *fakeRepo) CreateConversation(_ context.Context, workspaceID, userID, title string) (Conversation, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -230,6 +291,7 @@ func TestDescriptorAndRegistration(t *testing.T) {
 	registry, err := extension.NewRegistry([]extension.Extension{ext}, extension.Deps{
 		Storage: stubStorage{},
 		Records: &fakeRecords{},
+		Jobs:    &fakeJobs{},
 		Now:     time.Now,
 	})
 	if err != nil {
@@ -239,17 +301,29 @@ func TestDescriptorAndRegistration(t *testing.T) {
 		t.Fatalf("aiassist must default to disabled")
 	}
 	migrations := registry.Migrations()
-	if len(migrations) != 1 {
-		t.Fatalf("migrations = %d, want 1", len(migrations))
+	if len(migrations) != 2 {
+		t.Fatalf("migrations = %d, want 2", len(migrations))
 	}
 	m := migrations[0]
-	if m.ExtensionID != "aiassist" || m.Name == "" {
+	if m.ExtensionID != "aiassist" || m.Name != "001_create_aiassist_tables" {
 		t.Fatalf("unexpected migration: %+v", m)
 	}
 	for _, want := range []string{"CREATE TABLE aiassist_conversations", "CREATE TABLE aiassist_messages"} {
 		if !strings.Contains(m.SQL, want) {
 			t.Errorf("migration missing %q", want)
 		}
+	}
+	m2 := migrations[1]
+	if m2.ExtensionID != "aiassist" || m2.Name != "002_add_message_reply_to" {
+		t.Fatalf("unexpected second migration: %+v", m2)
+	}
+	for _, want := range []string{"ADD COLUMN IF NOT EXISTS reply_to", "CREATE UNIQUE INDEX IF NOT EXISTS", "WHERE reply_to IS NOT NULL"} {
+		if !strings.Contains(m2.SQL, want) {
+			t.Errorf("second migration missing %q", want)
+		}
+	}
+	if _, ok := registry.JobHandler("aiassist", jobGenerateReply); !ok {
+		t.Fatalf("generate_reply job handler not registered")
 	}
 	nav := registry.NavItems()
 	if len(nav) != 1 {
@@ -262,6 +336,9 @@ func TestDescriptorAndRegistration(t *testing.T) {
 		"GET /":                             false,
 		"POST /conversations":               false,
 		"POST /conversations/{id}/messages": false,
+		"POST /settings":                    false,
+		"POST /settings/key":                false,
+		"POST /settings/key/delete":         false,
 	}
 	for _, route := range registry.Routes() {
 		key := route.Method + " " + route.Path
@@ -281,6 +358,9 @@ func TestDescriptorAndRegistration(t *testing.T) {
 	}
 	if _, err := extension.NewRegistry([]extension.Extension{ext}, extension.Deps{Storage: stubStorage{}}); err == nil {
 		t.Fatalf("Register succeeded without records")
+	}
+	if _, err := extension.NewRegistry([]extension.Extension{ext}, extension.Deps{Storage: stubStorage{}, Records: &fakeRecords{}}); err == nil {
+		t.Fatalf("Register succeeded without jobs")
 	}
 }
 
@@ -541,7 +621,8 @@ func TestAddMessageHandler(t *testing.T) {
 			{ID: "c2", Kind: extension.RecordCompany, Title: "Globex"},
 		},
 	}}
-	h := &handler{repo: repo, records: records}
+	jobs := &fakeJobs{}
+	h := &handler{repo: repo, records: records, jobs: jobs}
 	conv, err := repo.CreateConversation(ctx, testWorkspace, "user1", "Acme chat")
 	if err != nil {
 		t.Fatalf("CreateConversation: %v", err)
@@ -556,11 +637,21 @@ func TestAddMessageHandler(t *testing.T) {
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("add message status = %d", rec.Code)
 	}
-	if !strings.Contains(rec.Header().Get("Location"), "Reply+sent+to+Acme+chat.") {
+	if !strings.Contains(rec.Header().Get("Location"), "Reply+queued.") {
 		t.Fatalf("add message location = %q", rec.Header().Get("Location"))
 	}
-	if records.gotKind != extension.RecordCompany || records.gotWorkspace != testWorkspace || records.gotFilter != (extension.RecordFilter{}) {
-		t.Fatalf("ListRecords got kind=%q workspace=%q filter=%+v", records.gotKind, records.gotWorkspace, records.gotFilter)
+	if strings.Contains(rec.Header().Get("Location"), "reply+sent") || strings.Contains(rec.Header().Get("Location"), "Reply+sent") {
+		t.Fatalf("add message location indicates synchronous reply: %q", rec.Header().Get("Location"))
+	}
+	if records.gotKind != "" || records.gotWorkspace != "" {
+		t.Fatalf("addMessage called records synchronously: kind=%q workspace=%q", records.gotKind, records.gotWorkspace)
+	}
+	if len(jobs.requests) != 1 {
+		t.Fatalf("enqueued jobs = %d, want 1", len(jobs.requests))
+	}
+	jobReq := jobs.requests[0]
+	if jobReq.ExtensionID != "aiassist" || jobReq.Name != jobGenerateReply || jobReq.WorkspaceID != testWorkspace {
+		t.Fatalf("unexpected job request: %+v", jobReq)
 	}
 	c, messages, err := repo.GetConversation(ctx, testWorkspace, "user1", conv.ID)
 	if err != nil {
@@ -569,14 +660,21 @@ func TestAddMessageHandler(t *testing.T) {
 	if c.ID != conv.ID {
 		t.Fatalf("conversation id = %q", c.ID)
 	}
-	if len(messages) != 2 {
-		t.Fatalf("messages = %+v", messages)
+	if len(messages) != 1 {
+		t.Fatalf("messages = %+v, want only the user message", messages)
 	}
 	if messages[0].Role != "user" || messages[0].Content != "how many companies" {
 		t.Fatalf("unexpected user message: %+v", messages[0])
 	}
-	if messages[1].Role != "assistant" || messages[1].Content != "There are 2 companies in this workspace." {
-		t.Fatalf("unexpected assistant message: %+v", messages[1])
+	if jobReq.IdempotencyKey != "aiassist:"+messages[0].ID {
+		t.Fatalf("idempotency key = %q, want aiassist:%s", jobReq.IdempotencyKey, messages[0].ID)
+	}
+	payload, ok := jobReq.Payload.(generateReplyPayload)
+	if !ok {
+		t.Fatalf("payload type = %T", jobReq.Payload)
+	}
+	if payload.WorkspaceID != testWorkspace || payload.ConversationID != conv.ID || payload.UserMessageID != messages[0].ID || payload.Content != "how many companies" {
+		t.Fatalf("unexpected job payload: %+v", payload)
 	}
 
 	// Missing content is rejected with a flash.

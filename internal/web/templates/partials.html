@@ -7,6 +7,21 @@
       </span>
       <span class="brand-word">Manja<span class="brand-tag">CRM</span></span>
     </a>
+    {{if gt (len .Workspaces) 1}}
+    <div class="workspace-pill workspace-switcher">
+      <span class="workspace-avatar">{{initials .Auth.Workspace}}</span>
+      <form class="workspace-switch-form" method="post" action="/workspaces/switch">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <label class="sr-only" for="workspace-switch">Switch workspace</label>
+        <select id="workspace-switch" name="workspace_id" class="select select-xs w-full" data-auto-submit aria-label="Switch workspace">
+          {{range .Workspaces}}
+          <option value="{{.Workspace.ID}}"{{if eq .Workspace.ID $.CurrentWorkspaceID}} selected{{end}}>{{.Workspace.Name}} · {{.Role}}</option>
+          {{end}}
+        </select>
+        <noscript><button class="btn btn-ghost btn-xs" type="submit">Switch</button></noscript>
+      </form>
+    </div>
+    {{else}}
     <div class="workspace-pill">
       <span class="workspace-avatar">{{initials .Auth.Workspace}}</span>
       <span class="workspace-meta">
@@ -14,6 +29,7 @@
         <span class="workspace-role">{{.Auth.Role}} · Workspace</span>
       </span>
     </div>
+    {{end}}
   </div>
 
   <nav class="nav">
@@ -39,6 +55,9 @@
     </a>
 
     <p class="nav-label">Workspace</p>
+    <a class="nav-link{{if eq .Active "team"}} active{{end}}" href="/team"{{if eq .Active "team"}} aria-current="page"{{end}}>
+      {{icon "users"}}<span>Team</span>
+    </a>
     <a class="nav-link{{if eq .Active "settings"}} active{{end}}" href="/settings"{{if eq .Active "settings"}} aria-current="page"{{end}}>
       {{icon "settings"}}<span>Settings</span>
     </a>
@@ -157,6 +176,20 @@
 <div class="empty-inline-block">
   <span class="empty-inline-icon">{{icon "note"}}</span>
   <p>No notes yet. Capture context, decisions, and next steps while they are fresh.</p>
+</div>
+{{end}}
+{{end}}
+{{define "savedViews"}}
+{{if or .SavedViews .SavedViewID}}
+<div class="saved-view-bar" aria-label="Saved views">
+  <span class="saved-view-label">Views</span>
+  <a class="badge badge-outline{{if not .SavedViewID}} badge-primary{{end}}" href="{{.SavedViewPath}}">All records</a>
+  {{range .SavedViews}}
+  <a class="badge badge-outline{{if eq .ID $.SavedViewID}} badge-primary{{end}}" href="{{$.SavedViewPath}}?saved_view={{.ID}}">{{.Name}}{{if .Shared}} · Shared{{end}}</a>
+  {{end}}
+  {{if .SavedViewName}}
+  <span class="saved-view-active">Active: <strong>{{.SavedViewName}}</strong>{{range .SavedViewFilters}} · {{.}}{{end}} <a class="inline-link" href="{{.SavedViewPath}}">Clear view</a></span>
+  {{end}}
 </div>
 {{end}}
 {{end}}

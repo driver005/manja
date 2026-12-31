@@ -12,16 +12,22 @@ import (
 	"github.com/driver005/manja/pkg/extension"
 )
 
+// ErrRuleNotFound is returned when a rule does not exist in the workspace.
+var ErrRuleNotFound = errors.New("workflow rule not found")
+
 // Repository persists workflow rules and execution logs for one extension schema.
 type Repository interface {
 	ListRules(ctx context.Context, workspaceID string) ([]Rule, error)
+	GetRule(ctx context.Context, workspaceID, id string) (Rule, error)
 	ListEnabledRulesForEvent(ctx context.Context, workspaceID, eventName string) ([]Rule, error)
 	CreateRule(ctx context.Context, workspaceID string, input RuleInput) (Rule, error)
+	UpdateRule(ctx context.Context, workspaceID, id string, input RuleInput) (found bool, err error)
 	ToggleRule(ctx context.Context, workspaceID, id string) (enabled bool, found bool, err error)
 	DeleteRule(ctx context.Context, workspaceID, id string) (found bool, err error)
 	HasSuccessfulExecution(ctx context.Context, workspaceID, ruleID string, eventID int64) (bool, error)
 	RecordExecution(ctx context.Context, execution Execution) error
 	ListRecentExecutions(ctx context.Context, workspaceID string, limit int) ([]Execution, error)
+	ListRecentExecutionsForRule(ctx context.Context, workspaceID, ruleID string, limit int) ([]Execution, error)
 }
 
 // PostgresRepository stores workflows in the isolated ext_workflows schema.
@@ -62,6 +68,21 @@ func (r *PostgresRepository) ListRules(ctx context.Context, workspaceID string) 
 		return nil, fmt.Errorf("list workflow rules: %w", err)
 	}
 	return rules, nil
+}
+
+func (r *PostgresRepository) GetRule(ctx context.Context, workspaceID, id string) (Rule, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT `+ruleColumns+`
+		FROM ext_workflows.workflow_rules
+		WHERE workspace_id = $1 AND id::text = $2`, workspaceID, id)
+	rule, err := scanRule(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Rule{}, ErrRuleNotFound
+	}
+	if err != nil {
+		return Rule{}, err
+	}
+	return rule, nil
 }
 
 func (r *PostgresRepository) ListEnabledRulesForEvent(ctx context.Context, workspaceID, eventName string) ([]Rule, error) {
@@ -120,6 +141,36 @@ func (r *PostgresRepository) CreateRule(ctx context.Context, workspaceID string,
 		return Rule{}, fmt.Errorf("create workflow rule: %w", err)
 	}
 	return rule, nil
+}
+
+func (r *PostgresRepository) UpdateRule(ctx context.Context, workspaceID, id string, input RuleInput) (bool, error) {
+	if err := ValidateRuleInput(input); err != nil {
+		return false, err
+	}
+	conditionJSON, err := json.Marshal(input.Condition)
+	if err != nil {
+		return false, fmt.Errorf("encode workflow condition: %w", err)
+	}
+	configJSON, err := json.Marshal(input.ActionConfig)
+	if err != nil {
+		return false, fmt.Errorf("encode workflow action config: %w", err)
+	}
+	tag, err := r.db.Exec(ctx, `
+		UPDATE ext_workflows.workflow_rules
+		SET name = $3,
+		    event_name = $4,
+		    condition = $5::jsonb,
+		    action_type = $6,
+		    action_config = $7::jsonb,
+		    enabled = $8,
+		    updated_at = now()
+		WHERE workspace_id = $1 AND id::text = $2`,
+		workspaceID, id, strings.TrimSpace(input.Name), input.EventName,
+		string(conditionJSON), input.ActionType, string(configJSON), input.Enabled)
+	if err != nil {
+		return false, fmt.Errorf("update workflow rule: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 func (r *PostgresRepository) ToggleRule(ctx context.Context, workspaceID, id string) (bool, bool, error) {
@@ -198,6 +249,41 @@ func (r *PostgresRepository) ListRecentExecutions(ctx context.Context, workspace
 		WHERE e.workspace_id = $1
 		ORDER BY e.created_at DESC, e.id DESC
 		LIMIT $2`, workspaceID, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list workflow executions: %w", err)
+	}
+	defer rows.Close()
+	executions := make([]Execution, 0)
+	for rows.Next() {
+		var execution Execution
+		if err := rows.Scan(
+			&execution.ID, &execution.WorkspaceID, &execution.RuleID, &execution.RuleName,
+			&execution.EventID, &execution.EventName, &execution.Status, &execution.ErrorMessage,
+			&execution.CreatedAt, &execution.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan workflow execution: %w", err)
+		}
+		executions = append(executions, execution)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list workflow executions: %w", err)
+	}
+	return executions, nil
+}
+
+func (r *PostgresRepository) ListRecentExecutionsForRule(ctx context.Context, workspaceID, ruleID string, limit int) ([]Execution, error) {
+	if limit <= 0 {
+		limit = 10
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT e.id, e.workspace_id::text, e.rule_id::text, COALESCE(r.name, ''),
+		       e.event_id, e.event_name, e.status, e.error_message, e.created_at, e.updated_at
+		FROM ext_workflows.workflow_executions e
+		LEFT JOIN ext_workflows.workflow_rules r
+		  ON r.id = e.rule_id AND r.workspace_id = e.workspace_id
+		WHERE e.workspace_id = $1 AND e.rule_id::text = $2
+		ORDER BY e.created_at DESC, e.id DESC
+		LIMIT $3`, workspaceID, ruleID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list workflow executions: %w", err)
 	}

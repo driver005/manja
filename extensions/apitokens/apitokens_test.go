@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -173,6 +174,220 @@ func (f *fakeRecords) CreateTask(_ context.Context, workspaceID, actorID string,
 	return f.createTaskID, nil
 }
 
+type updateCall struct {
+	workspaceID, actorID, id string
+	kind                     extension.RecordKind
+	fields                   map[string]any
+}
+
+type deleteCall struct {
+	workspaceID, actorID, id string
+	kind                     extension.RecordKind
+}
+
+type fakeWriter struct {
+	records     *fakeRecords
+	updateCalls []updateCall
+	deleteCalls []deleteCall
+}
+
+func (f *fakeWriter) UpdateRecord(_ context.Context, workspaceID, actorID string, kind extension.RecordKind, id string, fields map[string]any) (extension.Record, error) {
+	f.updateCalls = append(f.updateCalls, updateCall{workspaceID: workspaceID, actorID: actorID, kind: kind, id: id, fields: fields})
+	record, ok := f.records.records[workspaceID][recordKey(kind, id)]
+	if !ok {
+		return extension.Record{}, fmt.Errorf("%w: record not found", extension.ErrNotFound)
+	}
+	if record.Fields == nil {
+		record.Fields = map[string]any{}
+	}
+	for key, value := range fields {
+		if key == "bogus" {
+			return extension.Record{}, fmt.Errorf("%w: field %q is not allowed for %s", extension.ErrInvalidInput, key, kind)
+		}
+		record.Fields[key] = value
+	}
+	if name, ok := record.Fields["name"].(string); ok {
+		record.Title = name
+	}
+	record.UpdatedAt = testNow
+	f.records.put(workspaceID, record)
+	return record, nil
+}
+
+func (f *fakeWriter) DeleteRecord(_ context.Context, workspaceID, actorID string, kind extension.RecordKind, id string) error {
+	f.deleteCalls = append(f.deleteCalls, deleteCall{workspaceID: workspaceID, actorID: actorID, kind: kind, id: id})
+	key := recordKey(kind, id)
+	if _, ok := f.records.records[workspaceID][key]; !ok {
+		return fmt.Errorf("%w: record not found", extension.ErrNotFound)
+	}
+	delete(f.records.records[workspaceID], key)
+	return nil
+}
+
+type fakeCustomObjects struct {
+	objects    map[string]map[string]extension.CustomObject
+	records    map[string]extension.CustomObjectRecord
+	seq        int
+	listLimits []int
+}
+
+func newFakeCustomObjects() *fakeCustomObjects {
+	return &fakeCustomObjects{
+		objects: map[string]map[string]extension.CustomObject{},
+		records: map[string]extension.CustomObjectRecord{},
+	}
+}
+
+func (f *fakeCustomObjects) addObject(workspaceID string, object extension.CustomObject) {
+	if f.objects[workspaceID] == nil {
+		f.objects[workspaceID] = map[string]extension.CustomObject{}
+	}
+	object.CreatedAt, object.UpdatedAt = testNow, testNow
+	f.objects[workspaceID][object.Slug] = object
+}
+
+func (f *fakeCustomObjects) recordMapKey(workspaceID, objectID, recordID string) string {
+	return workspaceID + ":" + objectID + ":" + recordID
+}
+
+func (f *fakeCustomObjects) resolve(workspaceID, object string) (extension.CustomObject, error) {
+	for _, candidate := range f.objects[workspaceID] {
+		if candidate.Slug == object || candidate.ID == object {
+			return candidate, nil
+		}
+	}
+	return extension.CustomObject{}, fmt.Errorf("%w: custom object not found", extension.ErrNotFound)
+}
+
+func (f *fakeCustomObjects) validate(object extension.CustomObject, data map[string]any) error {
+	known := map[string]bool{}
+	for _, field := range object.Fields {
+		known[field.Key] = true
+	}
+	for key := range data {
+		if !known[key] {
+			return fmt.Errorf("%w: unknown field %q", extension.ErrInvalidInput, key)
+		}
+	}
+	for _, field := range object.Fields {
+		value, present := data[field.Key]
+		if field.Required && (!present || value == nil || value == "" || value == false) {
+			return fmt.Errorf("%w: %s: this field is required", extension.ErrInvalidInput, field.Name)
+		}
+		if field.Type == "select" && value != nil && value != "" {
+			found := false
+			for _, option := range field.Options {
+				if option == value {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("%w: %s: choose one of the available options", extension.ErrInvalidInput, field.Name)
+			}
+		}
+	}
+	return nil
+}
+
+func (f *fakeCustomObjects) ListCustomObjects(_ context.Context, workspaceID string) ([]extension.CustomObject, error) {
+	result := make([]extension.CustomObject, 0, len(f.objects[workspaceID]))
+	for _, object := range f.objects[workspaceID] {
+		result = append(result, object)
+	}
+	return result, nil
+}
+
+func (f *fakeCustomObjects) ListCustomObjectRecords(_ context.Context, workspaceID, object string, limit int) ([]extension.CustomObjectRecord, error) {
+	resolved, err := f.resolve(workspaceID, object)
+	if err != nil {
+		return nil, err
+	}
+	f.listLimits = append(f.listLimits, limit)
+	result := make([]extension.CustomObjectRecord, 0)
+	for key, record := range f.records {
+		if strings.HasPrefix(key, workspaceID+":"+resolved.ID+":") {
+			result = append(result, record)
+			if limit > 0 && len(result) >= limit {
+				break
+			}
+		}
+	}
+	return result, nil
+}
+
+func (f *fakeCustomObjects) GetCustomObjectRecord(_ context.Context, workspaceID, object, recordID string) (extension.CustomObjectRecord, error) {
+	resolved, err := f.resolve(workspaceID, object)
+	if err != nil {
+		return extension.CustomObjectRecord{}, err
+	}
+	record, ok := f.records[f.recordMapKey(workspaceID, resolved.ID, recordID)]
+	if !ok {
+		return extension.CustomObjectRecord{}, fmt.Errorf("%w: record not found", extension.ErrNotFound)
+	}
+	return record, nil
+}
+
+func (f *fakeCustomObjects) CreateCustomObjectRecord(_ context.Context, workspaceID, object string, data map[string]any) (extension.CustomObjectRecord, error) {
+	resolved, err := f.resolve(workspaceID, object)
+	if err != nil {
+		return extension.CustomObjectRecord{}, err
+	}
+	if err := f.validate(resolved, data); err != nil {
+		return extension.CustomObjectRecord{}, err
+	}
+	f.seq++
+	copied := map[string]any{}
+	for key, value := range data {
+		copied[key] = value
+	}
+	record := extension.CustomObjectRecord{
+		ID: fmt.Sprintf("rec-%d", f.seq), ObjectID: resolved.ID, ObjectSlug: resolved.Slug,
+		Data: copied, CreatedAt: testNow, UpdatedAt: testNow,
+	}
+	f.records[f.recordMapKey(workspaceID, resolved.ID, record.ID)] = record
+	return record, nil
+}
+
+func (f *fakeCustomObjects) UpdateCustomObjectRecord(_ context.Context, workspaceID, object, recordID string, data map[string]any) (extension.CustomObjectRecord, error) {
+	resolved, err := f.resolve(workspaceID, object)
+	if err != nil {
+		return extension.CustomObjectRecord{}, err
+	}
+	key := f.recordMapKey(workspaceID, resolved.ID, recordID)
+	record, ok := f.records[key]
+	if !ok {
+		return extension.CustomObjectRecord{}, fmt.Errorf("%w: record not found", extension.ErrNotFound)
+	}
+	merged := map[string]any{}
+	for k, v := range record.Data {
+		merged[k] = v
+	}
+	for k, v := range data {
+		merged[k] = v
+	}
+	if err := f.validate(resolved, merged); err != nil {
+		return extension.CustomObjectRecord{}, err
+	}
+	record.Data = merged
+	record.UpdatedAt = testNow
+	f.records[key] = record
+	return record, nil
+}
+
+func (f *fakeCustomObjects) DeleteCustomObjectRecord(_ context.Context, workspaceID, object, recordID string) error {
+	resolved, err := f.resolve(workspaceID, object)
+	if err != nil {
+		return err
+	}
+	key := f.recordMapKey(workspaceID, resolved.ID, recordID)
+	if _, ok := f.records[key]; !ok {
+		return fmt.Errorf("%w: record not found", extension.ErrNotFound)
+	}
+	delete(f.records, key)
+	return nil
+}
+
 type fakeEnablement struct {
 	enabled map[string]bool
 	err     error
@@ -203,9 +418,11 @@ func (f *fakeRenderer) RenderExtensionPage(w http.ResponseWriter, _ *http.Reques
 func newTestPlugin(store TokenStore, records *fakeRecords, enablement *fakeEnablement) *plugin {
 	return &plugin{
 		deps: extension.Deps{
-			Records:    records,
-			Enablement: enablement,
-			Now:        func() time.Time { return testNow },
+			Records:       records,
+			RecordWriter:  &fakeWriter{records: records},
+			CustomObjects: newFakeCustomObjects(),
+			Enablement:    enablement,
+			Now:           func() time.Time { return testNow },
 		},
 		store: store,
 		now:   func() time.Time { return testNow },
@@ -807,9 +1024,11 @@ func TestRegistrationContributesRoutesMigrationAndNav(t *testing.T) {
 	registry, err := extension.NewRegistry(
 		[]extension.Extension{New()},
 		extension.Deps{
-			Storage:    stubStorage{},
-			Records:    newFakeRecords(),
-			Enablement: &fakeEnablement{},
+			Storage:       stubStorage{},
+			Records:       newFakeRecords(),
+			RecordWriter:  &fakeWriter{records: newFakeRecords()},
+			CustomObjects: newFakeCustomObjects(),
+			Enablement:    &fakeEnablement{},
 		},
 	)
 	if err != nil {
@@ -843,6 +1062,13 @@ func TestRegistrationContributesRoutesMigrationAndNav(t *testing.T) {
 	for _, want := range []string{
 		"GET /v1/companies", "GET /v1/people", "GET /v1/opportunities",
 		"GET /v1/{kind}/{id}", "POST /v1/notes", "POST /v1/tasks",
+		"PATCH /v1/companies/{id}", "PUT /v1/companies/{id}", "DELETE /v1/companies/{id}",
+		"PATCH /v1/people/{id}", "PUT /v1/people/{id}", "DELETE /v1/people/{id}",
+		"PATCH /v1/opportunities/{id}", "PUT /v1/opportunities/{id}", "DELETE /v1/opportunities/{id}",
+		"GET /v1/custom-objects", "GET /v1/custom-objects/{slug}/records",
+		"POST /v1/custom-objects/{slug}/records", "GET /v1/custom-objects/{slug}/records/{recordID}",
+		"PATCH /v1/custom-objects/{slug}/records/{recordID}", "PUT /v1/custom-objects/{slug}/records/{recordID}",
+		"DELETE /v1/custom-objects/{slug}/records/{recordID}",
 	} {
 		if !gotPublic[want] {
 			t.Errorf("missing public route %s", want)
@@ -855,5 +1081,269 @@ func TestRegistrationContributesRoutesMigrationAndNav(t *testing.T) {
 	}
 	if _, err := extension.NewRegistry([]extension.Extension{New()}, extension.Deps{Storage: stubStorage{}}); err == nil {
 		t.Fatal("registration should require record and enablement services")
+	}
+}
+
+func TestPublicRecordUpdatesAndDeletes(t *testing.T) {
+	store := newFakeTokenStore()
+	records := newFakeRecords()
+	enablement := &fakeEnablement{enabled: map[string]bool{"ws-1": true, "ws-2": true}}
+	writeRaw, _ := seedToken(t, store, "ws-1", "user-1", []string{"write"})
+	readRaw, _ := seedToken(t, store, "ws-1", "user-1", []string{"read"})
+	otherRaw, _ := seedToken(t, store, "ws-2", "user-2", []string{"write"})
+	records.put("ws-1", extension.Record{
+		ID: "c1", Kind: extension.RecordCompany, Title: "Acme",
+		Fields: map[string]any{"name": "Acme", "industry": "Software"}, CreatedAt: testNow, UpdatedAt: testNow,
+	})
+	records.put("ws-1", extension.Record{ID: "p1", Kind: extension.RecordPerson, Title: "Jane", Fields: map[string]any{"first_name": "Jane"}})
+	records.put("ws-1", extension.Record{ID: "o1", Kind: extension.RecordOpportunity, Title: "Deal", Fields: map[string]any{"name": "Deal"}})
+	records.put("ws-2", extension.Record{ID: "c2", Kind: extension.RecordCompany, Title: "Other", Fields: map[string]any{"name": "Other"}})
+	p := newTestPlugin(store, records, enablement)
+	writer := p.deps.RecordWriter.(*fakeWriter)
+
+	do := func(method, target, rawToken, body string) *httptest.ResponseRecorder {
+		var reader io.Reader
+		if body != "" {
+			reader = strings.NewReader(body)
+		}
+		req := httptest.NewRequest(method, target, reader)
+		if rawToken != "" {
+			req.Header.Set("Authorization", "Bearer "+rawToken)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		switch {
+		case strings.HasPrefix(target, "/ext/api/v1/companies/"):
+			if method == http.MethodDelete {
+				p.handleDeleteRecord(extension.RecordCompany, method)(rec, req)
+			} else {
+				p.handleUpdateRecord(extension.RecordCompany, method)(rec, req)
+			}
+		case strings.HasPrefix(target, "/ext/api/v1/people/"):
+			if method == http.MethodDelete {
+				p.handleDeleteRecord(extension.RecordPerson, method)(rec, req)
+			} else {
+				p.handleUpdateRecord(extension.RecordPerson, method)(rec, req)
+			}
+		case strings.HasPrefix(target, "/ext/api/v1/opportunities/"):
+			if method == http.MethodDelete {
+				p.handleDeleteRecord(extension.RecordOpportunity, method)(rec, req)
+			} else {
+				p.handleUpdateRecord(extension.RecordOpportunity, method)(rec, req)
+			}
+		}
+		return rec
+	}
+
+	rec := do(http.MethodPatch, "/ext/api/v1/companies/c1", writeRaw, `{"name":"Acme Updated","industry":"Tech"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch company status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var updated extension.Record
+	if err := json.Unmarshal(rec.Body.Bytes(), &updated); err != nil || updated.ID != "c1" || updated.Title != "Acme Updated" {
+		t.Fatalf("updated company = %+v err=%v", updated, err)
+	}
+	if len(writer.updateCalls) != 1 {
+		t.Fatalf("update calls = %d, want 1", len(writer.updateCalls))
+	}
+	call := writer.updateCalls[0]
+	if call.workspaceID != "ws-1" || call.actorID != "user-1" || call.kind != extension.RecordCompany || call.id != "c1" ||
+		call.fields["name"] != "Acme Updated" || call.fields["industry"] != "Tech" {
+		t.Fatalf("unexpected update call: %+v", call)
+	}
+
+	rec = do(http.MethodPut, "/ext/api/v1/people/p1", writeRaw, `{"first_name":"Janet"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put person status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = do(http.MethodDelete, "/ext/api/v1/opportunities/o1", writeRaw, "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete opportunity status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(writer.deleteCalls) != 1 || writer.deleteCalls[0].workspaceID != "ws-1" ||
+		writer.deleteCalls[0].actorID != "user-1" || writer.deleteCalls[0].kind != extension.RecordOpportunity ||
+		writer.deleteCalls[0].id != "o1" {
+		t.Fatalf("unexpected delete calls: %+v", writer.deleteCalls)
+	}
+
+	// Scope enforcement.
+	if rec := do(http.MethodPatch, "/ext/api/v1/companies/c1", readRaw, `{"name":"Nope"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("read token patch status = %d, want 403", rec.Code)
+	}
+	if rec := do(http.MethodDelete, "/ext/api/v1/companies/c1", readRaw, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("read token delete status = %d, want 403", rec.Code)
+	}
+
+	// Validation and workspace isolation.
+	if rec := do(http.MethodPatch, "/ext/api/v1/companies/c1", writeRaw, `{"bogus":1}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid field status = %d, want 400", rec.Code)
+	}
+	if rec := do(http.MethodPatch, "/ext/api/v1/companies/c1", writeRaw, `[]`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("array body status = %d, want 400", rec.Code)
+	}
+	if rec := do(http.MethodPatch, "/ext/api/v1/companies/c2", writeRaw, `{"name":"Intrusion"}`); rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-workspace patch status = %d, want 404", rec.Code)
+	}
+	if rec := do(http.MethodPut, "/ext/api/v1/companies/c2", otherRaw, `{"name":"Other Updated"}`); rec.Code != http.StatusOK {
+		t.Fatalf("other workspace own patch status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := do(http.MethodDelete, "/ext/api/v1/companies/missing", writeRaw, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("missing delete status = %d, want 404", rec.Code)
+	}
+
+	// Missing writer dependency degrades with 501.
+	noWriter := &plugin{deps: extension.Deps{Records: records, Enablement: enablement}, store: store, now: func() time.Time { return testNow }}
+	req := httptest.NewRequest(http.MethodPatch, "/ext/api/v1/companies/c1", strings.NewReader(`{"name":"x"}`))
+	req.Header.Set("Authorization", "Bearer "+writeRaw)
+	req.Header.Set("Content-Type", "application/json")
+	rec = httptest.NewRecorder()
+	noWriter.handleUpdateRecord(extension.RecordCompany, http.MethodPatch)(rec, req)
+	if rec.Code != http.StatusNotImplemented {
+		t.Fatalf("nil writer status = %d, want 501", rec.Code)
+	}
+}
+
+func TestPublicCustomObjects(t *testing.T) {
+	store := newFakeTokenStore()
+	records := newFakeRecords()
+	enablement := &fakeEnablement{enabled: map[string]bool{"ws-1": true, "ws-2": true}}
+	writeRaw, _ := seedToken(t, store, "ws-1", "user-1", []string{"write"})
+	readRaw, _ := seedToken(t, store, "ws-1", "user-1", []string{"read"})
+	otherRaw, _ := seedToken(t, store, "ws-2", "user-2", []string{"read", "write"})
+	p := newTestPlugin(store, records, enablement)
+	custom := p.deps.CustomObjects.(*fakeCustomObjects)
+	object := extension.CustomObject{
+		ID: "obj-1", Name: "Ticket", Slug: "ticket",
+		Fields: []extension.CustomObjectField{
+			{ID: "f1", ObjectID: "obj-1", Name: "Title", Key: "title", Type: "text", Required: true},
+			{ID: "f2", ObjectID: "obj-1", Name: "Priority", Key: "priority", Type: "select", Options: []string{"low", "high"}},
+		},
+	}
+	custom.addObject("ws-1", object)
+	custom.addObject("ws-2", extension.CustomObject{ID: "obj-2", Name: "Other", Slug: "other", Fields: []extension.CustomObjectField{}})
+
+	call := func(handler http.HandlerFunc, method, target, rawToken, body string) *httptest.ResponseRecorder {
+		var reader io.Reader
+		if body != "" {
+			reader = strings.NewReader(body)
+		}
+		req := httptest.NewRequest(method, target, reader)
+		if rawToken != "" {
+			req.Header.Set("Authorization", "Bearer "+rawToken)
+		}
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		return rec
+	}
+
+	rec := call(p.handleListCustomObjects(http.MethodGet), http.MethodGet, "/ext/api/v1/custom-objects", readRaw, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list objects status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var objectList struct {
+		Data []extension.CustomObject `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &objectList); err != nil || len(objectList.Data) != 1 ||
+		objectList.Data[0].Slug != "ticket" || len(objectList.Data[0].Fields) != 2 {
+		t.Fatalf("objects = %+v err=%v", objectList.Data, err)
+	}
+	if rec := call(p.handleListCustomObjects(http.MethodGet), http.MethodGet, "/ext/api/v1/custom-objects", writeRaw, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("write-only list objects status = %d, want 403", rec.Code)
+	}
+
+	rec = call(p.handleCreateCustomObjectRecord(http.MethodPost), http.MethodPost,
+		"/ext/api/v1/custom-objects/ticket/records", writeRaw, `{"title":"Reset password","priority":"high"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create record status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var created extension.CustomObjectRecord
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || created.ID == "" ||
+		created.Data["title"] != "Reset password" {
+		t.Fatalf("created = %+v err=%v", created, err)
+	}
+	for _, bad := range []struct {
+		body string
+		code int
+	}{
+		{`{"priority":"high"}`, http.StatusBadRequest},
+		{`{"title":"x","priority":"urgent"}`, http.StatusBadRequest},
+		{`{"title":"x","unknown":"y"}`, http.StatusBadRequest},
+		{`[]`, http.StatusBadRequest},
+	} {
+		if rec := call(p.handleCreateCustomObjectRecord(http.MethodPost), http.MethodPost,
+			"/ext/api/v1/custom-objects/ticket/records", writeRaw, bad.body); rec.Code != bad.code {
+			t.Fatalf("invalid create %s status = %d, want %d (body=%s)", bad.body, rec.Code, bad.code, rec.Body.String())
+		}
+	}
+	if rec := call(p.handleCreateCustomObjectRecord(http.MethodPost), http.MethodPost,
+		"/ext/api/v1/custom-objects/ticket/records", readRaw, `{"title":"x"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("read token create status = %d, want 403", rec.Code)
+	}
+
+	rec = call(p.handleListCustomObjectRecords(http.MethodGet), http.MethodGet,
+		"/ext/api/v1/custom-objects/ticket/records?limit=3", readRaw, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list records status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(custom.listLimits) != 1 || custom.listLimits[0] != 3 {
+		t.Fatalf("list limits = %v, want [3]", custom.listLimits)
+	}
+	if rec := call(p.handleListCustomObjectRecords(http.MethodGet), http.MethodGet,
+		"/ext/api/v1/custom-objects/ticket/records?limit=zero", readRaw, ""); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad limit status = %d, want 400", rec.Code)
+	}
+	if rec := call(p.handleListCustomObjectRecords(http.MethodGet), http.MethodGet,
+		"/ext/api/v1/custom-objects/missing/records", readRaw, ""); rec.Code != http.StatusNotFound ||
+		!strings.Contains(rec.Body.String(), "custom object not found") {
+		t.Fatalf("missing object status = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	recordPath := "/ext/api/v1/custom-objects/ticket/records/" + created.ID
+	rec = call(p.handleGetCustomObjectRecord(http.MethodGet), http.MethodGet, recordPath, readRaw, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get record status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = call(p.handleUpdateCustomObjectRecord(http.MethodPatch), http.MethodPatch, recordPath, writeRaw, `{"priority":"low"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch record status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var patched extension.CustomObjectRecord
+	if err := json.Unmarshal(rec.Body.Bytes(), &patched); err != nil || patched.Data["title"] != "Reset password" ||
+		patched.Data["priority"] != "low" {
+		t.Fatalf("patched = %+v err=%v", patched, err)
+	}
+	if rec := call(p.handleUpdateCustomObjectRecord(http.MethodPut), http.MethodPut, recordPath, writeRaw, `{"priority":"high"}`); rec.Code != http.StatusOK {
+		t.Fatalf("put record status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := call(p.handleUpdateCustomObjectRecord(http.MethodPut), http.MethodPut, recordPath, readRaw, `{"priority":"low"}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("read token put status = %d, want 403", rec.Code)
+	}
+	if rec := call(p.handleGetCustomObjectRecord(http.MethodGet), http.MethodGet, recordPath, otherRaw, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-workspace get status = %d, want 404", rec.Code)
+	}
+	if rec := call(p.handleListCustomObjects(http.MethodGet), http.MethodGet, "/ext/api/v1/custom-objects", otherRaw, ""); rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), `"other"`) || strings.Contains(rec.Body.String(), `"ticket"`) {
+		t.Fatalf("other workspace list = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := call(p.handleDeleteCustomObjectRecord(http.MethodDelete), http.MethodDelete, recordPath, writeRaw, ""); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete record status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := call(p.handleDeleteCustomObjectRecord(http.MethodDelete), http.MethodDelete, recordPath, writeRaw, ""); rec.Code != http.StatusNotFound {
+		t.Fatalf("delete missing status = %d, want 404", rec.Code)
+	}
+	if rec := call(p.handleDeleteCustomObjectRecord(http.MethodDelete), http.MethodDelete, recordPath, readRaw, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("read token delete status = %d, want 403", rec.Code)
+	}
+
+	// Missing custom objects dependency degrades with 501.
+	noCustom := &plugin{deps: extension.Deps{Records: records, Enablement: enablement}, store: store, now: func() time.Time { return testNow }}
+	rec = call(noCustom.handleListCustomObjects(http.MethodGet), http.MethodGet, "/ext/api/v1/custom-objects", readRaw, "")
+	if rec.Code != http.StatusNotImplemented {
+		t.Fatalf("nil custom objects status = %d, want 501", rec.Code)
 	}
 }

@@ -5,7 +5,17 @@
     <h1>Settings</h1>
     <p class="page-sub">Your account, workspace, and the stages that shape your pipeline.</p>
   </div>
+  <div class="page-actions">
+    <a class="btn btn-secondary" href="/team">{{icon "users"}} Team access</a>
+  </div>
 </div>
+
+{{if not (or (eq .Role "owner") (eq .Role "admin"))}}
+<div class="alert alert-soft alert-info" role="status" style="margin-bottom: 1.25rem;">
+  <span class="alert-icon">{{icon "lock"}}</span>
+  <span>Your role is <strong>{{.Role}}</strong>. Workspace settings are read-only for members — ask an owner or admin for changes.</span>
+</div>
+{{end}}
 
 <div class="settings-grid">
   <div class="settings-main">
@@ -20,7 +30,7 @@
         <div class="form-grid">
           <div class="field">
             <label for="settings-name">Your name</label>
-            <input class="input w-full" id="settings-name" name="name" type="text" value="{{.AccountName}}" maxlength="120" autocomplete="name" required>
+            <input class="input w-full" id="settings-name" name="name" type="text" value="{{.AccountName}}" maxlength="120" autocomplete="name" required{{if not (or (eq .Role "owner") (eq .Role "admin"))}} disabled{{end}}>
           </div>
           <div class="field">
             <label for="settings-email">Email</label>
@@ -29,7 +39,7 @@
           </div>
           <div class="field">
             <label for="settings-workspace">Workspace name</label>
-            <input class="input w-full" id="settings-workspace" name="workspace" type="text" value="{{.WorkspaceName}}" maxlength="120" required>
+            <input class="input w-full" id="settings-workspace" name="workspace" type="text" value="{{.WorkspaceName}}" maxlength="120" required{{if not (or (eq .Role "owner") (eq .Role "admin"))}} disabled{{end}}>
           </div>
           <div class="field">
             <label for="settings-slug">Workspace handle</label>
@@ -38,10 +48,12 @@
           </div>
         </div>
       </div>
+      {{if or (eq .Role "owner") (eq .Role "admin")}}
       <div class="form-actions">
         <span class="form-actions-note">Changes apply to everyone in this workspace.</span>
         <button class="btn btn-primary" type="submit">Save changes {{icon "arrow-right"}}</button>
       </div>
+      {{end}}
     </form>
 
     <section class="card bg-base-100 shadow-sm">
@@ -66,6 +78,7 @@
           {{end}}
         </ol>
 
+        {{if or (eq .Role "owner") (eq .Role "admin")}}
         <div class="stage-add">
           <h3>Add a stage</h3>
           <p class="field-hint">New stages are added to the end of your pipeline. Won and lost stages stay unchanged.</p>
@@ -86,6 +99,7 @@
             <button class="btn btn-secondary" type="submit">{{icon "plus"}} Add stage</button>
           </form>
         </div>
+        {{end}}
       </div>
     </section>
 
@@ -109,6 +123,7 @@
               </div>
               <p>{{.Description}}</p>
             </div>
+            {{if or (eq $.Role "owner") (eq $.Role "admin")}}
             <form class="extension-toggle-form" method="post" action="/settings/extensions/{{.ID}}">
               <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
               <label class="extension-toggle-label" title="Enable or disable {{.Name}}">
@@ -117,6 +132,9 @@
               </label>
               <noscript><button class="btn btn-secondary btn-sm" type="submit">Toggle</button></noscript>
             </form>
+            {{else}}
+            <span class="badge badge-ghost badge-sm">{{if .Enabled}}Enabled{{else}}Disabled{{end}}</span>
+            {{end}}
           </li>
           {{end}}
         </ul>
@@ -148,10 +166,12 @@
                 </div>
                 <span class="badge badge-soft badge-sm">{{fieldTypeLabel .FieldType}}</span>
                 {{if .Options}}<span class="custom-field-options">{{join .Options " · "}}</span>{{end}}
+                {{if or (eq $.Role "owner") (eq $.Role "admin")}}
                 <form method="post" action="/settings/fields/{{.ID}}/delete" data-confirm="Delete the “{{.Label}}” field? This also removes its saved values from every {{.EntityType}} record.">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                   <button class="btn btn-ghost btn-xs text-error" type="submit" title="Delete field" aria-label="Delete {{.Label}} field">{{icon "trash"}} Delete</button>
                 </form>
+                {{end}}
               </li>
               {{end}}
             </ul>
@@ -166,6 +186,7 @@
         </div>
         {{end}}
 
+        {{if or (eq .Role "owner") (eq .Role "admin")}}
         <div class="stage-add custom-field-add">
           <h3>Add a field</h3>
           <p class="field-hint">Custom fields appear on the record form and its overview. Dropdown options are comma separated.</p>
@@ -202,6 +223,7 @@
             <button class="btn btn-secondary custom-field-submit" type="submit">{{icon "plus"}} Add field</button>
           </form>
         </div>
+        {{end}}
       </div>
     </section>
   </div>
@@ -214,6 +236,7 @@
       <dl class="workspace-facts">
         <div><dt>Signed in as</dt><dd>{{.AccountEmail}}</dd></div>
         <div><dt>Role</dt><dd>{{.Role}}</dd></div>
+        <div><dt>Team</dt><dd><a class="inline-link" href="/team">Manage team access</a></dd></div>
         <div><dt>Currency</dt><dd>Amounts shown in USD for workspace totals</dd></div>
       </dl>
     </section>

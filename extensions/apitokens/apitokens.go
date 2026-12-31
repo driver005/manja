@@ -38,7 +38,7 @@ func (Extension) Descriptor() extension.Descriptor {
 	return extension.Descriptor{
 		ID:             extensionID,
 		Name:           "API tokens",
-		Description:    "Adds scoped personal access tokens and a JSON API for companies, people, opportunities, notes, and tasks.",
+		Description:    "Adds scoped personal access tokens and a JSON API for companies, people, opportunities, custom objects, notes, and tasks.",
 		Version:        "1.0.0",
 		DefaultEnabled: false,
 	}
@@ -106,6 +106,27 @@ func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 		{Method: http.MethodGet, Path: "/v1/{kind}/{id}", Handler: plugin.handleGetRecord(http.MethodGet)},
 		{Method: http.MethodPost, Path: "/v1/notes", Handler: plugin.handleCreateNote(http.MethodPost)},
 		{Method: http.MethodPost, Path: "/v1/tasks", Handler: plugin.handleCreateTask(http.MethodPost)},
+		{Method: http.MethodGet, Path: "/v1/custom-objects", Handler: plugin.handleListCustomObjects(http.MethodGet)},
+		{Method: http.MethodGet, Path: "/v1/custom-objects/{slug}/records", Handler: plugin.handleListCustomObjectRecords(http.MethodGet)},
+		{Method: http.MethodPost, Path: "/v1/custom-objects/{slug}/records", Handler: plugin.handleCreateCustomObjectRecord(http.MethodPost)},
+		{Method: http.MethodGet, Path: "/v1/custom-objects/{slug}/records/{recordID}", Handler: plugin.handleGetCustomObjectRecord(http.MethodGet)},
+		{Method: http.MethodPatch, Path: "/v1/custom-objects/{slug}/records/{recordID}", Handler: plugin.handleUpdateCustomObjectRecord(http.MethodPatch)},
+		{Method: http.MethodPut, Path: "/v1/custom-objects/{slug}/records/{recordID}", Handler: plugin.handleUpdateCustomObjectRecord(http.MethodPut)},
+		{Method: http.MethodDelete, Path: "/v1/custom-objects/{slug}/records/{recordID}", Handler: plugin.handleDeleteCustomObjectRecord(http.MethodDelete)},
+	}
+	for _, resource := range []struct {
+		path string
+		kind extension.RecordKind
+	}{
+		{"/v1/companies/{id}", extension.RecordCompany},
+		{"/v1/people/{id}", extension.RecordPerson},
+		{"/v1/opportunities/{id}", extension.RecordOpportunity},
+	} {
+		publicRoutes = append(publicRoutes,
+			extension.PublicRoute{Method: http.MethodPatch, Path: resource.path, Handler: plugin.handleUpdateRecord(resource.kind, http.MethodPatch)},
+			extension.PublicRoute{Method: http.MethodPut, Path: resource.path, Handler: plugin.handleUpdateRecord(resource.kind, http.MethodPut)},
+			extension.PublicRoute{Method: http.MethodDelete, Path: resource.path, Handler: plugin.handleDeleteRecord(resource.kind, http.MethodDelete)},
+		)
 	}
 	for _, route := range publicRoutes {
 		if err := reg.AddPublicRoute(route); err != nil {

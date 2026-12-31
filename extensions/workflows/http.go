@@ -3,6 +3,7 @@ package workflows
 import (
 	"crypto/subtle"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -27,7 +28,9 @@ func newHTTPHandlers(repo Repository, now func() time.Time) *httpHandlers {
 func (h *httpHandlers) register(reg *extension.Registrar) error {
 	routes := []extension.Route{
 		{Method: http.MethodGet, Path: "/", Handler: h.index},
+		{Method: http.MethodGet, Path: "/edit/{id}", Handler: h.edit},
 		{Method: http.MethodPost, Path: "/create", Handler: h.create},
+		{Method: http.MethodPost, Path: "/update", Handler: h.update},
 		{Method: http.MethodPost, Path: "/toggle", Handler: h.toggle},
 		{Method: http.MethodPost, Path: "/delete", Handler: h.delete},
 	}
@@ -50,11 +53,12 @@ func (h *httpHandlers) index(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "could not load workflows", http.StatusInternalServerError)
 		return
 	}
-	executions, err := h.repo.ListRecentExecutions(r.Context(), info.WorkspaceID, 10)
+	selectedRule := strings.TrimSpace(r.URL.Query().Get("rule"))
+	executions, err := h.recentExecutions(r, info.WorkspaceID, selectedRule)
 	if err != nil {
 		executions = nil
 	}
-	body, err := renderPage(info.CSRFToken, rules, executions)
+	body, err := renderPage(info.CSRFToken, rules, executions, selectedRule)
 	if err != nil {
 		http.Error(w, "could not render workflows", http.StatusInternalServerError)
 		return
@@ -94,6 +98,86 @@ func (h *httpHandlers) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectWithFlash(w, r, "Workflow created.")
+}
+
+func (h *httpHandlers) recentExecutions(r *http.Request, workspaceID, ruleID string) ([]Execution, error) {
+	const limit = 25
+	if ruleID != "" {
+		return h.repo.ListRecentExecutionsForRule(r.Context(), workspaceID, ruleID, limit)
+	}
+	return h.repo.ListRecentExecutions(r.Context(), workspaceID, limit)
+}
+
+func (h *httpHandlers) edit(w http.ResponseWriter, r *http.Request) {
+	info, ok := requestInfo(r)
+	if !ok {
+		http.Error(w, "extension request context unavailable", http.StatusInternalServerError)
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		http.Error(w, "Workflow not found", http.StatusNotFound)
+		return
+	}
+	rule, err := h.repo.GetRule(r.Context(), info.WorkspaceID, id)
+	if errors.Is(err, ErrRuleNotFound) {
+		http.Error(w, "Workflow not found", http.StatusNotFound)
+		return
+	}
+	if err != nil {
+		http.Error(w, "could not load workflow", http.StatusInternalServerError)
+		return
+	}
+	body, err := renderEditPage(info.CSRFToken, rule)
+	if err != nil {
+		http.Error(w, "could not render workflow", http.StatusInternalServerError)
+		return
+	}
+	if err := extension.RenderPage(w, r, extension.Page{
+		Title:    "Edit workflow",
+		Subtitle: "Update the trigger, condition, or action for this rule.",
+		Active:   "workflows",
+		Body:     body,
+	}); err != nil {
+		http.Error(w, "could not render workflow", http.StatusInternalServerError)
+		return
+	}
+}
+
+func (h *httpHandlers) update(w http.ResponseWriter, r *http.Request) {
+	info, ok := requestInfo(r)
+	if !ok {
+		http.Error(w, "extension request context unavailable", http.StatusInternalServerError)
+		return
+	}
+	if !validCSRF(r, info) {
+		http.Error(w, "invalid CSRF token", http.StatusBadRequest)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		redirectWithFlash(w, r, "Could not read form.")
+		return
+	}
+	id := strings.TrimSpace(r.PostFormValue("id"))
+	if id == "" {
+		redirectWithFlash(w, r, "Workflow not found.")
+		return
+	}
+	input, err := parseUpdateRuleInput(r.PostForm)
+	if err != nil {
+		redirectWithFlash(w, r, "Could not update workflow: "+err.Error())
+		return
+	}
+	found, err := h.repo.UpdateRule(r.Context(), info.WorkspaceID, id, input)
+	if err != nil {
+		http.Error(w, "could not update workflow", http.StatusInternalServerError)
+		return
+	}
+	if !found {
+		redirectWithFlash(w, r, "Workflow not found.")
+		return
+	}
+	redirectWithFlash(w, r, "Workflow updated.")
 }
 
 func (h *httpHandlers) toggle(w http.ResponseWriter, r *http.Request) {
@@ -180,12 +264,61 @@ func redirectWithFlash(w http.ResponseWriter, r *http.Request, message string) {
 }
 
 func parseRuleInput(values url.Values) (RuleInput, error) {
+	input, err := parseRuleInputBase(values)
+	if err != nil {
+		return RuleInput{}, err
+	}
+	input.Enabled = true
+	if err := ValidateRuleInput(input); err != nil {
+		return RuleInput{}, err
+	}
+	return input, nil
+}
+
+func parseUpdateRuleInput(values url.Values) (RuleInput, error) {
+	input, err := parseRuleInputBase(values)
+	if err != nil {
+		return RuleInput{}, err
+	}
+	if values.Has("enabled_present") || values.Has("enabled") {
+		input.Enabled = truthy(values.Get("enabled"))
+	} else {
+		input.Enabled = true
+	}
+	if err := ValidateRuleInput(input); err != nil {
+		return RuleInput{}, err
+	}
+	return input, nil
+}
+
+func parseRuleInputBase(values url.Values) (RuleInput, error) {
 	if values == nil {
 		values = url.Values{}
 	}
 	condition := Condition{
 		OnlyWonStage: truthy(values.Get("only_won_stage")) || strings.TrimSpace(values.Get("condition")) == "only_won_stage",
 	}
+	if raw := strings.TrimSpace(firstNonEmpty(values.Get("amount_gte"), values.Get("condition_amount_gte"))); raw != "" {
+		parsed, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return RuleInput{}, errors.New("amount_gte must be a number")
+		}
+		condition.AmountGTE = &parsed
+	}
+	if raw := strings.TrimSpace(firstNonEmpty(values.Get("amount_lte"), values.Get("condition_amount_lte"))); raw != "" {
+		parsed, err := strconv.ParseFloat(raw, 64)
+		if err != nil {
+			return RuleInput{}, errors.New("amount_lte must be a number")
+		}
+		condition.AmountLTE = &parsed
+	}
+	if raw, ok := values["stage_name_in"]; ok {
+		condition.StageNameIn = parseStageNames(strings.Join(raw, ","))
+	} else if raw := values.Get("condition_stage_name_in"); strings.TrimSpace(raw) != "" {
+		condition.StageNameIn = parseStageNames(raw)
+	}
+	condition.PayloadEquals = parsePayloadEquals(values)
+
 	actionType := strings.TrimSpace(values.Get("action_type"))
 	config := ActionConfig{}
 	switch actionType {
@@ -194,27 +327,92 @@ func parseRuleInput(values url.Values) (RuleInput, error) {
 	case ActionCreateTask:
 		config.Title = strings.TrimSpace(firstNonEmpty(values.Get("title"), values.Get("task_title")))
 		config.Description = strings.TrimSpace(firstNonEmpty(values.Get("description"), values.Get("task_description")))
-		dueRaw := strings.TrimSpace(firstNonEmpty(values.Get("due_days"), values.Get("task_due_days")))
-		if dueRaw != "" {
-			dueDays, err := strconv.Atoi(dueRaw)
-			if err != nil {
-				return RuleInput{}, errors.New("due days must be a whole number")
-			}
-			config.DueDays = dueDays
+		dueDays, err := parseDueDays(values)
+		if err != nil {
+			return RuleInput{}, err
 		}
+		config.DueDays = dueDays
+	case ActionAddNoteAndTask:
+		config.Body = strings.TrimSpace(firstNonEmpty(values.Get("body"), values.Get("note_body")))
+		config.Title = strings.TrimSpace(firstNonEmpty(values.Get("title"), values.Get("task_title")))
+		config.Description = strings.TrimSpace(firstNonEmpty(values.Get("description"), values.Get("task_description")))
+		dueDays, err := parseDueDays(values)
+		if err != nil {
+			return RuleInput{}, err
+		}
+		config.DueDays = dueDays
 	}
-	input := RuleInput{
+	return RuleInput{
 		Name:         strings.TrimSpace(values.Get("name")),
 		EventName:    strings.TrimSpace(values.Get("event_name")),
 		Condition:    condition,
 		ActionType:   actionType,
 		ActionConfig: config,
-		Enabled:      true,
+	}, nil
+}
+
+func parseDueDays(values url.Values) (int, error) {
+	dueRaw := strings.TrimSpace(firstNonEmpty(values.Get("due_days"), values.Get("task_due_days")))
+	if dueRaw == "" {
+		return 0, nil
 	}
-	if err := ValidateRuleInput(input); err != nil {
-		return RuleInput{}, err
+	dueDays, err := strconv.Atoi(dueRaw)
+	if err != nil {
+		return 0, errors.New("due days must be a whole number")
 	}
-	return input, nil
+	return dueDays, nil
+}
+
+func parseStageNames(raw string) []string {
+	parts := strings.Split(raw, ",")
+	result := make([]string, 0, len(parts))
+	for _, part := range parts {
+		name := strings.TrimSpace(part)
+		if name != "" {
+			result = append(result, name)
+		}
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
+}
+
+func parsePayloadEquals(values url.Values) map[string]string {
+	keys := values["payload_field"]
+	vals := values["payload_value"]
+	if len(keys) == 0 {
+		if key := strings.TrimSpace(values.Get("payload_key")); key != "" {
+			keys = []string{key}
+			vals = []string{values.Get("payload_value")}
+		}
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	result := make(map[string]string)
+	for index, rawKey := range keys {
+		key := strings.TrimSpace(rawKey)
+		if key == "" {
+			continue
+		}
+		value := ""
+		if index < len(vals) {
+			value = strings.TrimSpace(vals[index])
+		}
+		result[key] = value
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
+}
+
+func formatNumberPtr(value *float64) string {
+	if value == nil {
+		return ""
+	}
+	return fmt.Sprintf("%g", *value)
 }
 
 func truthy(value string) bool {

@@ -272,3 +272,35 @@ func (s *Store) ListExtensionJobs(ctx context.Context, workspaceID, extensionID 
 	}
 	return jobs, rows.Err()
 }
+
+// WorkspaceUserExists reports whether a user belongs to the workspace. It is
+// used to validate opportunity owner assignments from extensions.
+func (s *Store) WorkspaceUserExists(ctx context.Context, workspaceID, userID string) (bool, error) {
+	var exists bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM memberships
+			WHERE workspace_id = $1 AND user_id::text = $2
+		)`, workspaceID, userID).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check workspace member: %w", err)
+	}
+	return exists, nil
+}
+
+// SetOpportunityOwner updates only the owner of an active opportunity in the
+// workspace. An empty ownerID clears the owner.
+func (s *Store) SetOpportunityOwner(ctx context.Context, workspaceID, id, ownerID string) error {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE opportunities
+		SET owner_id = $3, updated_at = now()
+		WHERE id = $1 AND workspace_id = $2 AND archived_at IS NULL`,
+		id, workspaceID, nullableID(ownerID))
+	if err != nil {
+		return fmt.Errorf("set opportunity owner: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}

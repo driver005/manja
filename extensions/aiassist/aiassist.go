@@ -18,7 +18,7 @@ func New() extension.Extension { return Extension{} }
 
 func (Extension) Descriptor() extension.Descriptor {
 	return extension.Descriptor{
-		ID:             "aiassist",
+		ID:             extensionID,
 		Name:           "AI Assistant",
 		Description:    "Chat with workspace records about companies, people, and opportunities.",
 		Version:        "1.0.0",
@@ -26,7 +26,7 @@ func (Extension) Descriptor() extension.Descriptor {
 	}
 }
 
-// Register contributes the migration, navigation item, and routes.
+// Register contributes the migrations, navigation item, routes, and reply job.
 func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 	if deps.Storage == nil {
 		return errors.New("aiassist requires the storage service")
@@ -34,17 +34,26 @@ func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 	if deps.Records == nil {
 		return errors.New("aiassist requires the record service")
 	}
+	if deps.Jobs == nil {
+		return errors.New("aiassist requires the job queue")
+	}
 	now := deps.Now
 	if now == nil {
 		now = time.Now
 	}
 	h := &handler{
-		repo:    NewSQLRepository(deps.Storage),
-		records: deps.Records,
-		now:     now,
+		repo:     NewSQLRepository(deps.Storage),
+		records:  deps.Records,
+		jobs:     deps.Jobs,
+		settings: deps.Settings,
+		secrets:  deps.Secrets,
+		now:      now,
 	}
 
 	if err := reg.AddMigration("001_create_aiassist_tables", migrationSQL); err != nil {
+		return err
+	}
+	if err := reg.AddMigration("002_add_message_reply_to", migrationReplySQL); err != nil {
 		return err
 	}
 	if err := reg.AddNavItem(extension.NavItem{
@@ -59,11 +68,17 @@ func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 		{Method: http.MethodGet, Path: "/", Handler: h.index},
 		{Method: http.MethodPost, Path: "/conversations", Handler: h.createConversation},
 		{Method: http.MethodPost, Path: "/conversations/{id}/messages", Handler: h.addMessage},
+		{Method: http.MethodPost, Path: "/settings", Handler: h.saveSettings},
+		{Method: http.MethodPost, Path: "/settings/key", Handler: h.saveAPIKey},
+		{Method: http.MethodPost, Path: "/settings/key/delete", Handler: h.deleteAPIKey},
 	}
 	for _, route := range routes {
 		if err := reg.AddRoute(route); err != nil {
 			return err
 		}
+	}
+	if err := reg.AddJob(jobGenerateReply, h.generateReply); err != nil {
+		return err
 	}
 	return nil
 }

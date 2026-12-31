@@ -3,6 +3,7 @@ package workflows
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"testing"
@@ -38,6 +39,9 @@ func integrationPool(t *testing.T) *pgxpool.Pool {
 	}
 	if _, err := tx.Exec(ctx, migrationSQL, pgx.QueryExecModeSimpleProtocol); err != nil {
 		t.Fatalf("apply migration: %v", err)
+	}
+	if _, err := tx.Exec(ctx, combinedActionMigrationSQL, pgx.QueryExecModeSimpleProtocol); err != nil {
+		t.Fatalf("apply combined action migration: %v", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatalf("commit migration: %v", err)
@@ -101,6 +105,55 @@ func TestPostgresRepositoryIntegration(t *testing.T) {
 	enabled, err := repo.ListEnabledRulesForEvent(ctx, workspaceA, EventStageChanged)
 	if err != nil || len(enabled) != 1 || enabled[0].ID != ruleA.ID {
 		t.Fatalf("ListEnabledRulesForEvent(A) = %+v, %v", enabled, err)
+	}
+
+	combined, err := repo.CreateRule(ctx, workspaceA, RuleInput{
+		Name: "Combined", EventName: EventStageChanged,
+		Condition: Condition{
+			AmountGTE: floatPtr(100), AmountLTE: floatPtr(5000),
+			StageNameIn:   []string{"Won", "Closed Won"},
+			PayloadEquals: map[string]string{"source": "referral", "is_won": "true"},
+		},
+		ActionType: ActionAddNoteAndTask,
+		ActionConfig: ActionConfig{
+			Body: "{{record_title}} won", Title: "Kickoff {{record_title}}",
+			Description: "Stage {{stage_name}}", DueDays: 3,
+		},
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateRule(combined): %v", err)
+	}
+	fetched, err := repo.GetRule(ctx, workspaceA, combined.ID)
+	if err != nil || fetched.Name != "Combined" || fetched.ActionType != ActionAddNoteAndTask || len(fetched.Condition.StageNameIn) != 2 {
+		t.Fatalf("GetRule(combined) = %+v, %v", fetched, err)
+	}
+	if _, err := repo.GetRule(ctx, workspaceB, combined.ID); !errors.Is(err, ErrRuleNotFound) {
+		t.Fatalf("cross-workspace GetRule error = %v, want ErrRuleNotFound", err)
+	}
+	if found, err := repo.UpdateRule(ctx, workspaceB, combined.ID, RuleInput{
+		Name: "Stolen", EventName: EventStageChanged, ActionType: ActionAddNote,
+		ActionConfig: ActionConfig{Body: "x"}, Enabled: true,
+	}); err != nil || found {
+		t.Fatalf("cross-workspace UpdateRule = found %v, err %v", found, err)
+	}
+	if found, err := repo.UpdateRule(ctx, workspaceA, combined.ID, RuleInput{
+		Name: "Combined updated", EventName: EventStageChanged,
+		Condition:  Condition{AmountGTE: floatPtr(200)},
+		ActionType: ActionAddNoteAndTask,
+		ActionConfig: ActionConfig{
+			Body: "{{record_title}} updated", Title: "Follow up {{record_title}}", DueDays: 1,
+		},
+		Enabled: false,
+	}); err != nil || !found {
+		t.Fatalf("UpdateRule(combined) = found %v, err %v", found, err)
+	}
+	updated, err := repo.GetRule(ctx, workspaceA, combined.ID)
+	if err != nil || updated.Name != "Combined updated" || updated.Enabled || updated.Condition.AmountGTE == nil || *updated.Condition.AmountGTE != 200 {
+		t.Fatalf("GetRule(updated) = %+v, %v", updated, err)
+	}
+	if found, err := repo.DeleteRule(ctx, workspaceA, combined.ID); err != nil || !found {
+		t.Fatalf("DeleteRule(combined) = found %v, err %v", found, err)
 	}
 
 	if _, found, err := repo.ToggleRule(ctx, workspaceB, ruleA.ID); err != nil || found {

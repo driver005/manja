@@ -15,13 +15,30 @@ func (s *Server) peopleIndex(w http.ResponseWriter, r *http.Request) {
 	if sort == "" {
 		sort = "name"
 	}
+	page := s.page(r, "People", "people")
+	savedView := s.attachSavedViews(r, &page, "person", "/people")
+	var filters savedViewFilters
+	if savedView != nil {
+		filters = parseSavedViewFilters(savedView.Filters)
+		if search == "" {
+			search = savedView.Search
+		}
+		if r.URL.Query().Get("sort") == "" {
+			if mapped := savedViewHostSort("person", savedView.Sort); mapped != "" {
+				sort = mapped
+			}
+		}
+	}
 	people, err := s.store.ListPeople(r.Context(), auth.Identity.Workspace.ID, store.PersonFilter{Search: search, Sort: sort})
 	if err != nil {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	if savedView != nil {
+		people = filterPeopleBySavedView(people, filters)
+	}
 	data := PeoplePage{
-		Page:   s.page(r, "People", "people"),
+		Page:   page,
 		People: people,
 		Search: search,
 		Sort:   sort,

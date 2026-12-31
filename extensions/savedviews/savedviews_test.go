@@ -92,6 +92,34 @@ func (f *fakeRepo) Create(_ context.Context, view View) (View, error) {
 	return view, nil
 }
 
+func (f *fakeRepo) UpdateOwned(_ context.Context, workspaceID, userID, id string, view View) (bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.lastErr != nil {
+		return false, f.lastErr
+	}
+	existing, ok := f.views[id]
+	if !ok || existing.WorkspaceID != workspaceID || existing.OwnerID != userID {
+		return false, nil
+	}
+	for otherID, other := range f.views {
+		if otherID == id {
+			continue
+		}
+		if other.WorkspaceID == workspaceID && other.OwnerID == view.OwnerID &&
+			strings.EqualFold(strings.TrimSpace(other.Name), strings.TrimSpace(view.Name)) {
+			return false, ErrDuplicateName
+		}
+	}
+	view.ID = id
+	view.WorkspaceID = existing.WorkspaceID
+	view.OwnerID = existing.OwnerID
+	view.CreatedAt = existing.CreatedAt
+	view.UpdatedAt = existing.CreatedAt.Add(time.Hour)
+	f.views[id] = view
+	return true, nil
+}
+
 func (f *fakeRepo) DeleteOwned(_ context.Context, workspaceID, userID, id string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -203,21 +231,26 @@ func TestDescriptorAndRegistration(t *testing.T) {
 		t.Fatalf("saved-views must default to disabled")
 	}
 	migrations := registry.Migrations()
-	if len(migrations) != 1 {
-		t.Fatalf("migrations = %d, want 1", len(migrations))
+	if len(migrations) != 2 {
+		t.Fatalf("migrations = %d, want 2", len(migrations))
 	}
 	if migrations[0].ExtensionID != "saved-views" || !strings.Contains(migrations[0].SQL, "CREATE TABLE saved_views") {
 		t.Fatalf("unexpected migration: %+v", migrations[0])
+	}
+	if migrations[1].Name != "002_rich_filters" || !strings.Contains(migrations[1].SQL, "ADD COLUMN IF NOT EXISTS filters jsonb") {
+		t.Fatalf("unexpected rich filters migration: %+v", migrations[1])
 	}
 	nav := registry.NavItems()
 	if len(nav) != 1 || nav[0].Label != "Saved views" || nav[0].Href != "/ext/saved-views" || nav[0].Icon != "list" {
 		t.Fatalf("unexpected nav items: %+v", nav)
 	}
 	wantRoutes := map[string]bool{
-		"GET /":         false,
-		"GET /run/{id}": false,
-		"POST /create":  false,
-		"POST /delete":  false,
+		"GET /":             false,
+		"GET /edit/{id}":    false,
+		"GET /run/{id}":     false,
+		"POST /create":      false,
+		"POST /update/{id}": false,
+		"POST /delete":      false,
 	}
 	for _, route := range registry.Routes() {
 		key := route.Method + " " + route.Path
@@ -284,8 +317,8 @@ func TestIndexRendersVisibleViewsGroupedAndEscaped(t *testing.T) {
 			t.Errorf("index body missing %q", want)
 		}
 	}
-	if strings.Contains(body, "<script>") {
-		t.Errorf("index body rendered unescaped script tag")
+	if strings.Contains(body, "My <script>") || strings.Contains(body, "alert(1)") {
+		t.Errorf("index body rendered unescaped user content")
 	}
 	if strings.Contains(body, "Other Workspace") {
 		t.Errorf("index listed a view from another workspace")
@@ -521,7 +554,7 @@ func TestRunViewUsesFiltersAndRendersEscapedLinks(t *testing.T) {
 	if records.gotWorkspace != "ws1" || records.gotKind != extension.RecordPerson {
 		t.Fatalf("ListRecords got workspace=%q kind=%q", records.gotWorkspace, records.gotKind)
 	}
-	if records.gotFilter != (extension.RecordFilter{Search: "jane", Sort: "company", Limit: resultLimit}) {
+	if records.gotFilter != (extension.RecordFilter{Search: "jane", Sort: "company", Limit: fetchLimit}) {
 		t.Fatalf("ListRecords filter = %+v", records.gotFilter)
 	}
 	body := string(renderer.page.Body)
@@ -594,3 +627,368 @@ func TestRunViewUsesFiltersAndRendersEscapedLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestStructuredFiltersFromFormAndValidation(t *testing.T) {
+	info := extension.RequestInfo{WorkspaceID: "ws1", UserID: "user1", CSRFToken: "csrf"}
+	repo := newFakeRepo()
+	h := &handler{repo: repo, records: &fakeRecords{}}
+
+	companyForm := url.Values{
+		"name":                           {"Big software"},
+		"entity_type":                    {"company"},
+		"sort":                           {"newest"},
+		"shared":                         {"true"},
+		"company_industry":               {"Software"},
+		"company_city":                   {" Paris "},
+		"company_country":                {"France"},
+		"company_min_employees":          {"50"},
+		"company_max_employees":          {"500"},
+		"company_has_open_opportunities": {"yes"},
+	}
+	rec := httptest.NewRecorder()
+	h.create(rec, postFormRequest(info, companyForm))
+	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "Saved+view+created.") {
+		t.Fatalf("company create status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	views, _ := repo.ListForUser(context.Background(), "ws1", "user1")
+	if len(views) != 1 {
+		t.Fatalf("views = %d, want 1", len(views))
+	}
+	filters := views[0].Filters
+	if filters.Industry != "Software" || filters.City != "Paris" || filters.Country != "France" ||
+		filters.MinEmployees == nil || *filters.MinEmployees != 50 ||
+		filters.MaxEmployees == nil || *filters.MaxEmployees != 500 ||
+		filters.HasOpenOpportunities == nil || !*filters.HasOpenOpportunities {
+		t.Fatalf("company filters = %+v", filters)
+	}
+
+	opportunityForm := url.Values{
+		"name":                        {"Open enterprise deals"},
+		"entity_type":                 {"opportunity"},
+		"sort":                        {"amount_desc"},
+		"opportunity_stage_name":      {"Negotiation"},
+		"opportunity_owner_id":        {"owner-1"},
+		"opportunity_company_id":      {"co-1"},
+		"opportunity_close_date_from": {"2026-01-01"},
+		"opportunity_close_date_to":   {"2026-12-31"},
+		"opportunity_min_amount":      {"1000.5"},
+		"opportunity_max_amount":      {"9000"},
+		"opportunity_status":          {"open"},
+	}
+	rec = httptest.NewRecorder()
+	h.create(rec, postFormRequest(info, opportunityForm))
+	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "Saved+view+created.") {
+		t.Fatalf("opportunity create status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	views, _ = repo.ListForUser(context.Background(), "ws1", "user1")
+	var opp View
+	for _, view := range views {
+		if view.Name == "Open enterprise deals" {
+			opp = view
+		}
+	}
+	if opp.ID == "" || opp.Filters.StageName != "Negotiation" || opp.Filters.Status != "open" ||
+		opp.Filters.MinAmount == nil || *opp.Filters.MinAmount != 1000.5 ||
+		opp.Filters.MaxAmount == nil || *opp.Filters.MaxAmount != 9000 ||
+		opp.Filters.CloseDateFrom != "2026-01-01" || opp.Filters.CloseDateTo != "2026-12-31" {
+		t.Fatalf("opportunity view = %+v", opp)
+	}
+
+	invalidForms := []struct {
+		name string
+		form url.Values
+		want string
+	}{
+		{
+			name: "non numeric employees",
+			form: url.Values{"name": {"Bad"}, "entity_type": {"company"}, "company_min_employees": {"many"}},
+			want: "Minimum employees must be a whole number.",
+		},
+		{
+			name: "min above max employees",
+			form: url.Values{"name": {"Bad"}, "entity_type": {"company"}, "company_min_employees": {"20"}, "company_max_employees": {"10"}},
+			want: "Minimum employees must not exceed maximum employees.",
+		},
+		{
+			name: "non numeric amount",
+			form: url.Values{"name": {"Bad"}, "entity_type": {"opportunity"}, "opportunity_min_amount": {"cheap"}},
+			want: "Minimum amount must be a number.",
+		},
+		{
+			name: "bad date",
+			form: url.Values{"name": {"Bad"}, "entity_type": {"opportunity"}, "opportunity_close_date_from": {"01/02/2026"}},
+			want: "Close date from must use YYYY-MM-DD.",
+		},
+		{
+			name: "inverted dates",
+			form: url.Values{"name": {"Bad"}, "entity_type": {"opportunity"}, "opportunity_close_date_from": {"2026-12-01"}, "opportunity_close_date_to": {"2026-01-01"}},
+			want: "Close date from must not be after close date to.",
+		},
+		{
+			name: "bad status",
+			form: url.Values{"name": {"Bad"}, "entity_type": {"opportunity"}, "opportunity_status": {"pending"}},
+			want: "Choose a valid opportunity status.",
+		},
+		{
+			name: "bad has open",
+			form: url.Values{"name": {"Bad"}, "entity_type": {"company"}, "company_has_open_opportunities": {"maybe"}},
+			want: "Choose a valid option for has open opportunities.",
+		},
+	}
+	before := repo.count()
+	for _, tc := range invalidForms {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			h.create(rec, postFormRequest(info, tc.form))
+			if rec.Code != http.StatusSeeOther {
+				t.Fatalf("status = %d, want 303", rec.Code)
+			}
+			loc, _ := url.Parse(rec.Header().Get("Location"))
+			if !strings.Contains(loc.Query().Get("flash"), tc.want) {
+				t.Fatalf("flash = %q, want %q", loc.Query().Get("flash"), tc.want)
+			}
+			if repo.count() != before {
+				t.Fatal("invalid filter form created a view")
+			}
+		})
+	}
+
+	// Cross-entity filter fields are rejected by validation.
+	if err := ValidateViewFilters("company", Filters{StageName: "Won"}); err == nil {
+		t.Fatal("company accepted opportunity filter")
+	}
+	if err := ValidateViewFilters("person", Filters{Industry: "Software"}); err == nil {
+		t.Fatal("person accepted company filter")
+	}
+	if err := ValidateViewFilters("opportunity", Filters{JobTitle: "CEO"}); err == nil {
+		t.Fatal("opportunity accepted person filter")
+	}
+}
+
+func TestRunAppliesStructuredFiltersSortingAndCap(t *testing.T) {
+	repo := newFakeRepo(
+		View{
+			ID: "opps", WorkspaceID: "ws1", OwnerID: "user1", Name: "Filtered deals",
+			EntityType: "opportunity", Sort: "amount_desc",
+			Filters: Filters{
+				StageName: "Negotiation", OwnerID: "owner-1", CompanyID: "co-1",
+				MinAmount: floatPtr(1000), MaxAmount: floatPtr(9000),
+				CloseDateFrom: "2026-01-01", CloseDateTo: "2026-12-31", Status: "open",
+			},
+		},
+		View{
+			ID: "companies", WorkspaceID: "ws1", OwnerID: "user1", Name: "Software cos",
+			EntityType: "company",
+			Filters: Filters{
+				Industry: "Software", MinEmployees: intPtr(10),
+				HasOpenOpportunities: boolPtr(true),
+			},
+		},
+	)
+	records := &fakeRecords{byKind: map[extension.RecordKind][]extension.Record{
+		extension.RecordOpportunity: {
+			{ID: "o1", Title: "Small match", Fields: map[string]any{
+				"stage_name": "Negotiation", "owner_id": "owner-1", "company_id": "co-1",
+				"amount": 1200.0, "close_date": "2026-03-01", "stage_is_won": false, "stage_is_lost": false,
+			}},
+			{ID: "o2", Title: "Big match", Fields: map[string]any{
+				"stage_name": "negotiation", "owner_id": "owner-1", "company_id": "co-1",
+				"amount": 8000.0, "close_date": "2026-06-01", "stage_is_won": false, "stage_is_lost": false,
+			}},
+			{ID: "o3", Title: "Won not open", Fields: map[string]any{
+				"stage_name": "Negotiation", "owner_id": "owner-1", "company_id": "co-1",
+				"amount": 4000.0, "close_date": "2026-06-01", "stage_is_won": true, "stage_is_lost": false,
+			}},
+			{ID: "o4", Title: "Too cheap", Fields: map[string]any{
+				"stage_name": "Negotiation", "owner_id": "owner-1", "company_id": "co-1",
+				"amount": 500.0, "close_date": "2026-06-01", "stage_is_won": false, "stage_is_lost": false,
+			}},
+			{ID: "o5", Title: "Wrong owner", Fields: map[string]any{
+				"stage_name": "Negotiation", "owner_id": "owner-2", "company_id": "co-1",
+				"amount": 4000.0, "close_date": "2026-06-01", "stage_is_won": false, "stage_is_lost": false,
+			}},
+			{ID: "o6", Title: "Won opp for co-2", Fields: map[string]any{
+				"stage_name": "Open", "owner_id": "owner-2", "company_id": "co-2",
+				"amount": 100.0, "close_date": "2026-02-01", "stage_is_won": true, "stage_is_lost": false,
+			}},
+		},
+		extension.RecordCompany: {
+			{ID: "co-1", Title: "Acme Software", Fields: map[string]any{"industry": "software", "employees": 25}},
+			{ID: "co-2", Title: "No Open Opps", Fields: map[string]any{"industry": "Software", "employees": 25}},
+			{ID: "co-3", Title: "Small Software", Fields: map[string]any{"industry": "Software", "employees": 5}},
+			{ID: "co-4", Title: "Hardware", Fields: map[string]any{"industry": "Hardware", "employees": 100}},
+		},
+	}}
+	h := &handler{repo: repo, records: records}
+	info := extension.RequestInfo{WorkspaceID: "ws1", UserID: "user1"}
+	renderer := &testRenderer{}
+	req := newRequest(http.MethodGet, "/ext/saved-views/run/opps", info, renderer)
+	req.SetPathValue("id", "opps")
+	rec := httptest.NewRecorder()
+	h.run(rec, req)
+	if rec.Code != http.StatusOK || !renderer.called {
+		t.Fatalf("run status=%d called=%v", rec.Code, renderer.called)
+	}
+	if records.gotFilter != (extension.RecordFilter{Search: "", Sort: "", Limit: fetchLimit}) {
+		t.Fatalf("ListRecords filter = %+v", records.gotFilter)
+	}
+	body := string(renderer.page.Body)
+	if !strings.Contains(body, "Big match") || !strings.Contains(body, "Small match") {
+		t.Fatalf("filtered results missing: %s", body)
+	}
+	for _, unwanted := range []string{"Won not open", "Too cheap", "Wrong owner", "Won opp for co-2"} {
+		if strings.Contains(body, unwanted) {
+			t.Fatalf("unexpected record %q passed filters", unwanted)
+		}
+	}
+	if strings.Index(body, "Big match") > strings.Index(body, "Small match") {
+		t.Fatal("records not sorted by amount descending")
+	}
+	for _, want := range []string{"Stage name: Negotiation", "Status: open", "Min amount: 1000", "Max amount: 9000"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("run page missing filter summary %q", want)
+		}
+	}
+
+	// Company filter with has_open_opportunities uses opportunity records.
+	companyRenderer := &testRenderer{}
+	companyReq := newRequest(http.MethodGet, "/ext/saved-views/run/companies", info, companyRenderer)
+	companyReq.SetPathValue("id", "companies")
+	companyRec := httptest.NewRecorder()
+	h.run(companyRec, companyReq)
+	if companyRec.Code != http.StatusOK {
+		t.Fatalf("company run status=%d", companyRec.Code)
+	}
+	companyBody := string(companyRenderer.page.Body)
+	if !strings.Contains(companyBody, "Acme Software") {
+		t.Fatalf("company filter did not keep matching company: %s", companyBody)
+	}
+	for _, unwanted := range []string{"No Open Opps", "Small Software", "Hardware"} {
+		if strings.Contains(companyBody, unwanted) {
+			t.Fatalf("company filter kept %q", unwanted)
+		}
+	}
+}
+
+func TestEditUpdateOwnershipAndIsolation(t *testing.T) {
+	repo := newFakeRepo(
+		View{
+			ID: "own", WorkspaceID: "ws1", OwnerID: "user1", Name: "Mine",
+			EntityType: "company", Sort: "newest",
+			Filters: Filters{Industry: "Software", MinEmployees: intPtr(10)},
+		},
+		View{
+			ID: "other", WorkspaceID: "ws1", OwnerID: "user2", Name: "Theirs",
+			EntityType: "company", Shared: true,
+		},
+		View{
+			ID: "otherws", WorkspaceID: "ws2", OwnerID: "user1", Name: "Elsewhere",
+			EntityType: "company",
+		},
+	)
+	h := &handler{repo: repo, records: &fakeRecords{}}
+	info := extension.RequestInfo{WorkspaceID: "ws1", UserID: "user1", CSRFToken: "csrf"}
+	renderer := &testRenderer{}
+	req := newRequest(http.MethodGet, "/ext/saved-views/edit/own", info, renderer)
+	req.SetPathValue("id", "own")
+	rec := httptest.NewRecorder()
+	h.edit(rec, req)
+	if rec.Code != http.StatusOK || !renderer.called {
+		t.Fatalf("edit status=%d called=%v", rec.Code, renderer.called)
+	}
+	body := string(renderer.page.Body)
+	for _, want := range []string{
+		`action="/ext/saved-views/update/own"`, `value="Mine"`, `value="Software"`,
+		`name="company_min_employees"`, `value="10"`, `name="company_industry"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("edit page missing %q", want)
+		}
+	}
+	for _, hiddenID := range []string{"other", "otherws"} {
+		r := newRequest(http.MethodGet, "/ext/saved-views/edit/"+hiddenID, info, renderer)
+		r.SetPathValue("id", hiddenID)
+		w := httptest.NewRecorder()
+		h.edit(w, r)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("edit %s status=%d, want 404", hiddenID, w.Code)
+		}
+	}
+
+	updateReq := func(id string, form url.Values) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/ext/saved-views/update/"+id, strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.SetPathValue("id", id)
+		r = r.WithContext(extension.WithRequestInfo(r.Context(), info))
+		w := httptest.NewRecorder()
+		h.update(w, r)
+		return w
+	}
+
+	okForm := url.Values{
+		"name":                  {"Mine updated"},
+		"entity_type":           {"company"},
+		"sort":                  {"pipeline_desc"},
+		"shared":                {"true"},
+		"company_country":       {"France"},
+		"company_max_employees": {"100"},
+	}
+	w := updateReq("own", okForm)
+	if w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Location"), "Saved+view+updated.") {
+		t.Fatalf("update status=%d location=%q", w.Code, w.Header().Get("Location"))
+	}
+	got := repo.views["own"]
+	if got.Name != "Mine updated" || got.Sort != "pipeline_desc" || !got.Shared ||
+		got.Filters.Country != "France" || got.Filters.MaxEmployees == nil || *got.Filters.MaxEmployees != 100 ||
+		got.Filters.Industry != "" {
+		t.Fatalf("updated view = %+v", got)
+	}
+
+	for _, id := range []string{"other", "otherws"} {
+		before := repo.views[id]
+		w := updateReq(id, url.Values{
+			"name": {"Hacked"}, "entity_type": {"company"}, "sort": {"newest"},
+		})
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("update %s status=%d", id, w.Code)
+		}
+		loc, _ := url.Parse(w.Header().Get("Location"))
+		if loc.Query().Get("flash") != "Saved view not found." {
+			t.Fatalf("update %s flash=%q", id, loc.Query().Get("flash"))
+		}
+		if repo.views[id].Name != before.Name {
+			t.Fatalf("update %s mutated a view it does not own", id)
+		}
+	}
+
+	// Duplicate name is rejected on update.
+	w = updateReq("own", url.Values{
+		"name": {"Mine updated"}, "entity_type": {"company"}, "sort": {"newest"},
+	})
+	if !strings.Contains(w.Header().Get("Location"), "already+exists") {
+		// same view, same name is allowed; make another view to collide with
+		_, _ = repo.Create(context.Background(), View{
+			WorkspaceID: "ws1", OwnerID: "user1", Name: "Collision", EntityType: "person", Sort: "name_asc",
+		})
+		w = updateReq("own", url.Values{
+			"name": {"Collision"}, "entity_type": {"company"}, "sort": {"newest"},
+		})
+		if !strings.Contains(w.Header().Get("Location"), "already+exists") {
+			t.Fatalf("duplicate update location=%q", w.Header().Get("Location"))
+		}
+	}
+
+	// Invalid filter validation still applies on update.
+	w = updateReq("own", url.Values{
+		"name": {"Mine updated"}, "entity_type": {"company"}, "sort": {"newest"},
+		"company_min_employees": {"oops"},
+	})
+	loc, _ := url.Parse(w.Header().Get("Location"))
+	if !strings.Contains(loc.Query().Get("flash"), "whole number") {
+		t.Fatalf("invalid update flash=%q", loc.Query().Get("flash"))
+	}
+}
+
+func floatPtr(value float64) *float64 { return &value }
+func intPtr(value int) *int           { return &value }
+func boolPtr(value bool) *bool        { return &value }

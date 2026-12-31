@@ -12,18 +12,50 @@ import (
 
 func (s *Server) companiesIndex(w http.ResponseWriter, r *http.Request) {
 	auth, _ := authFrom(r)
+	ws := auth.Identity.Workspace.ID
 	search := clean(r.URL.Query().Get("search"))
 	sort := r.URL.Query().Get("sort")
 	if sort == "" {
 		sort = "name_asc"
 	}
-	companies, err := s.store.ListCompanies(r.Context(), auth.Identity.Workspace.ID, store.CompanyFilter{Search: search, Sort: sort})
+	page := s.page(r, "Companies", "companies")
+	savedView := s.attachSavedViews(r, &page, "company", "/companies")
+	var filters savedViewFilters
+	if savedView != nil {
+		filters = parseSavedViewFilters(savedView.Filters)
+		if search == "" {
+			search = savedView.Search
+		}
+		if r.URL.Query().Get("sort") == "" {
+			if mapped := savedViewHostSort("company", savedView.Sort); mapped != "" {
+				sort = mapped
+			}
+		}
+	}
+	companies, err := s.store.ListCompanies(r.Context(), ws, store.CompanyFilter{Search: search, Sort: sort})
 	if err != nil {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	if savedView != nil {
+		var openCompanyIDs map[string]bool
+		if filters.HasOpenOpportunities != nil {
+			opportunities, err := s.store.ListOpportunities(r.Context(), ws, store.OpportunityFilter{})
+			if err != nil {
+				s.handleStoreError(w, r, err)
+				return
+			}
+			openCompanyIDs = make(map[string]bool)
+			for _, opp := range opportunities {
+				if !opp.StageIsWon && !opp.StageIsLost {
+					openCompanyIDs[opp.CompanyID] = true
+				}
+			}
+		}
+		companies = filterCompaniesBySavedView(companies, filters, openCompanyIDs)
+	}
 	data := CompaniesPage{
-		Page:      s.page(r, "Companies", "companies"),
+		Page:      page,
 		Companies: companies,
 		Search:    search,
 		Sort:      sort,

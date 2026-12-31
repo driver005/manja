@@ -32,6 +32,8 @@ func (h *Host) Deps() extension.Deps {
 		Opportunities: h,
 		Notes:         h,
 		Records:       h,
+		RecordWriter:  h,
+		CustomObjects: h,
 		Jobs:          h,
 		Settings:      h,
 		Secrets:       h,

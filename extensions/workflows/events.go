@@ -114,18 +114,19 @@ func executeRule(ctx context.Context, repo Repository, records extension.RecordS
 		case ActionAddNote:
 			err = records.AddRecordNoteOnce(
 				ctx, event.WorkspaceID, event.ActorID, kind, id,
-				strings.TrimSpace(rule.ActionConfig.Body),
+				InterpolateTemplate(strings.TrimSpace(rule.ActionConfig.Body), event),
 				fmt.Sprintf("workflow:%s:%d", rule.ID, event.ID),
 			)
 		case ActionCreateTask:
-			due := now().AddDate(0, 0, rule.ActionConfig.DueDays)
-			_, err = records.CreateTask(ctx, event.WorkspaceID, event.ActorID, extension.TaskInput{
-				Title:       strings.TrimSpace(rule.ActionConfig.Title),
-				Description: strings.TrimSpace(rule.ActionConfig.Description),
-				DueDate:     &due,
-				RelatedType: string(kind),
-				RelatedID:   id,
-			})
+			err = createRuleTask(ctx, records, rule, event, kind, id, now().AddDate(0, 0, rule.ActionConfig.DueDays))
+		case ActionAddNoteAndTask:
+			noteErr := records.AddRecordNoteOnce(
+				ctx, event.WorkspaceID, event.ActorID, kind, id,
+				InterpolateTemplate(strings.TrimSpace(rule.ActionConfig.Body), event),
+				fmt.Sprintf("workflow:%s:%d:note", rule.ID, event.ID),
+			)
+			taskErr := createRuleTask(ctx, records, rule, event, kind, id, now().AddDate(0, 0, rule.ActionConfig.DueDays))
+			err = errors.Join(noteErr, taskErr)
 		default:
 			err = fmt.Errorf("unsupported action type %q", rule.ActionType)
 		}
@@ -150,5 +151,16 @@ func executeRule(ctx context.Context, repo Repository, records extension.RecordS
 		}
 		return fmt.Errorf("record execution: %w", recordErr)
 	}
+	return err
+}
+
+func createRuleTask(ctx context.Context, records extension.RecordService, rule Rule, event extension.Event, kind extension.RecordKind, id string, due time.Time) error {
+	_, err := records.CreateTask(ctx, event.WorkspaceID, event.ActorID, extension.TaskInput{
+		Title:       InterpolateTemplate(strings.TrimSpace(rule.ActionConfig.Title), event),
+		Description: InterpolateTemplate(strings.TrimSpace(rule.ActionConfig.Description), event),
+		DueDate:     &due,
+		RelatedType: string(kind),
+		RelatedID:   id,
+	})
 	return err
 }

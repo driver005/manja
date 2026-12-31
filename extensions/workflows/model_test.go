@@ -206,3 +206,166 @@ func TestDescribeHelpers(t *testing.T) {
 		t.Fatalf("DescribeCondition(won) = %q", got)
 	}
 }
+
+func TestTypedConditionsValidationAndMatching(t *testing.T) {
+	condition, err := ParseCondition([]byte(`{"amount_gte":1000,"amount_lte":5000,"stage_name_in":["Won"," Closed Won "],"payload_equals":{"is_won":true,"source":"referral"}}`))
+	if err != nil {
+		t.Fatalf("ParseCondition() error: %v", err)
+	}
+	if condition.AmountGTE == nil || *condition.AmountGTE != 1000 || condition.AmountLTE == nil || *condition.AmountLTE != 5000 {
+		t.Fatalf("amounts = %+v", condition)
+	}
+	if len(condition.StageNameIn) != 2 {
+		t.Fatalf("stage names = %+v", condition.StageNameIn)
+	}
+	if condition.PayloadEquals["is_won"] != "true" || condition.PayloadEquals["source"] != "referral" {
+		t.Fatalf("payload equals = %+v", condition.PayloadEquals)
+	}
+	if _, err := ParseCondition([]byte(`{"payload_equals":{"is_won":12}}`)); err == nil {
+		t.Fatal("ParseCondition accepted numeric payload_equals")
+	}
+
+	base := Rule{
+		WorkspaceID: "ws-1", EventName: EventStageChanged,
+		Condition: condition, ActionType: ActionAddNote,
+		ActionConfig: ActionConfig{Body: "note"}, Enabled: true,
+	}
+	event := extension.Event{
+		Name: EventStageChanged, WorkspaceID: "ws-1",
+		Payload: map[string]any{
+			"is_won": true, "source": "referral", "amount": float64(2500),
+			"to_stage_name": "won",
+		},
+	}
+	if !Matches(base, event) {
+		t.Fatal("typed conditions did not match")
+	}
+	cases := []struct {
+		name   string
+		mutate func(*extension.Event)
+	}{
+		{"amount below gte", func(e *extension.Event) { e.Payload["amount"] = 999.0 }},
+		{"amount above lte", func(e *extension.Event) { e.Payload["amount"] = 5001.0 }},
+		{"amount missing", func(e *extension.Event) { delete(e.Payload, "amount") }},
+		{"stage not in list", func(e *extension.Event) { e.Payload["to_stage_name"] = "Lost" }},
+		{"stage missing", func(e *extension.Event) { delete(e.Payload, "to_stage_name") }},
+		{"payload bool mismatch", func(e *extension.Event) { e.Payload["is_won"] = false }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			copied := event
+			copied.Payload = map[string]any{}
+			for k, v := range event.Payload {
+				copied.Payload[k] = v
+			}
+			tc.mutate(&copied)
+			if Matches(base, copied) {
+				t.Fatal("condition matched unexpected event")
+			}
+		})
+	}
+}
+
+func TestValidateRuleInputRejectsBadTypedConditions(t *testing.T) {
+	base := RuleInput{
+		Name: "x", EventName: EventStageChanged, ActionType: ActionAddNote,
+		ActionConfig: ActionConfig{Body: "x"}, Enabled: true,
+	}
+	negative, low, high := -1.0, 100.0, 10.0
+	cases := []struct {
+		name      string
+		condition Condition
+		want      string
+	}{
+		{"negative gte", Condition{AmountGTE: &negative}, "negative"},
+		{"gte above lte", Condition{AmountGTE: &low, AmountLTE: &high}, "must not exceed"},
+		{"blank stage", Condition{StageNameIn: []string{"Won", " "}}, "must not be empty"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			input := base
+			input.Condition = tc.condition
+			if err := ValidateRuleInput(input); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ValidateRuleInput() = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidateAndParseCombinedAction(t *testing.T) {
+	values := url.Values{
+		"name":          {"Combined"},
+		"event_name":    {EventStageChanged},
+		"action_type":   {ActionAddNoteAndTask},
+		"body":          {"Won {{record_title}}"},
+		"title":         {"Kickoff {{record_title}}"},
+		"description":   {"Stage {{stage_name}}"},
+		"due_days":      {"4"},
+		"amount_gte":    {"500"},
+		"stage_name_in": {"Won, Closed Won"},
+		"payload_field": {"is_won"},
+		"payload_value": {"true"},
+	}
+	input, err := parseRuleInput(values)
+	if err != nil {
+		t.Fatalf("parseRuleInput() error: %v", err)
+	}
+	if input.ActionType != ActionAddNoteAndTask || input.ActionConfig.Body == "" || input.ActionConfig.Title == "" || input.ActionConfig.DueDays != 4 {
+		t.Fatalf("input = %+v", input)
+	}
+	if input.Condition.AmountGTE == nil || *input.Condition.AmountGTE != 500 || len(input.Condition.StageNameIn) != 2 || input.Condition.PayloadEquals["is_won"] != "true" {
+		t.Fatalf("condition = %+v", input.Condition)
+	}
+
+	badFloat := url.Values{
+		"name": {"x"}, "event_name": {EventStageChanged}, "action_type": {ActionAddNote},
+		"body": {"x"}, "amount_lte": {"abc"},
+	}
+	if _, err := parseRuleInput(badFloat); err == nil || !strings.Contains(err.Error(), "amount_lte must be a number") {
+		t.Fatalf("bad float error = %v", err)
+	}
+
+	missingTitle := RuleInput{
+		Name: "x", EventName: EventStageChanged, ActionType: ActionAddNoteAndTask,
+		ActionConfig: ActionConfig{Body: "note"}, Enabled: true,
+	}
+	if err := ValidateRuleInput(missingTitle); err == nil || !strings.Contains(err.Error(), "task title is required") {
+		t.Fatalf("missing combined title error = %v", err)
+	}
+	missingBody := missingTitle
+	missingBody.ActionConfig = ActionConfig{Title: "task"}
+	if err := ValidateRuleInput(missingBody); err == nil || !strings.Contains(err.Error(), "note body is required") {
+		t.Fatalf("missing combined body error = %v", err)
+	}
+}
+
+func TestInterpolateTemplate(t *testing.T) {
+	event := extension.Event{
+		Name: EventStageChanged,
+		Payload: map[string]any{
+			"name": "Acme renewal", "to_stage_name": "Won",
+		},
+	}
+	got := InterpolateTemplate("{{record_title}} moved to {{stage_name}} on {{event_name}} {{unknown}} {{ record_title }}", event)
+	want := "Acme renewal moved to Won on opportunity.stage_changed {{unknown}} Acme renewal"
+	if got != want {
+		t.Fatalf("InterpolateTemplate() = %q, want %q", got, want)
+	}
+	if got := InterpolateTemplate("plain note", event); got != "plain note" {
+		t.Fatalf("plain interpolate = %q", got)
+	}
+}
+
+func TestDescribeConditionAndActionNewShapes(t *testing.T) {
+	gte := 100.0
+	summary := DescribeCondition(Condition{AmountGTE: &gte, StageNameIn: []string{"Won"}, PayloadEquals: map[string]string{"source": "web"}})
+	for _, want := range []string{"amount >= 100", "stage in Won", "source = web"} {
+		if !strings.Contains(summary, want) {
+			t.Fatalf("DescribeCondition() = %q missing %q", summary, want)
+		}
+	}
+	combined := DescribeAction(Rule{ActionType: ActionAddNoteAndTask, ActionConfig: ActionConfig{Title: "Kickoff", DueDays: 2}})
+	if !strings.Contains(combined, "Kickoff") || !strings.Contains(combined, "2 day") {
+		t.Fatalf("DescribeAction() = %q", combined)
+	}
+}

@@ -18,14 +18,22 @@ import (
 const maxTitleLen = 120
 
 type handler struct {
-	repo    Repository
-	records extension.RecordService
-	now     func() time.Time
+	repo       Repository
+	records    extension.RecordService
+	jobs       extension.JobQueue
+	settings   extension.SettingStore
+	secrets    extension.SecretStore
+	httpClient *http.Client
+	now        func() time.Time
 }
 
 type indexData struct {
-	CSRF          string
-	Conversations []conversationView
+	CSRF                   string
+	Conversations          []conversationView
+	Settings               settingsForm
+	APIKeyConfigured       bool
+	SecretStorageAvailable bool
+	Error                  string
 }
 
 type conversationView struct {
@@ -48,6 +56,15 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	cfg, err := loadSettings(r.Context(), h.settings, info.WorkspaceID)
+	if err != nil {
+		http.Error(w, "could not load settings", http.StatusInternalServerError)
+		return
+	}
+	h.renderIndex(w, r, info, cfg, "")
+}
+
+func (h *handler) renderIndex(w http.ResponseWriter, r *http.Request, info extension.RequestInfo, cfg settingsConfig, errorMessage string) {
 	conversations, err := h.repo.ListConversations(r.Context(), info.WorkspaceID, info.UserID)
 	if err != nil {
 		http.Error(w, "could not load conversations", http.StatusInternalServerError)
@@ -65,9 +82,14 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 		}
 		views = append(views, conversationView{ID: conv.ID, Title: conv.Title, Messages: messages})
 	}
+	configured, available := h.secretStatus(r.Context(), info.WorkspaceID)
 	body, err := executeTemplate(indexTemplate, "index", indexData{
-		CSRF:          info.CSRFToken,
-		Conversations: views,
+		CSRF:                   info.CSRFToken,
+		Conversations:          views,
+		Settings:               settingsFormFromConfig(cfg),
+		APIKeyConfigured:       configured,
+		SecretStorageAvailable: available,
+		Error:                  errorMessage,
 	})
 	if err != nil {
 		http.Error(w, "could not render conversations", http.StatusInternalServerError)
@@ -81,6 +103,15 @@ func (h *handler) index(w http.ResponseWriter, r *http.Request) {
 	if err := extension.RenderPage(w, r, page); err != nil {
 		http.Error(w, "could not render page", http.StatusInternalServerError)
 	}
+}
+
+func (h *handler) renderIndexError(w http.ResponseWriter, r *http.Request, info extension.RequestInfo, message string) {
+	cfg, err := loadSettings(r.Context(), h.settings, info.WorkspaceID)
+	if err != nil {
+		http.Error(w, "could not load settings", http.StatusInternalServerError)
+		return
+	}
+	h.renderIndex(w, r, info, cfg, message)
 }
 
 func (h *handler) createConversation(w http.ResponseWriter, r *http.Request) {
@@ -127,29 +158,115 @@ func (h *handler) addMessage(w http.ResponseWriter, r *http.Request) {
 		redirectFlash(w, r, "Message content is required.")
 		return
 	}
-	conv, _, err := h.repo.GetConversation(r.Context(), info.WorkspaceID, info.UserID, id)
-	if errors.Is(err, ErrNotFound) {
-		http.Error(w, "Conversation not found", http.StatusNotFound)
+	if h.jobs == nil {
+		http.Error(w, "Reply queue is unavailable.", http.StatusServiceUnavailable)
 		return
 	}
-	if err != nil {
+	if _, _, err := h.repo.GetConversation(r.Context(), info.WorkspaceID, info.UserID, id); errors.Is(err, ErrNotFound) {
+		http.Error(w, "Conversation not found", http.StatusNotFound)
+		return
+	} else if err != nil {
 		http.Error(w, "could not load conversation", http.StatusInternalServerError)
 		return
 	}
-	if _, err := h.repo.AddMessage(r.Context(), info.WorkspaceID, info.UserID, id, "user", content); err != nil {
+	msg, err := h.repo.AddMessage(r.Context(), info.WorkspaceID, info.UserID, id, "user", content)
+	if err != nil {
 		http.Error(w, "could not add message", http.StatusInternalServerError)
 		return
 	}
-	reply, err := h.replyFor(r.Context(), info.WorkspaceID, content)
+	request := extension.JobRequest{
+		WorkspaceID: info.WorkspaceID,
+		ExtensionID: extensionID,
+		Name:        jobGenerateReply,
+		Payload: generateReplyPayload{
+			WorkspaceID:    info.WorkspaceID,
+			ConversationID: id,
+			UserMessageID:  msg.ID,
+			Content:        content,
+		},
+		IdempotencyKey: "aiassist:" + msg.ID,
+	}
+	if err := h.jobs.Enqueue(r.Context(), request); err != nil {
+		http.Error(w, "could not queue reply", http.StatusInternalServerError)
+		return
+	}
+	redirectFlash(w, r, "Reply queued.")
+}
+
+func (h *handler) saveSettings(w http.ResponseWriter, r *http.Request) {
+	info, ok := h.requestInfo(w, r)
+	if !ok {
+		return
+	}
+	if h.settings == nil {
+		http.Error(w, "Settings storage is unavailable.", http.StatusServiceUnavailable)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		redirectFlash(w, r, "The form could not be read. Please try again.")
+		return
+	}
+	raw := settingsConfig{
+		Provider:     strings.TrimSpace(r.PostFormValue("provider")),
+		BaseURL:      strings.TrimSpace(r.PostFormValue("base_url")),
+		Model:        strings.TrimSpace(r.PostFormValue("model")),
+		SystemPrompt: strings.TrimSpace(r.PostFormValue("system_prompt")),
+	}
+	cfg, err := validateSettings(raw.Provider, raw.BaseURL, raw.Model, raw.SystemPrompt)
 	if err != nil {
-		http.Error(w, "could not generate reply", http.StatusInternalServerError)
+		h.renderIndex(w, r, info, raw, err.Error())
 		return
 	}
-	if _, err := h.repo.AddMessage(r.Context(), info.WorkspaceID, info.UserID, id, "assistant", reply); err != nil {
-		http.Error(w, "could not add reply", http.StatusInternalServerError)
+	if err := writeSettings(r.Context(), h.settings, info.WorkspaceID, cfg); err != nil {
+		h.renderIndex(w, r, info, cfg, "Could not save settings: "+err.Error())
 		return
 	}
-	redirectFlash(w, r, "Reply sent to "+conv.Title+".")
+	redirectFlash(w, r, "Settings saved.")
+}
+
+func (h *handler) saveAPIKey(w http.ResponseWriter, r *http.Request) {
+	info, ok := h.requestInfo(w, r)
+	if !ok {
+		return
+	}
+	if h.secrets == nil {
+		http.Error(w, "Secret storage is unavailable; configure MANJA_SECRET_KEY to store API keys.", http.StatusServiceUnavailable)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		redirectFlash(w, r, "The form could not be read. Please try again.")
+		return
+	}
+	key := strings.TrimSpace(r.PostFormValue("api_key"))
+	if key == "" {
+		h.renderIndexError(w, r, info, "API key is required.")
+		return
+	}
+	if len(key) > maxAPIKeyLength {
+		h.renderIndexError(w, r, info, fmt.Sprintf("API key must be at most %d characters.", maxAPIKeyLength))
+		return
+	}
+	if err := h.secrets.PutSecret(r.Context(), info.WorkspaceID, extensionID, secretAPIKey, []byte(key)); err != nil {
+		http.Error(w, fmt.Sprintf("Could not store API key: %v. Configure MANJA_SECRET_KEY to enable encrypted secret storage.", err), http.StatusServiceUnavailable)
+		return
+	}
+	redirectFlash(w, r, "API key saved.")
+}
+
+func (h *handler) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
+	info, ok := h.requestInfo(w, r)
+	if !ok {
+		return
+	}
+	if h.secrets == nil {
+		http.Error(w, "Secret storage is unavailable; configure MANJA_SECRET_KEY to manage API keys.", http.StatusServiceUnavailable)
+		return
+	}
+	if err := h.secrets.DeleteSecret(r.Context(), info.WorkspaceID, extensionID, secretAPIKey); err != nil {
+		http.Error(w, fmt.Sprintf("Could not clear API key: %v", err), http.StatusServiceUnavailable)
+		return
+	}
+	redirectFlash(w, r, "API key cleared.")
 }
 
 // replyFor inspects the user message and produces a deterministic assistant

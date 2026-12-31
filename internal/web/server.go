@@ -83,7 +83,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		"dashboard", "companies", "company_form", "company_show",
 		"people", "person_form", "person_show",
 		"opportunities", "opportunity_form", "opportunity_show",
-		"tasks", "settings", "import", "extension_page",
+		"tasks", "settings", "import", "extension_page", "team",
 	}
 	for _, name := range pageNames {
 		tmpl, err := template.New("base").Funcs(funcs).ParseFS(webFiles,
@@ -93,7 +93,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		}
 		s.templates[name] = tmpl
 	}
-	for _, name := range []string{"login", "signup"} {
+	for _, name := range []string{"login", "signup", "invite"} {
 		tmpl, err := template.New("base").Funcs(funcs).ParseFS(webFiles,
 			"templates/auth_base.html", "templates/pages/"+name+".html")
 		if err != nil {
@@ -131,6 +131,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /login", s.loginPost)
 	mux.HandleFunc("GET /signup", s.signupPage)
 	mux.HandleFunc("POST /signup", s.signupPost)
+
+	mux.HandleFunc("GET /invite/{token}", s.invitePage)
+	mux.HandleFunc("POST /invite/{token}", s.inviteAccept)
 
 	mux.HandleFunc("GET /{$}", s.requireAuth(s.root))
 	mux.HandleFunc("POST /logout", s.requireAuth(s.logoutPost))
@@ -181,12 +184,20 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("POST /notes", s.requireAuth(s.noteCreate))
 
+	mux.HandleFunc("GET /team", s.requireAuth(s.teamIndex))
+	mux.HandleFunc("POST /team/invitations", s.requireAuth(s.requireRole("owner", "admin")(s.teamInviteCreate)))
+	mux.HandleFunc("POST /team/invitations/{id}/revoke", s.requireAuth(s.requireRole("owner", "admin")(s.teamInviteRevoke)))
+	mux.HandleFunc("POST /team/members/{id}/role", s.requireAuth(s.requireRole("owner")(s.teamMemberRole)))
+	mux.HandleFunc("POST /team/members/{id}/remove", s.requireAuth(s.requireRole("owner", "admin")(s.teamMemberRemove)))
+	mux.HandleFunc("POST /workspaces/switch", s.requireAuth(s.workspaceSwitch))
+
+	manager := s.requireRole("owner", "admin")
 	mux.HandleFunc("GET /settings", s.requireAuth(s.settingsIndex))
-	mux.HandleFunc("POST /settings", s.requireAuth(s.settingsUpdate))
-	mux.HandleFunc("POST /settings/stages", s.requireAuth(s.settingsStageCreate))
-	mux.HandleFunc("POST /settings/fields", s.requireAuth(s.settingsFieldCreate))
-	mux.HandleFunc("POST /settings/fields/{id}/delete", s.requireAuth(s.settingsFieldDelete))
-	mux.HandleFunc("POST /settings/extensions/{id}", s.requireAuth(s.settingsExtensionToggle))
+	mux.HandleFunc("POST /settings", s.requireAuth(manager(s.settingsUpdate)))
+	mux.HandleFunc("POST /settings/stages", s.requireAuth(manager(s.settingsStageCreate)))
+	mux.HandleFunc("POST /settings/fields", s.requireAuth(manager(s.settingsFieldCreate)))
+	mux.HandleFunc("POST /settings/fields/{id}/delete", s.requireAuth(manager(s.settingsFieldDelete)))
+	mux.HandleFunc("POST /settings/extensions/{id}", s.requireAuth(manager(s.settingsExtensionToggle)))
 
 	for _, route := range s.extensions.Routes() {
 		pattern := route.Method + " /ext/" + route.ExtensionID + route.Path
@@ -341,6 +352,12 @@ func (s *Server) page(r *http.Request, title, active string) Page {
 	}
 	if auth, ok := authFrom(r); ok {
 		page.CSRFToken = auth.Session.CSRFToken
+		page.CurrentWorkspaceID = auth.Identity.Workspace.ID
+		if workspaces, err := s.store.ListWorkspacesForUser(r.Context(), auth.Identity.User.ID); err == nil {
+			page.Workspaces = workspaces
+		} else {
+			s.logger.Error("load user workspaces", "error", err)
+		}
 		page.Auth = &AuthView{
 			Name:      auth.Identity.User.Name,
 			Email:     auth.Identity.User.Email,
@@ -459,6 +476,7 @@ func templateFuncs() template.FuncMap {
 		"currencySymbol":   currencySymbol,
 		"opportunityValue": opportunityValue,
 		"percent":          percent,
+		"urlquery":         url.QueryEscape,
 	}
 }
 

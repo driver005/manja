@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/driver005/manja/extensions/customobjects"
 	"github.com/driver005/manja/internal/extensionhost"
 	"github.com/driver005/manja/internal/store"
 	webapp "github.com/driver005/manja/internal/web"
@@ -75,7 +76,7 @@ func TestExtensionPlatformV2(t *testing.T) {
 	st := store.New(pool)
 	host := extensionhost.NewHost(st)
 	host.SetSecretKey("platform-test-key")
-	registry, err := extension.NewRegistry([]extension.Extension{platformDemoExtension{}}, host.Deps())
+	registry, err := extension.NewRegistry([]extension.Extension{platformDemoExtension{}, customobjects.New()}, host.Deps())
 	if err != nil {
 		t.Fatalf("build registry: %v", err)
 	}
@@ -220,6 +221,68 @@ func TestExtensionPlatformV2(t *testing.T) {
 		t.Fatalf("create linked task: %v", err)
 	}
 
+	// RecordWriter updates core records partially, validates fields and relations,
+	// and archives records using workspace-scoped core semantics.
+	updatedRecord, err := host.UpdateRecord(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordCompany, companyID, map[string]any{
+		"name": "Isolation Labs HQ", "industry": "Research", "employees": float64(42),
+		"custom_fields": map[string]any{"tier": "gold"},
+	})
+	if err != nil {
+		t.Fatalf("update company record: %v", err)
+	}
+	if updatedRecord.Title != "Isolation Labs HQ" || updatedRecord.Fields["domain"] != "isolation.test" ||
+		updatedRecord.Fields["employees"] != 42 || updatedRecord.Fields["industry"] != "Research" {
+		t.Fatalf("updated company record = %+v", updatedRecord)
+	}
+	if custom, ok := updatedRecord.Fields["custom_fields"].(map[string]any); !ok || custom["tier"] != "gold" {
+		t.Fatalf("updated company custom fields = %#v", updatedRecord.Fields["custom_fields"])
+	}
+	if _, err := host.UpdateRecord(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordCompany, companyID, map[string]any{"bogus": true}); !errors.Is(err, extension.ErrInvalidInput) {
+		t.Fatalf("invalid company field err = %v, want invalid input", err)
+	}
+	if _, err := host.UpdateRecord(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordCompany, "not-a-uuid", map[string]any{"name": "Missing"}); !errors.Is(err, extension.ErrNotFound) {
+		t.Fatalf("invalid company id err = %v, want not found", err)
+	}
+	personID, err := st.CreatePerson(ctx, identity.Workspace.ID, identity.User.ID, store.PersonInput{
+		FirstName: "Ada", LastName: "Lovelace", Email: "ada@isolation.test", CompanyID: companyID,
+	})
+	if err != nil {
+		t.Fatalf("create person: %v", err)
+	}
+	updatedPerson, err := host.UpdateRecord(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordPerson, personID, map[string]any{
+		"job_title": "CTO",
+	})
+	if err != nil {
+		t.Fatalf("update person record: %v", err)
+	}
+	if updatedPerson.Fields["job_title"] != "CTO" || updatedPerson.Fields["first_name"] != "Ada" ||
+		updatedPerson.Fields["company_id"] != companyID {
+		t.Fatalf("updated person record = %+v", updatedPerson)
+	}
+	stages, err := st.ListStages(ctx, identity.Workspace.ID)
+	if err != nil || len(stages) == 0 {
+		t.Fatalf("list stages = %d err=%v", len(stages), err)
+	}
+	opportunityID, err := st.CreateOpportunity(ctx, identity.Workspace.ID, identity.User.ID, store.OpportunityInput{
+		Name: "Expansion", CompanyID: companyID, ContactID: personID, StageID: stages[0].ID, Amount: 500, Currency: "USD",
+	})
+	if err != nil {
+		t.Fatalf("create opportunity: %v", err)
+	}
+	updatedOpportunity, err := host.UpdateRecord(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordOpportunity, opportunityID, map[string]any{
+		"amount": 1250.5, "close_date": "2026-12-31", "owner_id": identity.User.ID,
+	})
+	if err != nil {
+		t.Fatalf("update opportunity record: %v", err)
+	}
+	if updatedOpportunity.Fields["amount"] != 1250.5 || updatedOpportunity.Fields["close_date"] != "2026-12-31" ||
+		updatedOpportunity.Fields["owner_id"] != identity.User.ID || updatedOpportunity.Fields["name"] != "Expansion" {
+		t.Fatalf("updated opportunity record = %+v", updatedOpportunity)
+	}
+	if _, err := host.UpdateRecord(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordOpportunity, opportunityID, map[string]any{"stage_id": "00000000-0000-0000-0000-000000000000"}); !errors.Is(err, extension.ErrInvalidInput) {
+		t.Fatalf("invalid stage err = %v, want invalid input", err)
+	}
+
 	// A second workspace cannot reach the first workspace's records, settings,
 	// secrets, or public enablement overrides.
 	otherClient := newHTTPClient(t)
@@ -236,6 +299,111 @@ func TestExtensionPlatformV2(t *testing.T) {
 	}
 	if _, found, err := host.GetSecret(ctx, other.Workspace.ID, "platform-demo", "api-key"); err != nil || found {
 		t.Fatalf("other workspace secret found=%v err=%v", found, err)
+	}
+
+	if _, err := host.UpdateRecord(ctx, other.Workspace.ID, other.User.ID, extension.RecordCompany, companyID, map[string]any{"name": "Intrusion"}); !errors.Is(err, extension.ErrNotFound) {
+		t.Fatalf("cross-workspace update err = %v, want not found", err)
+	}
+	if err := host.DeleteRecord(ctx, other.Workspace.ID, other.User.ID, extension.RecordCompany, companyID); !errors.Is(err, extension.ErrNotFound) {
+		t.Fatalf("cross-workspace delete err = %v, want not found", err)
+	}
+	if err := host.DeleteRecord(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordPerson, personID); err != nil {
+		t.Fatalf("delete person record: %v", err)
+	}
+	if _, err := host.GetRecord(ctx, identity.Workspace.ID, extension.RecordPerson, personID); err == nil {
+		t.Fatal("archived person still readable")
+	}
+	if err := host.DeleteRecord(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordOpportunity, opportunityID); err != nil {
+		t.Fatalf("delete opportunity record: %v", err)
+	}
+	if _, err := host.GetRecord(ctx, identity.Workspace.ID, extension.RecordOpportunity, opportunityID); err == nil {
+		t.Fatal("archived opportunity still readable")
+	}
+	tempCompanyID, err := st.CreateCompany(ctx, identity.Workspace.ID, identity.User.ID, store.CompanyInput{Name: "Temp Co"})
+	if err != nil {
+		t.Fatalf("create temp company: %v", err)
+	}
+	if err := host.DeleteRecord(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordCompany, tempCompanyID); err != nil {
+		t.Fatalf("delete company record: %v", err)
+	}
+	if _, err := host.GetRecord(ctx, identity.Workspace.ID, extension.RecordCompany, tempCompanyID); err == nil {
+		t.Fatal("archived company still readable")
+	}
+	if err := host.DeleteRecord(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordCompany, tempCompanyID); !errors.Is(err, extension.ErrNotFound) {
+		t.Fatalf("repeat delete err = %v, want not found", err)
+	}
+
+	// Custom objects service reads metadata and validates records against field
+	// definitions, scoping objects and records by workspace.
+	var objectID string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO ext_custom_objects.objects (workspace_id, name, slug)
+		VALUES ($1, 'Service tickets', 'service-tickets') RETURNING id::text`, identity.Workspace.ID).Scan(&objectID); err != nil {
+		t.Fatalf("insert custom object: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO ext_custom_objects.fields (workspace_id, object_id, name, field_key, field_type, options, required, position)
+		VALUES
+		  ($1, $2, 'Status', 'status', 'select', '["Open","Done"]'::jsonb, true, 0),
+		  ($1, $2, 'Summary', 'summary', 'text', '[]'::jsonb, true, 1),
+		  ($1, $2, 'Cost', 'cost', 'number', '[]'::jsonb, false, 2),
+		  ($1, $2, 'Urgent', 'urgent', 'checkbox', '[]'::jsonb, false, 3),
+		  ($1, $2, 'Due', 'due', 'date', '[]'::jsonb, false, 4)`,
+		identity.Workspace.ID, objectID); err != nil {
+		t.Fatalf("insert custom fields: %v", err)
+	}
+	customObjects, err := host.ListCustomObjects(ctx, identity.Workspace.ID)
+	if err != nil || len(customObjects) != 1 || customObjects[0].Slug != "service-tickets" || len(customObjects[0].Fields) != 5 {
+		t.Fatalf("ListCustomObjects = %+v err=%v", customObjects, err)
+	}
+	if otherObjects, err := host.ListCustomObjects(ctx, other.Workspace.ID); err != nil || len(otherObjects) != 0 {
+		t.Fatalf("other workspace ListCustomObjects = %+v err=%v", otherObjects, err)
+	}
+	customRecord, err := host.CreateCustomObjectRecord(ctx, identity.Workspace.ID, "service-tickets", map[string]any{
+		"status": "Open", "summary": "Printer jam", "cost": "12.5", "urgent": true, "due": "2026-01-15",
+	})
+	if err != nil {
+		t.Fatalf("CreateCustomObjectRecord: %v", err)
+	}
+	if customRecord.Data["status"] != "Open" || customRecord.Data["summary"] != "Printer jam" ||
+		customRecord.Data["cost"] != 12.5 || customRecord.Data["urgent"] != true || customRecord.Data["due"] != "2026-01-15" {
+		t.Fatalf("custom record = %+v", customRecord)
+	}
+	for _, invalid := range []map[string]any{
+		{"summary": "Missing status"},
+		{"status": "Invalid", "summary": "Bad select"},
+		{"status": "Open", "summary": "Bad extra", "extra": "x"},
+		{"status": "Open", "summary": "Bad date", "due": "01/15/2026"},
+		{"status": "Open", "summary": "Bad cost", "cost": "lots"},
+	} {
+		if _, err := host.CreateCustomObjectRecord(ctx, identity.Workspace.ID, objectID, invalid); !errors.Is(err, extension.ErrInvalidInput) {
+			t.Fatalf("invalid custom record %+v err = %v, want invalid input", invalid, err)
+		}
+	}
+	customRecord, err = host.UpdateCustomObjectRecord(ctx, identity.Workspace.ID, "service-tickets", customRecord.ID, map[string]any{
+		"status": "Done",
+	})
+	if err != nil {
+		t.Fatalf("UpdateCustomObjectRecord: %v", err)
+	}
+	if customRecord.Data["status"] != "Done" || customRecord.Data["summary"] != "Printer jam" {
+		t.Fatalf("updated custom record = %+v", customRecord)
+	}
+	customRecords, err := host.ListCustomObjectRecords(ctx, identity.Workspace.ID, "service-tickets", 1)
+	if err != nil || len(customRecords) != 1 || customRecords[0].ID != customRecord.ID {
+		t.Fatalf("ListCustomObjectRecords = %+v err=%v", customRecords, err)
+	}
+	if _, err := host.GetCustomObjectRecord(ctx, other.Workspace.ID, "service-tickets", customRecord.ID); !errors.Is(err, extension.ErrNotFound) {
+		t.Fatalf("cross-workspace custom record err = %v, want not found", err)
+	}
+	if _, err := host.CreateCustomObjectRecord(ctx, other.Workspace.ID, "service-tickets", map[string]any{}); !errors.Is(err, extension.ErrNotFound) {
+		t.Fatalf("cross-workspace custom object create err = %v, want not found", err)
+	}
+	if err := host.DeleteCustomObjectRecord(ctx, identity.Workspace.ID, "service-tickets", customRecord.ID); err != nil {
+		t.Fatalf("DeleteCustomObjectRecord: %v", err)
+	}
+	if err := host.DeleteCustomObjectRecord(ctx, identity.Workspace.ID, "service-tickets", customRecord.ID); !errors.Is(err, extension.ErrNotFound) {
+		t.Fatalf("repeat DeleteCustomObjectRecord err = %v, want not found", err)
 	}
 
 	// Enablement can be checked without a session (used by public API routes).

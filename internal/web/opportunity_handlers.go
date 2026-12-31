@@ -50,6 +50,15 @@ func (s *Server) opportunitiesIndex(w http.ResponseWriter, r *http.Request) {
 			month = parsed
 		}
 	}
+	page := s.page(r, "Opportunities", "opportunities")
+	savedView := s.attachSavedViews(r, &page, "opportunity", "/opportunities")
+	var filters savedViewFilters
+	if savedView != nil {
+		filters = parseSavedViewFilters(savedView.Filters)
+		if search == "" {
+			search = savedView.Search
+		}
+	}
 	stages, err := s.store.ListStages(r.Context(), ws)
 	if err != nil {
 		s.handleStoreError(w, r, err)
@@ -59,6 +68,10 @@ func (s *Server) opportunitiesIndex(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.handleStoreError(w, r, err)
 		return
+	}
+	if savedView != nil {
+		opportunities = filterOpportunitiesBySavedView(opportunities, filters)
+		sortOpportunitiesBySavedView(opportunities, savedView.Sort)
 	}
 
 	var totalValue float64
@@ -75,7 +88,7 @@ func (s *Server) opportunitiesIndex(w http.ResponseWriter, r *http.Request) {
 	}
 
 	data := OpportunitiesPage{
-		Page:          s.page(r, "Opportunities", "opportunities"),
+		Page:          page,
 		Opportunities: opportunities,
 		Columns:       columns,
 		Stages:        stages,

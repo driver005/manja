@@ -46,10 +46,12 @@ func TestRegistrationContract(t *testing.T) {
 	}
 	routes := registry.Routes()
 	wantRoutes := map[string]bool{
-		"GET /":        true,
-		"POST /create": true,
-		"POST /toggle": true,
-		"POST /delete": true,
+		"GET /":          true,
+		"GET /edit/{id}": true,
+		"POST /create":   true,
+		"POST /update":   true,
+		"POST /toggle":   true,
+		"POST /delete":   true,
 	}
 	if len(routes) != len(wantRoutes) {
 		t.Fatalf("routes = %+v", routes)
@@ -61,13 +63,16 @@ func TestRegistrationContract(t *testing.T) {
 		}
 	}
 	migrations := registry.Migrations()
-	if len(migrations) != 1 || migrations[0].Name != "initial_schema" {
+	if len(migrations) != 2 || migrations[0].Name != "initial_schema" || migrations[1].Name != "002_allow_add_note_and_task" {
 		t.Fatalf("migrations = %+v", migrations)
 	}
 	for _, table := range []string{"workflow_rules", "workflow_executions"} {
 		if !strings.Contains(migrations[0].SQL, table) {
 			t.Fatalf("migration missing table %s", table)
 		}
+	}
+	if !strings.Contains(migrations[1].SQL, "add_note_and_task") {
+		t.Fatalf("second migration missing combined action: %+v", migrations[1])
 	}
 	handlers := registry.HandlersFor("opportunity.created")
 	if len(handlers) != 1 || handlers[0].ExtensionID != "workflows" || handlers[0].Handler == nil {

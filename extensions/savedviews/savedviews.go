@@ -44,6 +44,9 @@ func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 	if err := reg.AddMigration("001_create_saved_views", migrationSQL); err != nil {
 		return err
 	}
+	if err := reg.AddMigration("002_rich_filters", richFiltersMigrationSQL); err != nil {
+		return err
+	}
 	if err := reg.AddNavItem(extension.NavItem{
 		ID:    "saved-views",
 		Label: "Saved views",
@@ -54,8 +57,10 @@ func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 	}
 	routes := []extension.Route{
 		{Method: http.MethodGet, Path: "/", Handler: h.index},
+		{Method: http.MethodGet, Path: "/edit/{id}", Handler: h.edit},
 		{Method: http.MethodGet, Path: "/run/{id}", Handler: h.run},
 		{Method: http.MethodPost, Path: "/create", Handler: h.create},
+		{Method: http.MethodPost, Path: "/update/{id}", Handler: h.update},
 		{Method: http.MethodPost, Path: "/delete", Handler: h.delete},
 	}
 	for _, route := range routes {

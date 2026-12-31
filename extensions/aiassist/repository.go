@@ -31,6 +31,15 @@ CREATE TABLE aiassist_messages (
 );
 `
 
+const migrationReplySQL = `
+ALTER TABLE aiassist_messages
+    ADD COLUMN IF NOT EXISTS reply_to uuid;
+
+CREATE UNIQUE INDEX IF NOT EXISTS aiassist_messages_workspace_reply_to_idx
+    ON aiassist_messages (workspace_id, reply_to)
+    WHERE reply_to IS NOT NULL;
+`
+
 var (
 	// ErrNotFound is returned when a conversation is missing or not visible
 	// to the requesting user.
@@ -50,6 +59,7 @@ type Conversation struct {
 }
 
 // Message is one message in a conversation. Role is "user" or "assistant".
+// ReplyTo is set on assistant messages generated for a specific user message.
 type Message struct {
 	ID             string
 	ConversationID string
@@ -57,6 +67,7 @@ type Message struct {
 	OwnerID        string
 	Role           string
 	Content        string
+	ReplyTo        string
 	CreatedAt      time.Time
 }
 
@@ -66,8 +77,11 @@ type Message struct {
 type Repository interface {
 	ListConversations(ctx context.Context, workspaceID, userID string) ([]Conversation, error)
 	GetConversation(ctx context.Context, workspaceID, userID, id string) (Conversation, []Message, error)
+	GetConversationByID(ctx context.Context, workspaceID, id string) (Conversation, []Message, error)
 	CreateConversation(ctx context.Context, workspaceID, userID, title string) (Conversation, error)
 	AddMessage(ctx context.Context, workspaceID, userID, conversationID, role, content string) (Message, error)
+	ReplyExists(ctx context.Context, workspaceID, userMessageID string) (bool, error)
+	AddReplyMessage(ctx context.Context, workspaceID, conversationID, replyTo, content string) (Message, bool, error)
 	DeleteConversation(ctx context.Context, workspaceID, userID, id string) (bool, error)
 }
 
@@ -88,7 +102,8 @@ const (
 	created_at, updated_at`
 
 	messageColumns = `
-	id::text, conversation_id::text, workspace_id::text, COALESCE(owner_id::text, ''), role, content, created_at`
+	id::text, conversation_id::text, workspace_id::text, COALESCE(owner_id::text, ''), role, content,
+	COALESCE(reply_to::text, ''), created_at`
 )
 
 const conversationVisibility = "workspace_id = $1::uuid AND (owner_id = $2::uuid OR owner_id IS NULL)"
@@ -106,7 +121,7 @@ func scanMessage(row interface{ Scan(dest ...any) error }) (Message, error) {
 	var msg Message
 	err := row.Scan(
 		&msg.ID, &msg.ConversationID, &msg.WorkspaceID, &msg.OwnerID,
-		&msg.Role, &msg.Content, &msg.CreatedAt,
+		&msg.Role, &msg.Content, &msg.ReplyTo, &msg.CreatedAt,
 	)
 	return msg, err
 }
@@ -150,7 +165,28 @@ func (r *SQLRepository) GetConversation(ctx context.Context, workspaceID, userID
 	if err != nil {
 		return Conversation{}, nil, err
 	}
-	messages, err := r.listMessages(ctx, id)
+	messages, err := r.listMessages(ctx, workspaceID, id)
+	if err != nil {
+		return Conversation{}, nil, err
+	}
+	return conv, messages, nil
+}
+
+// GetConversationByID loads a conversation and its messages scoped only by
+// workspace. It is used by background jobs that have no session user.
+func (r *SQLRepository) GetConversationByID(ctx context.Context, workspaceID, id string) (Conversation, []Message, error) {
+	row := r.storage.QueryRow(ctx, `
+		SELECT `+conversationColumns+`
+		FROM ext_aiassist.aiassist_conversations
+		WHERE workspace_id = $1::uuid AND id::text = $2`, workspaceID, id)
+	conv, err := scanConversation(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Conversation{}, nil, ErrNotFound
+	}
+	if err != nil {
+		return Conversation{}, nil, err
+	}
+	messages, err := r.listMessages(ctx, workspaceID, id)
 	if err != nil {
 		return Conversation{}, nil, err
 	}
@@ -192,6 +228,41 @@ func (r *SQLRepository) AddMessage(ctx context.Context, workspaceID, userID, con
 	return msg, nil
 }
 
+// ReplyExists reports whether an assistant reply already targets userMessageID
+// in the workspace.
+func (r *SQLRepository) ReplyExists(ctx context.Context, workspaceID, userMessageID string) (bool, error) {
+	var exists bool
+	err := r.storage.QueryRow(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM ext_aiassist.aiassist_messages
+			WHERE workspace_id = $1::uuid AND reply_to = $2::uuid
+		)`, workspaceID, userMessageID).Scan(&exists)
+	if err != nil {
+		return false, err
+	}
+	return exists, nil
+}
+
+// AddReplyMessage inserts an assistant reply exactly once for replyTo. The
+// partial unique index on (workspace_id, reply_to) makes the insert idempotent.
+func (r *SQLRepository) AddReplyMessage(ctx context.Context, workspaceID, conversationID, replyTo, content string) (Message, bool, error) {
+	row := r.storage.QueryRow(ctx, `
+		INSERT INTO ext_aiassist.aiassist_messages (conversation_id, workspace_id, owner_id, role, content, reply_to)
+		SELECT c.id, c.workspace_id, c.owner_id, 'assistant', $3, $4::uuid
+		FROM ext_aiassist.aiassist_conversations c
+		WHERE c.workspace_id = $1::uuid AND c.id = $2::uuid
+		ON CONFLICT DO NOTHING
+		RETURNING `+messageColumns, workspaceID, conversationID, content, replyTo)
+	msg, err := scanMessage(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Message{}, false, nil
+	}
+	if err != nil {
+		return Message{}, false, err
+	}
+	return msg, true, nil
+}
+
 // DeleteConversation removes a conversation (and its messages via the
 // foreign key cascade) when it is visible to the user.
 func (r *SQLRepository) DeleteConversation(ctx context.Context, workspaceID, userID, id string) (bool, error) {
@@ -205,12 +276,12 @@ func (r *SQLRepository) DeleteConversation(ctx context.Context, workspaceID, use
 	return tag.RowsAffected() > 0, nil
 }
 
-func (r *SQLRepository) listMessages(ctx context.Context, conversationID string) ([]Message, error) {
+func (r *SQLRepository) listMessages(ctx context.Context, workspaceID, conversationID string) ([]Message, error) {
 	rows, err := r.storage.Query(ctx, `
 		SELECT `+messageColumns+`
 		FROM ext_aiassist.aiassist_messages
-		WHERE conversation_id = $1::uuid
-		ORDER BY created_at, id`, conversationID)
+		WHERE workspace_id = $1::uuid AND conversation_id = $2::uuid
+		ORDER BY created_at, id`, workspaceID, conversationID)
 	if err != nil {
 		return nil, err
 	}

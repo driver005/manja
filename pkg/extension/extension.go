@@ -53,6 +53,8 @@ type Deps struct {
 	Opportunities OpportunityReader
 	Notes         NoteWriter
 	Records       RecordService
+	RecordWriter  RecordWriter
+	CustomObjects CustomObjectService
 	Jobs          JobQueue
 	Settings      SettingStore
 	Secrets       SecretStore

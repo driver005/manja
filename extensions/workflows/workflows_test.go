@@ -33,6 +33,33 @@ type fakeRepo struct {
 	recordExecutionErr error
 }
 
+func (f *fakeRepo) GetRule(_ context.Context, workspaceID, id string) (Rule, error) {
+	for _, rule := range f.rules {
+		if rule.WorkspaceID == workspaceID && rule.ID == id {
+			return rule, nil
+		}
+	}
+	return Rule{}, ErrRuleNotFound
+}
+
+func (f *fakeRepo) UpdateRule(_ context.Context, workspaceID, id string, input RuleInput) (bool, error) {
+	if err := ValidateRuleInput(input); err != nil {
+		return false, err
+	}
+	for index := range f.rules {
+		if f.rules[index].WorkspaceID == workspaceID && f.rules[index].ID == id {
+			f.rules[index].Name = strings.TrimSpace(input.Name)
+			f.rules[index].EventName = input.EventName
+			f.rules[index].Condition = input.Condition
+			f.rules[index].ActionType = input.ActionType
+			f.rules[index].ActionConfig = input.ActionConfig
+			f.rules[index].Enabled = input.Enabled
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (f *fakeRepo) ListRules(_ context.Context, workspaceID string) ([]Rule, error) {
 	f.lastListWorkspace = workspaceID
 	if f.listErr != nil {
@@ -135,6 +162,19 @@ func (f *fakeRepo) RecordExecution(_ context.Context, execution Execution) error
 	}
 	f.executions = append(f.executions, execution)
 	return nil
+}
+
+func (f *fakeRepo) ListRecentExecutionsForRule(_ context.Context, workspaceID, ruleID string, limit int) ([]Execution, error) {
+	result := make([]Execution, 0)
+	for _, execution := range f.executions {
+		if execution.WorkspaceID == workspaceID && execution.RuleID == ruleID {
+			result = append(result, execution)
+		}
+	}
+	if limit > 0 && len(result) > limit {
+		result = result[:limit]
+	}
+	return result, nil
 }
 
 func (f *fakeRepo) ListRecentExecutions(_ context.Context, workspaceID string, limit int) ([]Execution, error) {
@@ -650,3 +690,202 @@ func TestEventHandlerValidatesConfigAndHandlesRepoErrors(t *testing.T) {
 		t.Fatal("event without workspace returned nil error")
 	}
 }
+
+func TestEditAndUpdateValidationScopeAndCSRF(t *testing.T) {
+	repo := &fakeRepo{rules: []Rule{
+		{
+			ID: "r1", WorkspaceID: "ws-1", Name: "Original", EventName: EventStageChanged,
+			Condition:  Condition{OnlyWonStage: true, StageNameIn: []string{"Won"}},
+			ActionType: ActionAddNote, ActionConfig: ActionConfig{Body: "Original <note>"},
+			Enabled: true,
+		},
+		{
+			ID: "r2", WorkspaceID: "ws-2", Name: "Other", EventName: EventStageChanged,
+			ActionType: ActionAddNote, ActionConfig: ActionConfig{Body: "Other"}, Enabled: true,
+		},
+	}}
+	h := newHTTPHandlers(repo, nil)
+
+	renderer := &fakePageRenderer{}
+	req := testRequest(http.MethodGet, "/ext/workflows/edit/r1", "ws-1", "csrf", nil)
+	req.SetPathValue("id", "r1")
+	req = req.WithContext(extension.WithPageRenderer(req.Context(), renderer))
+	rec := httptest.NewRecorder()
+	h.edit(rec, req)
+	if rec.Code != http.StatusOK || !renderer.called {
+		t.Fatalf("edit status=%d called=%v", rec.Code, renderer.called)
+	}
+	body := string(renderer.page.Body)
+	for _, want := range []string{
+		`action="/ext/workflows/update"`, `name="id" value="r1"`,
+		`value="Original"`, `Original &lt;note&gt;`, `value="Won"`, `name="enabled"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("edit page missing %q", want)
+		}
+	}
+	if strings.Contains(body, "Original <note>") {
+		t.Fatal("edit page rendered unescaped action content")
+	}
+
+	crossReq := testRequest(http.MethodGet, "/ext/workflows/edit/r2", "ws-1", "csrf", nil)
+	crossReq.SetPathValue("id", "r2")
+	crossRec := httptest.NewRecorder()
+	h.edit(crossRec, crossReq)
+	if crossRec.Code != http.StatusNotFound {
+		t.Fatalf("cross-workspace edit status = %d, want 404", crossRec.Code)
+	}
+
+	updateForm := url.Values{
+		"csrf_token": {"csrf"}, "id": {"r1"}, "name": {"Updated"},
+		"event_name": {"opportunity.updated"}, "action_type": {ActionAddNoteAndTask},
+		"body": {"New {{record_title}}"}, "title": {"Task for {{record_title}}"},
+		"description": {"At {{stage_name}}"}, "due_days": {"2"},
+		"amount_gte": {"1000"}, "stage_name_in": {"Won, Closed Won"},
+		"payload_field": {"is_won"}, "payload_value": {"true"},
+		"enabled_present": {"1"},
+	}
+	badCSRF := testRequest(http.MethodPost, "/ext/workflows/update", "ws-1", "csrf", url.Values{
+		"csrf_token": {"wrong"}, "id": {"r1"}, "name": {"Hacked"},
+	})
+	rec = httptest.NewRecorder()
+	h.update(rec, badCSRF)
+	if rec.Code != http.StatusBadRequest || repo.rules[0].Name != "Original" {
+		t.Fatalf("update bad CSRF status=%d name=%q", rec.Code, repo.rules[0].Name)
+	}
+
+	invalid := testRequest(http.MethodPost, "/ext/workflows/update", "ws-1", "csrf", url.Values{
+		"csrf_token": {"csrf"}, "id": {"r1"}, "name": {"Broken"},
+		"event_name": {"opportunity.updated"}, "action_type": {ActionAddNoteAndTask},
+		"body": {"note"},
+	})
+	rec = httptest.NewRecorder()
+	h.update(rec, invalid)
+	loc, _ := url.Parse(rec.Header().Get("Location"))
+	if rec.Code != http.StatusSeeOther || !strings.Contains(loc.Query().Get("flash"), "Could not update workflow") {
+		t.Fatalf("invalid update status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	if repo.rules[0].Name != "Original" {
+		t.Fatal("invalid update mutated rule")
+	}
+
+	cross := testRequest(http.MethodPost, "/ext/workflows/update", "ws-1", "csrf", url.Values{
+		"csrf_token": {"csrf"}, "id": {"r2"}, "name": {"Stolen"},
+		"event_name": {"opportunity.updated"}, "action_type": {ActionAddNote},
+		"body": {"note"},
+	})
+	rec = httptest.NewRecorder()
+	h.update(rec, cross)
+	loc, _ = url.Parse(rec.Header().Get("Location"))
+	if rec.Code != http.StatusSeeOther || loc.Query().Get("flash") != "Workflow not found." {
+		t.Fatalf("cross update status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	if repo.rules[1].Name != "Other" {
+		t.Fatal("cross-workspace update mutated rule")
+	}
+
+	ok := testRequest(http.MethodPost, "/ext/workflows/update", "ws-1", "csrf", updateForm)
+	rec = httptest.NewRecorder()
+	h.update(rec, ok)
+	loc, _ = url.Parse(rec.Header().Get("Location"))
+	if rec.Code != http.StatusSeeOther || loc.Query().Get("flash") != "Workflow updated." {
+		t.Fatalf("update status=%d location=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	updated := repo.rules[0]
+	// enabled_present is set but enabled is omitted, so the rule is disabled.
+	if updated.Name != "Updated" || updated.EventName != "opportunity.updated" || updated.ActionType != ActionAddNoteAndTask || updated.Enabled {
+		t.Fatalf("updated rule = %+v", updated)
+	}
+	if updated.Condition.AmountGTE == nil || *updated.Condition.AmountGTE != 1000 || len(updated.Condition.StageNameIn) != 2 || updated.Condition.PayloadEquals["is_won"] != "true" {
+		t.Fatalf("updated condition = %+v", updated.Condition)
+	}
+	if updated.ActionConfig.Title != "Task for {{record_title}}" || updated.ActionConfig.DueDays != 2 {
+		t.Fatalf("updated config = %+v", updated.ActionConfig)
+	}
+}
+
+func TestIndexFiltersExecutionsByRuleAndWorkspace(t *testing.T) {
+	repo := &fakeRepo{
+		rules: []Rule{
+			{ID: "r1", WorkspaceID: "ws-1", Name: "One", EventName: "company.created", ActionType: ActionAddNote, ActionConfig: ActionConfig{Body: "x"}, Enabled: true},
+			{ID: "r2", WorkspaceID: "ws-1", Name: "Two", EventName: "company.created", ActionType: ActionAddNote, ActionConfig: ActionConfig{Body: "x"}, Enabled: true},
+		},
+		executions: []Execution{
+			{WorkspaceID: "ws-1", RuleID: "r1", RuleName: "One", EventID: 1, EventName: "company.created", Status: StatusSuccess, CreatedAt: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)},
+			{WorkspaceID: "ws-1", RuleID: "r2", RuleName: "Two", EventID: 2, EventName: "company.created", Status: StatusError, ErrorMessage: "boom", CreatedAt: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)},
+			{WorkspaceID: "ws-2", RuleID: "r1", RuleName: "Other", EventID: 3, EventName: "company.created", Status: StatusSuccess, CreatedAt: time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)},
+		},
+	}
+	h := newHTTPHandlers(repo, nil)
+	renderer := &fakePageRenderer{}
+	req := testRequest(http.MethodGet, "/ext/workflows?rule=r2", "ws-1", "csrf", nil)
+	req = req.WithContext(extension.WithPageRenderer(req.Context(), renderer))
+	rec := httptest.NewRecorder()
+	h.index(rec, req)
+	if rec.Code != http.StatusOK || !renderer.called {
+		t.Fatalf("index status=%d called=%v", rec.Code, renderer.called)
+	}
+	body := string(renderer.page.Body)
+	if !strings.Contains(body, "Two") || !strings.Contains(body, "boom") || !strings.Contains(body, `name="rule"`) {
+		t.Fatalf("filtered executions page missing expected content")
+	}
+	if strings.Contains(body, "Other") {
+		t.Fatal("cross-workspace execution leaked into page")
+	}
+	if strings.Contains(body, "One") && strings.Contains(body, "2026-01-01 00:00") {
+		t.Fatal("unfiltered rule execution appeared for rule filter")
+	}
+}
+
+func TestEventHandlerCombinedActionInterpolatesAndIsolatesFailures(t *testing.T) {
+	repo := &fakeRepo{rules: []Rule{{
+		ID: "rule-combined", WorkspaceID: "ws-1", Name: "Combined",
+		EventName:  EventStageChanged,
+		Condition:  Condition{AmountGTE: floatPtr(1000), StageNameIn: []string{"Won"}},
+		ActionType: ActionAddNoteAndTask,
+		ActionConfig: ActionConfig{
+			Body: "{{record_title}} moved to {{stage_name}}", Title: "Follow up on {{record_title}}",
+			Description: "Event {{event_name}}", DueDays: 2,
+		},
+		Enabled: true,
+	}}}
+	records := &fakeRecords{}
+	fixedNow := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+	handler := newEventHandler(repo, records, func() time.Time { return fixedNow })
+	event := extension.Event{
+		ID: 88, Name: EventStageChanged, WorkspaceID: "ws-1", ActorID: "user-1",
+		EntityType: "opportunity", EntityID: "opp-1",
+		Payload: map[string]any{"name": "Acme renewal", "amount": 2500.0, "to_stage_name": "Won", "is_won": true},
+	}
+	if err := handler(context.Background(), event); err != nil {
+		t.Fatalf("handler error: %v", err)
+	}
+	if len(records.notes) != 1 || len(records.tasks) != 1 {
+		t.Fatalf("combined action calls notes=%d tasks=%d", len(records.notes), len(records.tasks))
+	}
+	if records.notes[0].body != "Acme renewal moved to Won" || records.notes[0].key != "workflow:rule-combined:88:note" {
+		t.Fatalf("note call = %+v", records.notes[0])
+	}
+	if records.tasks[0].input.Title != "Follow up on Acme renewal" || records.tasks[0].input.Description != "Event opportunity.stage_changed" {
+		t.Fatalf("task call = %+v", records.tasks[0].input)
+	}
+	if len(repo.executions) != 1 || repo.executions[0].Status != StatusSuccess {
+		t.Fatalf("executions = %+v", repo.executions)
+	}
+
+	// Note failure does not prevent task creation, and execution is marked error.
+	repo2 := &fakeRepo{rules: repo.rules}
+	records2 := &fakeRecords{failBody: "Acme renewal moved to Won"}
+	handler2 := newEventHandler(repo2, records2, func() time.Time { return fixedNow })
+	if err := handler2(context.Background(), event); err == nil || !strings.Contains(err.Error(), "note failed") {
+		t.Fatalf("combined partial failure error = %v", err)
+	}
+	if len(records2.notes) != 1 || len(records2.tasks) != 1 {
+		t.Fatalf("partial failure calls notes=%d tasks=%d", len(records2.notes), len(records2.tasks))
+	}
+	if len(repo2.executions) != 1 || repo2.executions[0].Status != StatusError || !strings.Contains(repo2.executions[0].ErrorMessage, "note failed") {
+		t.Fatalf("partial failure executions = %+v", repo2.executions)
+	}
+}
+
+func floatPtr(value float64) *float64 { return &value }

@@ -8,37 +8,40 @@ Status values: **Available** · **Partial** · **Not yet**
 | --- | --- | --- | --- |
 | Core records | Companies, people, opportunities | Available | Full create, edit, archive, search, sort, relations, activity |
 | Custom data | Custom fields on records | Available | Text, number, date, checkbox, dropdown on companies, people, opportunities; add/delete in Settings |
-| Custom data | Custom objects, field-level permissions | Not yet | Standard objects only |
+| Custom data | Custom objects, field-level permissions | Partial | `custom-objects` extension defines objects, typed fields, and records; field-level permissions and global search/nav integration are not yet built |
 | Pipeline | Stages and drag-and-drop Kanban | Available | Add stages, move deals by drag or detail form, stage-change activity |
 | Views | Table, board, calendar | Available | Opportunity calendar places deals by expected close date |
-| Views | Saved views, filter builder, grouping, sorting presets | Not yet | List search and fixed sorts only |
+| Views | Saved views, filter builder, grouping, sorting presets | Partial | `saved-views` extension saves per-user/shared structured filters, sorts, edit/delete, and run pages; active views can be applied directly on the company, people, and opportunity list pages via `?saved_view=<id>`. No grouping or inline filter builder on core list pages |
 | Notes and tasks | Notes, tasks, activity timeline | Available | Per-record notes/activity, linked tasks with due dates and overdue highlight |
 | Import / export | CSV import and export | Partial | Additive CSV import/export for core built-ins; no update mode, custom fields, or history |
 | Search | Global search | Available | `Ctrl/Cmd+K` command palette with HTMX live results across core records |
-| Automation | Workflows, triggers, actions | Partial | Compiled extensions can subscribe to durable domain events and call narrow host services; no no-code workflow builder |
-| Extensibility | Apps, SDK, custom UI | Partial | Compile-time Go extension API with dashboard widgets, nav items, gated HTTP routes, workspace toggles, and event outbox; see `docs/EXTENSIONS.md` |
+| Automation | Workflows, triggers, actions | Partial | `workflows` extension provides a no-code rule builder over emitted domain events with conditions (`only_won_stage`, `payload_equals`, `amount_gte`/`amount_lte`, `stage_name_in`), actions (`add_note`, `create_task`, `add_note_and_task`), placeholders, edit/toggle/delete, and per-rule execution history. No scheduled or custom-code actions |
+| Extensibility | Apps, SDK, custom UI | Partial | Compile-time Go extension API v2 with isolated `ext_<id>` schemas, forward-only migrations, durable idempotent jobs, workspace settings, encrypted write-only secrets, host-rendered pages, public routes, record mutations, custom-object access, and enablement checks; see `docs/EXTENSIONS.md` |
 | Communication | Email, calendar, messaging sync | Not yet | No mailbox or calendar provider integrations |
-| AI | Agents, chats, record enrichment | Not yet | No AI features |
-| Collaboration | Multiple users, invitations, roles, permissions | Partial | Data model supports memberships/roles, but UI and invitations are single-owner only |
-| API | REST/GraphQL API, API keys, webhooks | Not yet | Server-rendered app only |
+| AI | Agents, chats, record enrichment | Partial | `aiassist` extension provides workspace record Q&A chat, deterministic answers by default, optional OpenAI-compatible chat provider configured per workspace with encrypted API key, and durable async reply jobs with idempotent replies. No agents, tool use, or enrichment |
+| Collaboration | Multiple users, invitations, roles, permissions | Available | Owner/admin/member roles, hashed single-use email invitations with expiry and matching-email acceptance, team management UI, workspace switching, and server-side role enforcement on settings/team mutations. No email delivery (invite link is shown once at creation) |
+| API | REST/GraphQL API, API keys, webhooks | Partial | `api` extension: scoped personal access tokens with hashed storage, bearer-authenticated REST list/detail/update/archive for companies, people, opportunities, notes/tasks, and custom object record CRUD. `webhooks` extension: signed outbound delivery through durable jobs with retries and SSRF protection. No GraphQL, and no update/delete for notes/tasks |
 | Enterprise | SSO, audit/compliance, billing | Not yet | Out of current scope |
 
 ## Recently closed gaps
 
+- **Extension platform v2** — isolated schemas, forward-only migrations, durable jobs, workspace settings, encrypted write-only secrets, host-rendered pages, public routes, record writer, and custom-object service.
+- **Built-in extensions** — saved views with structured filters, workflow rule builder with conditions/actions/history, custom objects, signed webhooks, scoped API tokens with REST CRUD, and AI assistant with optional provider and async jobs.
+- **Team access** — invitations, owner/admin/member role enforcement, team management UI, and workspace switching.
+- **Saved-view integration** — visible saved views appear on core company, people, and opportunity list pages and apply their search, sort, and structured filters.
 - **Custom fields** on standard records with typed inputs and per-workspace definitions.
 - **Calendar view** alongside board and table views.
 - **CSV import/export** with sample files, lookup resolution, and all-or-nothing validation.
-- **Global command search** backed by HTMX fragments, plus a daisyUI component foundation for future UI work.
-- **Extension system v1** — compiled Go extensions with widgets, navigation, gated routes, workspace toggles, host services, an idempotent note writer, and a durable event outbox with retry/backoff.
+- **Global command search** backed by HTMX fragments.
 
 ## Next priorities
 
-1. **Saved views and filter builder** — persist filter/sort/group presets per user and workspace across list views.
-2. **Team access** — member invitations, role enforcement (owner/admin/member), and workspace switching.
-3. **External API** — personal API tokens with scoped REST endpoints and signed outbound webhooks (reuse the outbox).
-4. **Workflow automation** — expose the event outbox through a no-code rule builder and host actions.
-5. **Extension v2** — record action slots, extension settings UI, and background job registration.
-6. **Email and calendar sync** — connect a mailbox and calendar, log interactions on records.
+1. **Communication sync** — connect a mailbox and calendar, log interactions on records.
+2. **Deeper custom objects** — field-level permissions, search/nav integration, and custom object views.
+3. **List-page filter builder** — inline structured filtering and grouping on core list pages, not only via saved views.
+4. **Webhook and workflow depth** — more event filters, actions, and webhook delivery visibility.
+5. **API depth** — note/task update/delete, pagination, and GraphQL if needed.
+6. **AI depth** — multi-turn context, tool use, and enrichment with provider configuration.
 
 ## Deliberate non-goals for now
 

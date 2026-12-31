@@ -12,8 +12,9 @@
 </div>
 {{end}}
 
-<form class="auth-form" method="post" action="/login" novalidate>
+<form class="auth-form" method="post" action="/login{{if .Next}}?next={{urlquery .Next}}{{end}}" novalidate>
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
   <div class="field">
     <label for="login-email">Work email</label>
     <div class="input-icon-wrap">
@@ -42,5 +43,5 @@
 </div>
 {{end}}
 
-<p class="auth-switch">New to Manja? <a href="/signup">Create a workspace</a></p>
+<p class="auth-switch">New to Manja? <a href="/signup{{if .Next}}?next={{urlquery .Next}}{{end}}">Create a workspace</a></p>
 {{end}}

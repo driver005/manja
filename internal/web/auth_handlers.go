@@ -4,12 +4,41 @@ import (
 	"errors"
 	"net/http"
 	"net/mail"
+	"net/url"
 	"strings"
 	"time"
 
 	"github.com/driver005/manja/internal/auth"
 	"github.com/driver005/manja/internal/store"
 )
+
+// safeNext returns a local path suitable for post-login redirects, or "" for
+// anything that could leave the site (absolute URLs, protocol-relative paths,
+// backslashes, or control characters).
+func safeNext(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") {
+		return ""
+	}
+	if strings.ContainsAny(raw, "\\\r\n\t") {
+		return ""
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Scheme != "" || parsed.Host != "" {
+		return ""
+	}
+	if !strings.HasPrefix(parsed.Path, "/") || strings.HasPrefix(parsed.Path, "//") {
+		return ""
+	}
+	return raw
+}
+
+func nextDestination(r *http.Request) string {
+	if next := safeNext(r.PostFormValue("next")); next != "" {
+		return next
+	}
+	return "/dashboard"
+}
 
 func (s *Server) setSession(w http.ResponseWriter, token string, expiresAtUnix int64) {
 	cookie := &http.Cookie{
@@ -43,8 +72,9 @@ func (s *Server) demoAvailable(r *http.Request) bool {
 }
 
 func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
+	next := safeNext(r.URL.Query().Get("next"))
 	if _, ok := authFrom(r); ok {
-		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+		http.Redirect(w, r, nextOrDashboard(next), http.StatusSeeOther)
 		return
 	}
 	data := AuthPage{
@@ -52,34 +82,44 @@ func (s *Server) loginPage(w http.ResponseWriter, r *http.Request) {
 		CSRFToken: s.csrfToken(w, r),
 		Flash:     r.URL.Query().Get("flash"),
 		ShowDemo:  s.demoAvailable(r),
+		Next:      next,
 	}
 	s.render(w, r, http.StatusOK, "login", data)
 }
 
-func (s *Server) renderLoginError(w http.ResponseWriter, r *http.Request, status int, email, message string) {
+func nextOrDashboard(next string) string {
+	if safeNext(next) != "" {
+		return next
+	}
+	return "/dashboard"
+}
+
+func (s *Server) renderLoginError(w http.ResponseWriter, r *http.Request, status int, email, message, next string) {
 	data := AuthPage{
 		Title:     "Sign in",
 		CSRFToken: s.csrfToken(w, r),
 		Error:     message,
 		Email:     email,
 		ShowDemo:  s.demoAvailable(r),
+		Next:      safeNext(next),
 	}
 	s.render(w, r, status, "login", data)
 }
 
 func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
+	next := safeNext(r.PostFormValue("next"))
 	if _, ok := authFrom(r); ok {
-		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+		http.Redirect(w, r, nextOrDashboard(next), http.StatusSeeOther)
 		return
 	}
 	if !s.validCSRF(w, r) {
-		s.renderLoginError(w, r, http.StatusBadRequest, "", "Your session expired. Refresh the page and try again.")
+		s.renderLoginError(w, r, http.StatusBadRequest, "", "Your session expired. Refresh the page and try again.", next)
 		return
 	}
 	email := strings.ToLower(clean(r.PostFormValue("email")))
 	password := r.PostFormValue("password")
 	if email == "" || password == "" {
-		s.renderLoginError(w, r, http.StatusUnprocessableEntity, email, "Enter your email and password.")
+		s.renderLoginError(w, r, http.StatusUnprocessableEntity, email, "Enter your email and password.", next)
 		return
 	}
 
@@ -89,7 +129,7 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil || !auth.VerifyPassword(password, passwordHash) {
-		s.renderLoginError(w, r, http.StatusUnauthorized, email, "Incorrect email or password.")
+		s.renderLoginError(w, r, http.StatusUnauthorized, email, "Incorrect email or password.", next)
 		return
 	}
 
@@ -99,23 +139,25 @@ func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setSession(w, token, session.ExpiresAt.Unix())
-	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+	http.Redirect(w, r, nextOrDashboard(next), http.StatusSeeOther)
 }
 
 func (s *Server) signupPage(w http.ResponseWriter, r *http.Request) {
+	next := safeNext(r.URL.Query().Get("next"))
 	if _, ok := authFrom(r); ok {
-		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+		http.Redirect(w, r, nextOrDashboard(next), http.StatusSeeOther)
 		return
 	}
 	data := AuthPage{
 		Title:     "Create your workspace",
 		CSRFToken: s.csrfToken(w, r),
 		IsSignup:  true,
+		Next:      next,
 	}
 	s.render(w, r, http.StatusOK, "signup", data)
 }
 
-func (s *Server) renderSignupError(w http.ResponseWriter, r *http.Request, status int, name, email, workspace, message string) {
+func (s *Server) renderSignupError(w http.ResponseWriter, r *http.Request, status int, name, email, workspace, message, next string) {
 	data := AuthPage{
 		Title:     "Create your workspace",
 		CSRFToken: s.csrfToken(w, r),
@@ -124,6 +166,7 @@ func (s *Server) renderSignupError(w http.ResponseWriter, r *http.Request, statu
 		Name:      name,
 		Email:     email,
 		Workspace: workspace,
+		Next:      safeNext(next),
 	}
 	s.render(w, r, status, "signup", data)
 }
@@ -138,12 +181,13 @@ func validEmail(value string) bool {
 }
 
 func (s *Server) signupPost(w http.ResponseWriter, r *http.Request) {
+	next := safeNext(r.PostFormValue("next"))
 	if _, ok := authFrom(r); ok {
-		http.Redirect(w, r, "/dashboard", http.StatusSeeOther)
+		http.Redirect(w, r, nextOrDashboard(next), http.StatusSeeOther)
 		return
 	}
 	if !s.validCSRF(w, r) {
-		s.renderSignupError(w, r, http.StatusBadRequest, "", "", "", "Your session expired. Refresh the page and try again.")
+		s.renderSignupError(w, r, http.StatusBadRequest, "", "", "", "Your session expired. Refresh the page and try again.", next)
 		return
 	}
 	name := clean(r.PostFormValue("name"))
@@ -153,19 +197,19 @@ func (s *Server) signupPost(w http.ResponseWriter, r *http.Request) {
 
 	switch {
 	case name == "" || len([]rune(name)) > 120:
-		s.renderSignupError(w, r, http.StatusUnprocessableEntity, name, email, workspace, "Enter your full name (up to 120 characters).")
+		s.renderSignupError(w, r, http.StatusUnprocessableEntity, name, email, workspace, "Enter your full name (up to 120 characters).", next)
 		return
 	case workspace == "" || len([]rune(workspace)) > 120:
-		s.renderSignupError(w, r, http.StatusUnprocessableEntity, name, email, workspace, "Enter a workspace name (up to 120 characters).")
+		s.renderSignupError(w, r, http.StatusUnprocessableEntity, name, email, workspace, "Enter a workspace name (up to 120 characters).", next)
 		return
 	case !validEmail(email) || len(email) > 254:
-		s.renderSignupError(w, r, http.StatusUnprocessableEntity, name, email, workspace, "Enter a valid email address.")
+		s.renderSignupError(w, r, http.StatusUnprocessableEntity, name, email, workspace, "Enter a valid email address.", next)
 		return
 	case auth.ValidatePassword(password) != nil:
-		s.renderSignupError(w, r, http.StatusUnprocessableEntity, name, email, workspace, "Password must be at least 8 characters.")
+		s.renderSignupError(w, r, http.StatusUnprocessableEntity, name, email, workspace, "Password must be at least 8 characters.", next)
 		return
 	case len(password) > 256:
-		s.renderSignupError(w, r, http.StatusUnprocessableEntity, name, email, workspace, "Password is too long.")
+		s.renderSignupError(w, r, http.StatusUnprocessableEntity, name, email, workspace, "Password is too long.", next)
 		return
 	}
 
@@ -176,7 +220,7 @@ func (s *Server) signupPost(w http.ResponseWriter, r *http.Request) {
 	}
 	identity, err := s.store.CreateAccount(r.Context(), name, email, hash, workspace)
 	if errors.Is(err, store.ErrEmailTaken) {
-		s.renderSignupError(w, r, http.StatusConflict, name, email, workspace, "An account with this email already exists. Try signing in instead.")
+		s.renderSignupError(w, r, http.StatusConflict, name, email, workspace, "An account with this email already exists. Try signing in instead.", next)
 		return
 	}
 	if err != nil {
@@ -189,6 +233,10 @@ func (s *Server) signupPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setSession(w, token, session.ExpiresAt.Unix())
+	if next != "" {
+		http.Redirect(w, r, next, http.StatusSeeOther)
+		return
+	}
 	redirectFlash(w, r, "/dashboard", "Welcome to Manja CRM. Your workspace is ready.")
 }
 

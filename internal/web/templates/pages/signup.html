@@ -12,8 +12,9 @@
 </div>
 {{end}}
 
-<form class="auth-form" method="post" action="/signup" novalidate>
+<form class="auth-form" method="post" action="/signup{{if .Next}}?next={{urlquery .Next}}{{end}}" novalidate>
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
   <div class="field">
     <label for="signup-name">Full name</label>
     <input class="input w-full" id="signup-name" name="name" type="text" value="{{.Name}}" placeholder="Jordan Lee" autocomplete="name" maxlength="120" autofocus required>
@@ -38,5 +39,5 @@
   <button class="btn btn-primary btn-lg btn-block" type="submit">Create workspace {{icon "arrow-right"}}</button>
 </form>
 
-<p class="auth-switch">Already have an account? <a href="/login">Sign in</a></p>
+<p class="auth-switch">Already have an account? <a href="/login{{if .Next}}?next={{urlquery .Next}}{{end}}">Sign in</a></p>
 {{end}}

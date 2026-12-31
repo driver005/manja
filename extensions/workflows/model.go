@@ -6,6 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,8 +19,9 @@ import (
 const (
 	ExtensionID = "workflows"
 
-	ActionAddNote    = "add_note"
-	ActionCreateTask = "create_task"
+	ActionAddNote        = "add_note"
+	ActionCreateTask     = "create_task"
+	ActionAddNoteAndTask = "add_note_and_task"
 
 	EventStageChanged = "opportunity.stage_changed"
 
@@ -69,6 +74,49 @@ type EventOption struct {
 type Condition struct {
 	OnlyWonStage  bool              `json:"only_won_stage,omitempty"`
 	PayloadEquals map[string]string `json:"payload_equals,omitempty"`
+	AmountGTE     *float64          `json:"amount_gte,omitempty"`
+	AmountLTE     *float64          `json:"amount_lte,omitempty"`
+	StageNameIn   []string          `json:"stage_name_in,omitempty"`
+}
+
+// UnmarshalJSON decodes condition JSON strictly while accepting both string and
+// boolean values in payload_equals (booleans are stored as "true"/"false").
+func (c *Condition) UnmarshalJSON(data []byte) error {
+	type rawCondition struct {
+		OnlyWonStage  bool                       `json:"only_won_stage,omitempty"`
+		PayloadEquals map[string]json.RawMessage `json:"payload_equals,omitempty"`
+		AmountGTE     *float64                   `json:"amount_gte,omitempty"`
+		AmountLTE     *float64                   `json:"amount_lte,omitempty"`
+		StageNameIn   []string                   `json:"stage_name_in,omitempty"`
+	}
+	var raw rawCondition
+	if err := decodeStrictJSON(data, &raw); err != nil {
+		return err
+	}
+	decoded := Condition{
+		OnlyWonStage: raw.OnlyWonStage,
+		AmountGTE:    raw.AmountGTE,
+		AmountLTE:    raw.AmountLTE,
+		StageNameIn:  raw.StageNameIn,
+	}
+	if raw.PayloadEquals != nil {
+		decoded.PayloadEquals = make(map[string]string, len(raw.PayloadEquals))
+		for key, value := range raw.PayloadEquals {
+			var stringValue string
+			if err := json.Unmarshal(value, &stringValue); err == nil {
+				decoded.PayloadEquals[key] = stringValue
+				continue
+			}
+			var boolValue bool
+			if err := json.Unmarshal(value, &boolValue); err == nil {
+				decoded.PayloadEquals[key] = strconv.FormatBool(boolValue)
+				continue
+			}
+			return fmt.Errorf("condition payload value for %q must be a string or boolean", key)
+		}
+	}
+	*c = decoded
+	return nil
 }
 
 // ActionConfig holds the validated configuration for a rule action.
@@ -142,8 +190,42 @@ func ValidateCondition(condition Condition) error {
 		if strings.TrimSpace(key) == "" {
 			return errors.New("condition payload field name is required")
 		}
+		if len(key) > 200 {
+			return errors.New("condition payload field name is too long")
+		}
 		if len(expected) > 500 {
 			return errors.New("condition payload value is too long")
+		}
+	}
+	if condition.AmountGTE != nil {
+		if math.IsNaN(*condition.AmountGTE) || math.IsInf(*condition.AmountGTE, 0) {
+			return errors.New("amount_gte must be a finite number")
+		}
+		if *condition.AmountGTE < 0 {
+			return errors.New("amount_gte must not be negative")
+		}
+	}
+	if condition.AmountLTE != nil {
+		if math.IsNaN(*condition.AmountLTE) || math.IsInf(*condition.AmountLTE, 0) {
+			return errors.New("amount_lte must be a finite number")
+		}
+		if *condition.AmountLTE < 0 {
+			return errors.New("amount_lte must not be negative")
+		}
+	}
+	if condition.AmountGTE != nil && condition.AmountLTE != nil && *condition.AmountGTE > *condition.AmountLTE {
+		return errors.New("amount_gte must not exceed amount_lte")
+	}
+	if len(condition.StageNameIn) > 50 {
+		return errors.New("stage_name_in allows at most 50 stage names")
+	}
+	for _, stage := range condition.StageNameIn {
+		trimmed := strings.TrimSpace(stage)
+		if trimmed == "" {
+			return errors.New("stage_name_in entries must not be empty")
+		}
+		if len([]rune(trimmed)) > 200 {
+			return errors.New("stage_name_in entries must be 200 characters or fewer")
 		}
 	}
 	return nil
@@ -182,6 +264,34 @@ func decodeStrictJSON(raw []byte, target any) error {
 	return errors.New("unexpected trailing JSON")
 }
 
+func validateNoteConfig(config ActionConfig) error {
+	body := strings.TrimSpace(config.Body)
+	if body == "" {
+		return errors.New("note body is required")
+	}
+	if len([]rune(body)) > 10000 {
+		return errors.New("note body must be 10000 characters or fewer")
+	}
+	return nil
+}
+
+func validateTaskConfig(config ActionConfig) error {
+	title := strings.TrimSpace(config.Title)
+	if title == "" {
+		return errors.New("task title is required")
+	}
+	if len([]rune(title)) > 200 {
+		return errors.New("task title must be 200 characters or fewer")
+	}
+	if len([]rune(config.Description)) > 5000 {
+		return errors.New("task description must be 5000 characters or fewer")
+	}
+	if config.DueDays < 0 || config.DueDays > 3650 {
+		return errors.New("task due days must be between 0 and 3650")
+	}
+	return nil
+}
+
 // ValidateRuleInput validates a rule before creation and before every run.
 func ValidateRuleInput(input RuleInput) error {
 	name := strings.TrimSpace(input.Name)
@@ -199,31 +309,17 @@ func ValidateRuleInput(input RuleInput) error {
 	}
 	switch input.ActionType {
 	case ActionAddNote:
-		body := strings.TrimSpace(input.ActionConfig.Body)
-		if body == "" {
-			return errors.New("note body is required for add_note")
-		}
-		if len([]rune(body)) > 10000 {
-			return errors.New("note body must be 10000 characters or fewer")
-		}
+		return validateNoteConfig(input.ActionConfig)
 	case ActionCreateTask:
-		title := strings.TrimSpace(input.ActionConfig.Title)
-		if title == "" {
-			return errors.New("task title is required for create_task")
+		return validateTaskConfig(input.ActionConfig)
+	case ActionAddNoteAndTask:
+		if err := validateNoteConfig(input.ActionConfig); err != nil {
+			return err
 		}
-		if len([]rune(title)) > 200 {
-			return errors.New("task title must be 200 characters or fewer")
-		}
-		if len([]rune(input.ActionConfig.Description)) > 5000 {
-			return errors.New("task description must be 5000 characters or fewer")
-		}
-		if input.ActionConfig.DueDays < 0 || input.ActionConfig.DueDays > 3650 {
-			return errors.New("task due days must be between 0 and 3650")
-		}
+		return validateTaskConfig(input.ActionConfig)
 	default:
 		return fmt.Errorf("unsupported action type %q", input.ActionType)
 	}
-	return nil
 }
 
 // Matches reports whether an enabled rule applies to an event.
@@ -252,7 +348,104 @@ func Matches(rule Rule, event extension.Event) bool {
 			return false
 		}
 	}
+	if rule.Condition.AmountGTE != nil || rule.Condition.AmountLTE != nil {
+		amount, ok := payloadNumber(event.Payload, "amount")
+		if !ok {
+			return false
+		}
+		if rule.Condition.AmountGTE != nil && amount < *rule.Condition.AmountGTE {
+			return false
+		}
+		if rule.Condition.AmountLTE != nil && amount > *rule.Condition.AmountLTE {
+			return false
+		}
+	}
+	if len(rule.Condition.StageNameIn) > 0 {
+		stageName, _ := event.Payload["to_stage_name"].(string)
+		stageName = strings.TrimSpace(stageName)
+		if stageName == "" {
+			return false
+		}
+		matched := false
+		for _, candidate := range rule.Condition.StageNameIn {
+			if strings.EqualFold(strings.TrimSpace(candidate), stageName) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
 	return true
+}
+
+func payloadNumber(payload map[string]any, key string) (float64, bool) {
+	value, exists := payload[key]
+	if !exists || value == nil {
+		return 0, false
+	}
+	switch typed := value.(type) {
+	case float64:
+		return typed, true
+	case float32:
+		return float64(typed), true
+	case int:
+		return float64(typed), true
+	case int32:
+		return float64(typed), true
+	case int64:
+		return float64(typed), true
+	case json.Number:
+		parsed, err := typed.Float64()
+		if err != nil {
+			return 0, false
+		}
+		return parsed, true
+	case string:
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(typed), 64)
+		if err != nil {
+			return 0, false
+		}
+		return parsed, true
+	default:
+		return 0, false
+	}
+}
+
+var placeholderPattern = regexp.MustCompile(`\{\{\s*([a-zA-Z_]+)\s*\}\}`)
+
+// InterpolateTemplate replaces supported placeholders in action text using the
+// triggering event. Unknown placeholders are left untouched.
+func InterpolateTemplate(text string, event extension.Event) string {
+	if !strings.Contains(text, "{{") {
+		return text
+	}
+	return placeholderPattern.ReplaceAllStringFunc(text, func(match string) string {
+		parts := placeholderPattern.FindStringSubmatch(match)
+		if len(parts) != 2 {
+			return match
+		}
+		switch parts[1] {
+		case "event_name":
+			return event.Name
+		case "record_title":
+			return payloadFirstString(event.Payload, "record_title", "name", "title")
+		case "stage_name":
+			return payloadFirstString(event.Payload, "to_stage_name", "stage_name", "from_stage_name")
+		default:
+			return match
+		}
+	})
+}
+
+func payloadFirstString(payload map[string]any, keys ...string) string {
+	for _, key := range keys {
+		if value, ok := payload[key].(string); ok && strings.TrimSpace(value) != "" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
 }
 
 // ResolveTarget maps an event to the core record its action should target.
@@ -311,12 +504,26 @@ func recordKind(value string) (extension.RecordKind, bool) {
 
 // DescribeCondition returns a short human-readable condition summary.
 func DescribeCondition(condition Condition) string {
-	parts := make([]string, 0, 1+len(condition.PayloadEquals))
+	parts := make([]string, 0, 4+len(condition.PayloadEquals))
 	if condition.OnlyWonStage {
 		parts = append(parts, "Only when won")
 	}
-	for key, value := range condition.PayloadEquals {
-		parts = append(parts, fmt.Sprintf("%s = %s", key, value))
+	if condition.AmountGTE != nil {
+		parts = append(parts, fmt.Sprintf("amount >= %g", *condition.AmountGTE))
+	}
+	if condition.AmountLTE != nil {
+		parts = append(parts, fmt.Sprintf("amount <= %g", *condition.AmountLTE))
+	}
+	if len(condition.StageNameIn) > 0 {
+		parts = append(parts, "stage in "+strings.Join(condition.StageNameIn, ", "))
+	}
+	keys := make([]string, 0, len(condition.PayloadEquals))
+	for key := range condition.PayloadEquals {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		parts = append(parts, fmt.Sprintf("%s = %s", key, condition.PayloadEquals[key]))
 	}
 	if len(parts) == 0 {
 		return "Every event"
@@ -331,6 +538,8 @@ func DescribeAction(rule Rule) string {
 		return "Add note: " + strings.TrimSpace(rule.ActionConfig.Body)
 	case ActionCreateTask:
 		return fmt.Sprintf("Create task: %s (due in %d day(s))", strings.TrimSpace(rule.ActionConfig.Title), rule.ActionConfig.DueDays)
+	case ActionAddNoteAndTask:
+		return fmt.Sprintf("Add note + task: %s (due in %d day(s))", strings.TrimSpace(rule.ActionConfig.Title), rule.ActionConfig.DueDays)
 	default:
 		return rule.ActionType
 	}

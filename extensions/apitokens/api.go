@@ -409,3 +409,359 @@ func (p *plugin) handleCreateTask(method string) http.HandlerFunc {
 		writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 	})
 }
+
+// JSON response shapes for the public API:
+//   - core record lists: {"data": [...]}
+//   - core record detail/update: the record object itself
+//   - custom object lists/records: {"data": ...} (array for lists, object for single)
+//   - mutations without a body: 202/201 JSON or 204 No Content
+//   - errors: {"error": "message"} with an appropriate HTTP status
+
+func pathRecordID(r *http.Request) string {
+	if id := strings.TrimSpace(r.PathValue("id")); id != "" {
+		return id
+	}
+	segments := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	for i := 0; i+2 < len(segments); i++ {
+		if segments[i] == "v1" {
+			return strings.TrimSpace(segments[i+2])
+		}
+	}
+	return ""
+}
+
+func customObjectPathParams(r *http.Request) (string, string) {
+	slug := strings.TrimSpace(r.PathValue("slug"))
+	recordID := strings.TrimSpace(r.PathValue("recordID"))
+	if slug != "" && recordID != "" {
+		return slug, recordID
+	}
+	segments := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	for i := 0; i < len(segments); i++ {
+		if segments[i] != "custom-objects" {
+			continue
+		}
+		if slug == "" && i+1 < len(segments) {
+			slug = strings.TrimSpace(segments[i+1])
+		}
+		if recordID == "" && i+3 < len(segments) && segments[i+2] == "records" {
+			recordID = strings.TrimSpace(segments[i+3])
+		}
+		break
+	}
+	return slug, recordID
+}
+
+func detailError(err error, sentinel error) string {
+	message := err.Error()
+	prefix := sentinel.Error() + ": "
+	if strings.HasPrefix(message, prefix) {
+		message = strings.TrimSpace(strings.TrimPrefix(message, prefix))
+	}
+	if message == "" {
+		return sentinel.Error()
+	}
+	return message
+}
+
+func writeMutationError(w http.ResponseWriter, err error, fallback string) {
+	if errors.Is(err, extension.ErrInvalidInput) {
+		writeAPIError(w, http.StatusBadRequest, detailError(err, extension.ErrInvalidInput))
+		return
+	}
+	if errors.Is(err, extension.ErrNotFound) || isNotFound(err) {
+		writeAPIError(w, http.StatusNotFound, "not found")
+		return
+	}
+	writeAPIError(w, http.StatusInternalServerError, fallback)
+}
+
+func writeCustomObjectError(w http.ResponseWriter, err error, fallback string) {
+	if errors.Is(err, extension.ErrInvalidInput) {
+		writeAPIError(w, http.StatusBadRequest, detailError(err, extension.ErrInvalidInput))
+		return
+	}
+	if errors.Is(err, extension.ErrNotFound) || isNotFound(err) {
+		message := detailError(err, extension.ErrNotFound)
+		if message == extension.ErrNotFound.Error() {
+			message = "custom object not found"
+		}
+		writeAPIError(w, http.StatusNotFound, message)
+		return
+	}
+	writeAPIError(w, http.StatusInternalServerError, fallback)
+}
+
+func decodeJSONObject(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	var body map[string]any
+	if err := decodeJSONBody(w, r, &body); err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	if body == nil {
+		writeAPIError(w, http.StatusBadRequest, "request body must be a JSON object")
+		return nil, false
+	}
+	return body, true
+}
+
+func parseLimitQuery(r *http.Request) (int, error) {
+	query := r.URL.Query()
+	values, present := query["limit"]
+	if !present {
+		return defaultListSize, nil
+	}
+	raw := ""
+	if len(values) > 0 {
+		raw = strings.TrimSpace(values[0])
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil || parsed <= 0 {
+		return 0, errors.New("limit must be a positive integer")
+	}
+	return parsed, nil
+}
+
+func (p *plugin) handleUpdateRecord(kind extension.RecordKind, method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "write")
+		if !ok {
+			return
+		}
+		if p.deps.RecordWriter == nil {
+			writeAPIError(w, http.StatusNotImplemented, "record updates are not available")
+			return
+		}
+		id := pathRecordID(r)
+		if id == "" {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		body, ok := decodeJSONObject(w, r)
+		if !ok {
+			return
+		}
+		record, err := p.deps.RecordWriter.UpdateRecord(r.Context(), token.WorkspaceID, token.UserID, kind, id, body)
+		if err != nil {
+			writeMutationError(w, err, "could not update record")
+			return
+		}
+		writeJSON(w, http.StatusOK, record)
+	})
+}
+
+func (p *plugin) handleDeleteRecord(kind extension.RecordKind, method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "write")
+		if !ok {
+			return
+		}
+		if p.deps.RecordWriter == nil {
+			writeAPIError(w, http.StatusNotImplemented, "record updates are not available")
+			return
+		}
+		id := pathRecordID(r)
+		if id == "" {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		if err := p.deps.RecordWriter.DeleteRecord(r.Context(), token.WorkspaceID, token.UserID, kind, id); err != nil {
+			writeMutationError(w, err, "could not delete record")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+func (p *plugin) handleListCustomObjects(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "read")
+		if !ok {
+			return
+		}
+		if p.deps.CustomObjects == nil {
+			writeAPIError(w, http.StatusNotImplemented, "custom objects are not available")
+			return
+		}
+		objects, err := p.deps.CustomObjects.ListCustomObjects(r.Context(), token.WorkspaceID)
+		if err != nil {
+			writeCustomObjectError(w, err, "could not list custom objects")
+			return
+		}
+		if objects == nil {
+			objects = []extension.CustomObject{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": objects})
+	})
+}
+
+func (p *plugin) handleListCustomObjectRecords(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "read")
+		if !ok {
+			return
+		}
+		if p.deps.CustomObjects == nil {
+			writeAPIError(w, http.StatusNotImplemented, "custom objects are not available")
+			return
+		}
+		slug, _ := customObjectPathParams(r)
+		if slug == "" {
+			writeAPIError(w, http.StatusNotFound, "custom object not found")
+			return
+		}
+		limit, err := parseLimitQuery(r)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		records, err := p.deps.CustomObjects.ListCustomObjectRecords(r.Context(), token.WorkspaceID, slug, limit)
+		if err != nil {
+			writeCustomObjectError(w, err, "could not list custom object records")
+			return
+		}
+		if records == nil {
+			records = []extension.CustomObjectRecord{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": records})
+	})
+}
+
+func (p *plugin) handleCreateCustomObjectRecord(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "write")
+		if !ok {
+			return
+		}
+		if p.deps.CustomObjects == nil {
+			writeAPIError(w, http.StatusNotImplemented, "custom objects are not available")
+			return
+		}
+		slug, _ := customObjectPathParams(r)
+		if slug == "" {
+			writeAPIError(w, http.StatusNotFound, "custom object not found")
+			return
+		}
+		body, ok := decodeJSONObject(w, r)
+		if !ok {
+			return
+		}
+		record, err := p.deps.CustomObjects.CreateCustomObjectRecord(r.Context(), token.WorkspaceID, slug, body)
+		if err != nil {
+			writeCustomObjectError(w, err, "could not create custom object record")
+			return
+		}
+		writeJSON(w, http.StatusCreated, record)
+	})
+}
+
+func (p *plugin) handleGetCustomObjectRecord(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "read")
+		if !ok {
+			return
+		}
+		if p.deps.CustomObjects == nil {
+			writeAPIError(w, http.StatusNotImplemented, "custom objects are not available")
+			return
+		}
+		slug, recordID := customObjectPathParams(r)
+		if slug == "" {
+			writeAPIError(w, http.StatusNotFound, "custom object not found")
+			return
+		}
+		if recordID == "" {
+			writeAPIError(w, http.StatusNotFound, "record not found")
+			return
+		}
+		record, err := p.deps.CustomObjects.GetCustomObjectRecord(r.Context(), token.WorkspaceID, slug, recordID)
+		if err != nil {
+			writeCustomObjectError(w, err, "could not load custom object record")
+			return
+		}
+		writeJSON(w, http.StatusOK, record)
+	})
+}
+
+func (p *plugin) handleUpdateCustomObjectRecord(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "write")
+		if !ok {
+			return
+		}
+		if p.deps.CustomObjects == nil {
+			writeAPIError(w, http.StatusNotImplemented, "custom objects are not available")
+			return
+		}
+		slug, recordID := customObjectPathParams(r)
+		if slug == "" {
+			writeAPIError(w, http.StatusNotFound, "custom object not found")
+			return
+		}
+		if recordID == "" {
+			writeAPIError(w, http.StatusNotFound, "record not found")
+			return
+		}
+		body, ok := decodeJSONObject(w, r)
+		if !ok {
+			return
+		}
+		record, err := p.deps.CustomObjects.UpdateCustomObjectRecord(r.Context(), token.WorkspaceID, slug, recordID, body)
+		if err != nil {
+			writeCustomObjectError(w, err, "could not update custom object record")
+			return
+		}
+		writeJSON(w, http.StatusOK, record)
+	})
+}
+
+func (p *plugin) handleDeleteCustomObjectRecord(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "write")
+		if !ok {
+			return
+		}
+		if p.deps.CustomObjects == nil {
+			writeAPIError(w, http.StatusNotImplemented, "custom objects are not available")
+			return
+		}
+		slug, recordID := customObjectPathParams(r)
+		if slug == "" {
+			writeAPIError(w, http.StatusNotFound, "custom object not found")
+			return
+		}
+		if recordID == "" {
+			writeAPIError(w, http.StatusNotFound, "record not found")
+			return
+		}
+		if err := p.deps.CustomObjects.DeleteCustomObjectRecord(r.Context(), token.WorkspaceID, slug, recordID); err != nil {
+			writeCustomObjectError(w, err, "could not delete custom object record")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}

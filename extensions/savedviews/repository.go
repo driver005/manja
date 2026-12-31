@@ -33,6 +33,11 @@ CREATE UNIQUE INDEX saved_views_owner_name_uidx
     WHERE owner_id IS NOT NULL;
 `
 
+const richFiltersMigrationSQL = `
+ALTER TABLE saved_views
+    ADD COLUMN IF NOT EXISTS filters jsonb NOT NULL DEFAULT '{}'::jsonb;
+`
+
 var (
 	ErrNotFound      = errors.New("saved view not found")
 	ErrDuplicateName = errors.New("saved view name already exists")
@@ -48,6 +53,7 @@ type View struct {
 	Search      string
 	Sort        string
 	Shared      bool
+	Filters     Filters
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -57,6 +63,7 @@ type Repository interface {
 	ListForUser(ctx context.Context, workspaceID, userID string) ([]View, error)
 	GetForUser(ctx context.Context, workspaceID, userID, id string) (View, error)
 	Create(ctx context.Context, view View) (View, error)
+	UpdateOwned(ctx context.Context, workspaceID, userID, id string, view View) (bool, error)
 	DeleteOwned(ctx context.Context, workspaceID, userID, id string) (bool, error)
 }
 
@@ -71,16 +78,25 @@ func NewSQLRepository(storage extension.Storage) *SQLRepository {
 
 const viewColumns = `
 	id::text, workspace_id::text, COALESCE(owner_id::text, ''), name,
-	entity_type, search, sort, shared, created_at, updated_at`
+	entity_type, search, sort, shared, filters, created_at, updated_at`
 
 func scanView(row interface{ Scan(dest ...any) error }) (View, error) {
 	var view View
+	var filtersRaw []byte
 	err := row.Scan(
 		&view.ID, &view.WorkspaceID, &view.OwnerID, &view.Name,
 		&view.EntityType, &view.Search, &view.Sort, &view.Shared,
-		&view.CreatedAt, &view.UpdatedAt,
+		&filtersRaw, &view.CreatedAt, &view.UpdatedAt,
 	)
-	return view, err
+	if err != nil {
+		return View{}, err
+	}
+	filters, err := ParseFilters(filtersRaw)
+	if err != nil {
+		return View{}, err
+	}
+	view.Filters = filters
+	return view, nil
 }
 
 func (r *SQLRepository) ListForUser(ctx context.Context, workspaceID, userID string) ([]View, error) {
@@ -119,13 +135,17 @@ func (r *SQLRepository) GetForUser(ctx context.Context, workspaceID, userID, id 
 }
 
 func (r *SQLRepository) Create(ctx context.Context, view View) (View, error) {
+	filtersJSON, err := view.Filters.JSON()
+	if err != nil {
+		return View{}, err
+	}
 	row := r.storage.QueryRow(ctx, `
 		INSERT INTO ext_saved_views.saved_views
-			(workspace_id, owner_id, name, entity_type, search, sort, shared)
-		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7)
+			(workspace_id, owner_id, name, entity_type, search, sort, shared, filters)
+		VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8::jsonb)
 		RETURNING `+viewColumns,
 		view.WorkspaceID, view.OwnerID, view.Name, view.EntityType,
-		view.Search, view.Sort, view.Shared)
+		view.Search, view.Sort, view.Shared, filtersJSON)
 	created, err := scanView(row)
 	if err != nil {
 		var pgErr *pgconn.PgError
@@ -135,6 +155,28 @@ func (r *SQLRepository) Create(ctx context.Context, view View) (View, error) {
 		return View{}, err
 	}
 	return created, nil
+}
+
+func (r *SQLRepository) UpdateOwned(ctx context.Context, workspaceID, userID, id string, view View) (bool, error) {
+	filtersJSON, err := view.Filters.JSON()
+	if err != nil {
+		return false, err
+	}
+	tag, err := r.storage.Exec(ctx, `
+		UPDATE ext_saved_views.saved_views
+		SET name = $3, entity_type = $4, search = $5, sort = $6,
+		    shared = $7, filters = $8::jsonb, updated_at = now()
+		WHERE workspace_id = $1::uuid AND id::text = $2 AND owner_id = $9::uuid`,
+		workspaceID, id, view.Name, view.EntityType, view.Search, view.Sort,
+		view.Shared, filtersJSON, userID)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return false, ErrDuplicateName
+		}
+		return false, err
+	}
+	return tag.RowsAffected() > 0, nil
 }
 
 func (r *SQLRepository) DeleteOwned(ctx context.Context, workspaceID, userID, id string) (bool, error) {

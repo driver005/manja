@@ -3,6 +3,7 @@ package extension
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -164,6 +165,72 @@ type TaskInput struct {
 	RelatedType string
 	RelatedID   string
 }
+
+// RecordWriter mutates core CRM records. DeleteRecord archives the record using
+// the same semantics as the core application. Implementations must scope every
+// operation to workspaceID and reject fields, relations, and stages outside the
+// allowed set and workspace.
+type RecordWriter interface {
+	UpdateRecord(ctx context.Context, workspaceID, actorID string, kind RecordKind, id string, fields map[string]any) (Record, error)
+	DeleteRecord(ctx context.Context, workspaceID, actorID string, kind RecordKind, id string) error
+}
+
+// CustomObjectField is one typed field definition on a custom object.
+type CustomObjectField struct {
+	ID       string   `json:"id"`
+	ObjectID string   `json:"object_id"`
+	Name     string   `json:"name"`
+	Key      string   `json:"key"`
+	Type     string   `json:"type"`
+	Options  []string `json:"options"`
+	Required bool     `json:"required"`
+	Position int      `json:"position"`
+}
+
+// CustomObject is a workspace-scoped custom object definition with its fields.
+type CustomObject struct {
+	ID          string              `json:"id"`
+	Name        string              `json:"name"`
+	Slug        string              `json:"slug"`
+	RecordCount int                 `json:"record_count"`
+	Fields      []CustomObjectField `json:"fields"`
+	CreatedAt   time.Time           `json:"created_at"`
+	UpdatedAt   time.Time           `json:"updated_at"`
+}
+
+// CustomObjectRecord is one stored set of custom object field values.
+type CustomObjectRecord struct {
+	ID         string         `json:"id"`
+	ObjectID   string         `json:"object_id"`
+	ObjectSlug string         `json:"object_slug,omitempty"`
+	Data       map[string]any `json:"data"`
+	CreatedAt  time.Time      `json:"created_at"`
+	UpdatedAt  time.Time      `json:"updated_at"`
+}
+
+// CustomObjectService exposes workspace-scoped reads and writes for the
+// built-in custom objects extension. Object identifiers may be a slug or ID.
+// Record writes validate data against the object's field definitions using the
+// same rules as the custom objects UI: required fields, typed values
+// (text/number/date/checkbox/select), text length <= 1000 characters, and
+// select options restricted to configured values.
+type CustomObjectService interface {
+	ListCustomObjects(ctx context.Context, workspaceID string) ([]CustomObject, error)
+	ListCustomObjectRecords(ctx context.Context, workspaceID, object string, limit int) ([]CustomObjectRecord, error)
+	GetCustomObjectRecord(ctx context.Context, workspaceID, object, recordID string) (CustomObjectRecord, error)
+	CreateCustomObjectRecord(ctx context.Context, workspaceID, object string, data map[string]any) (CustomObjectRecord, error)
+	UpdateCustomObjectRecord(ctx context.Context, workspaceID, object, recordID string, data map[string]any) (CustomObjectRecord, error)
+	DeleteCustomObjectRecord(ctx context.Context, workspaceID, object, recordID string) error
+}
+
+var (
+	// ErrNotFound is returned when a record, custom object, or relation does not
+	// exist in the requested workspace.
+	ErrNotFound = errors.New("not found")
+	// ErrInvalidInput is returned when extension-supplied fields or custom object
+	// record data fail validation.
+	ErrInvalidInput = errors.New("invalid input")
+)
 
 // RecordService exposes workspace-scoped reads and narrow writes to extensions.
 type RecordService interface {

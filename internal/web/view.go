@@ -18,13 +18,20 @@ type AuthView struct {
 
 // Page carries the fields shared by every authenticated layout.
 type Page struct {
-	Title        string
-	Active       string
-	CSRFToken    string
-	Auth         *AuthView
-	Flash        string
-	Path         string
-	ExtensionNav []extension.NavItem
+	Title              string
+	Active             string
+	CSRFToken          string
+	Auth               *AuthView
+	Flash              string
+	Path               string
+	ExtensionNav       []extension.NavItem
+	Workspaces         []store.WorkspaceMembership
+	CurrentWorkspaceID string
+	SavedViews         []store.SavedViewLink
+	SavedViewPath      string
+	SavedViewID        string
+	SavedViewName      string
+	SavedViewFilters   []string
 }
 
 type ExtensionSetting struct {
@@ -51,6 +58,7 @@ type AuthPage struct {
 	Name      string
 	Email     string
 	Workspace string
+	Next      string
 }
 
 type ErrorPage struct {

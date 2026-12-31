@@ -83,6 +83,8 @@ Extensions do not receive a database pool or internal packages. Host capabilitie
 - `OpportunityReader.ListOpen(ctx, workspaceID, updatedBefore, limit)` — read-only open opportunity summaries.
 - `NoteWriter.AddOnce(ctx, workspaceID, actorID, opportunityID, body, idempotencyKey)` — idempotent note creation.
 - `RecordService` — list/get records by kind, add note, and create task, all scoped by workspace.
+- `RecordWriter` — partial update and archive of companies, people, and opportunities with field/type/relation/workspace validation.
+- `CustomObjectService` — list custom objects/fields, and list/get/create/update/delete custom object records with schema-backed validation.
 - `JobQueue` — enqueue durable, idempotent background jobs.
 - `SettingStore` — read/write workspace settings.
 - `SecretStore` — scoped encrypted write-only secrets (AES-GCM with workspace/extension/key AAD).
@@ -139,12 +141,12 @@ The Settings page lists compiled extensions and uses daisyUI toggle controls. To
 
 - **`stale-deals`** (`extensions/staledeals`, enabled by default) adds a dashboard widget listing up to five open opportunities not updated in 14 days. It registers no routes or event handlers.
 - **`won-kickoff`** (`extensions/wonkickoff`, disabled by default) subscribes to `opportunity.stage_changed`; when `is_won` is true, it adds a kickoff checklist note exactly once per event.
-- **`saved-views`** (`extensions/savedviews`, disabled by default) lets a workspace user save and share record filters for companies, people, and opportunities. Routes: `/ext/saved-views/`, `/ext/saved-views/run/{id}`.
-- **`workflows`** (`extensions/workflows`, disabled by default) defines workspace rules that react to core domain events, for example `add_note` on a won opportunity or `create_task` with a due date. Routes: `/ext/workflows/`.
+- **`saved-views`** (`extensions/savedviews`, disabled by default) lets a workspace user save and share structured filters for companies, people, and opportunities, with edit/delete and run pages. Visible views also appear on the core list pages and apply via `?saved_view=<id>`. Routes: `/ext/saved-views/`, `/ext/saved-views/run/{id}`, `/ext/saved-views/edit/{id}`, `/ext/saved-views/update/{id}`.
+- **`workflows`** (`extensions/workflows`, disabled by default) defines workspace rules that react to core domain events. Conditions include won-stage checks, payload equality, amount bounds, and stage-name lists; actions are `add_note`, `create_task`, or `add_note_and_task` with `{{record_title}}`, `{{event_name}}`, and `{{stage_name}}` placeholders. Rules can be edited, toggled, and deleted, and the page shows recent execution history. Routes: `/ext/workflows/`, `/ext/workflows/edit/{id}`, `/ext/workflows/update`.
 - **`custom-objects`** (`extensions/customobjects`, disabled by default) defines custom objects with typed fields and stored record data. Routes: `/ext/custom-objects/`.
 - **`webhooks`** (`extensions/webhooks`, disabled by default) registers workspace webhook endpoints, delivers signed outbound HTTP requests for matching domain events through durable jobs, and stores each endpoint's signing secret encrypted (write-only). Routes: `/ext/webhooks/`.
-- **`api`** (`extensions/apitokens`, disabled by default) manages scoped personal access tokens and exposes a bearer-token-authenticated JSON API for records, notes, and tasks. Public routes: `/ext/api/v1/...`.
-- **`aiassist`** (`extensions/aiassist`, disabled by default) answers workspace questions about companies, people, and opportunities through a host-rendered chat UI. Routes: `/ext/aiassist/`.
+- **`api`** (`extensions/apitokens`, disabled by default) manages scoped personal access tokens and exposes a bearer-token-authenticated JSON API: list/detail/update/archive for companies, people, and opportunities; POST notes and tasks; and full custom-object record CRUD. Public routes: `/ext/api/v1/...`.
+- **`aiassist`** (`extensions/aiassist`, disabled by default) answers workspace questions about companies, people, and opportunities through a host-rendered chat UI. Settings: `provider` (`deterministic` default or `openai`), `base_url`, `model`, `system_prompt`, and write-only secret `api_key`. User messages enqueue `generate_reply` durable jobs with idempotent `reply_to` inserts. Routes: `/ext/aiassist/`, `POST /ext/aiassist/settings`, `POST /ext/aiassist/settings/key`, `POST /ext/aiassist/settings/key/delete`.
 
 ## Testing
 
@@ -160,5 +162,6 @@ Coverage includes registry validation/freezing, duplicate detection, route/metho
 
 - Extensions are trusted compiled code; there is no sandbox for untrusted Third-party code.
 - No marketplace or runtime installation.
-- Extension settings beyond enable/disable are stored in `workspace_extensions.settings` but no schema/UI exists yet.
-- No record action buttons, settings panels, custom field types, or background job registration yet.
+- Extension settings use `SettingStore` per extension (for example AI provider settings); there is no generic host settings UI.
+- No record action buttons or custom field types yet.
+- Team invitations show the invite link once at creation; email delivery is not built in.

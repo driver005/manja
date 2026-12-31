@@ -44,6 +44,12 @@ CREATE INDEX IF NOT EXISTS workflow_executions_workspace_created_idx
     ON workflow_executions (workspace_id, created_at DESC);
 `
 
+const combinedActionMigrationSQL = `
+ALTER TABLE workflow_rules DROP CONSTRAINT IF EXISTS workflow_rules_action_type_check;
+ALTER TABLE workflow_rules ADD CONSTRAINT workflow_rules_action_type_check
+    CHECK (action_type IN ('add_note', 'create_task', 'add_note_and_task'));
+`
+
 // Extension implements the workflows plugin.
 type Extension struct{}
 
@@ -73,6 +79,9 @@ func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 	}
 	repo := NewPostgresRepository(deps.Storage)
 	if err := reg.AddMigration("initial_schema", migrationSQL); err != nil {
+		return err
+	}
+	if err := reg.AddMigration("002_allow_add_note_and_task", combinedActionMigrationSQL); err != nil {
 		return err
 	}
 	if err := reg.AddNavItem(extension.NavItem{
