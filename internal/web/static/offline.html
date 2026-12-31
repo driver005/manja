@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#4f46e5">
+  <title>You're offline · Manja CRM</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/daisy.css">
+  <style>
+    body { min-height: 100vh; }
+  </style>
+</head>
+<body class="min-h-screen bg-base-100 flex items-center justify-center p-4">
+  <div class="card bg-base-200 shadow-xl max-w-md w-full">
+    <div class="card-body items-center text-center">
+      <div class="text-5xl mb-2">📡</div>
+      <h1 class="card-title text-2xl">You're offline</h1>
+      <p class="text-base-content/70">Manja CRM can't reach the network right now. Check your connection and try again.</p>
+      <div class="card-actions mt-4 flex-col w-full">
+        <button class="btn btn-primary w-full" onclick="window.location.reload()">Retry</button>
+        <a class="btn btn-ghost w-full" href="/dashboard">Go to dashboard</a>
+      </div>
+      <p class="text-xs text-base-content/50 mt-4">Cached pages may still be available while offline.</p>
+    </div>
+  </div>
+</body>
+</html>

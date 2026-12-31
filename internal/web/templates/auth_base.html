@@ -5,11 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="description" content="Manja CRM — a focused workspace for companies, people, opportunities, notes, and follow-ups.">
-  <meta name="theme-color" content="#10151d">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Manja">
   <title>{{.Title}} · Manja CRM</title>
+  <link rel="manifest" href="/manifest.json">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/static/favicon.svg">
   <link rel="stylesheet" href="/static/daisy.css">
   <script src="/static/app.js" defer></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', function () {
+        navigator.serviceWorker.register('/sw.js').catch(function () {});
+      });
+    }
+  </script>
 </head>
 <body class="min-h-screen bg-base-100 flex items-center justify-center p-4">
   <div class="auth-shell w-full max-w-4xl flex flex-col lg:flex-row gap-8">
