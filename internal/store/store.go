@@ -168,6 +168,19 @@ type Activity struct {
 	CreatedAt time.Time
 }
 
+type Attachment struct {
+	ID             string
+	WorkspaceID    string
+	EntityType     string
+	EntityID       string
+	FileName       string
+	ContentType    string
+	FileSize       int64
+	UploadedBy     string
+	UploadedByName string
+	CreatedAt      time.Time
+}
+
 type DashboardStats struct {
 	OpenPipeline      float64
 	WonThisQuarter    float64

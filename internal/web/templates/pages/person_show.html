@@ -153,6 +153,49 @@
         {{template "notes-list" .Notes}}
       </div>
     </section>
+
+    <section class="card bg-base-100 shadow-sm">
+      <div class="card-body">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Attachments <span class="badge badge-neutral badge-sm">{{len .Attachments}}</span></h2>
+            <p class="text-sm text-base-content/50">Files shared with this contact</p>
+          </div>
+        </div>
+        <form method="post" action="/people/{{.Person.ID}}/attachments" enctype="multipart/form-data" class="flex flex-col sm:flex-row gap-2 mb-4">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <input type="file" name="file" class="file-input file-input-bordered w-full" required>
+          <button class="btn btn-primary btn-sm" type="submit">{{icon "plus"}} Upload</button>
+        </form>
+        {{if .Attachments}}
+        <div class="overflow-x-auto">
+          <table class="table table-zebra w-full">
+            <thead><tr><th>File</th><th>Type</th><th>Size</th><th>Uploaded</th><th></th></tr></thead>
+            <tbody>
+              {{range .Attachments}}
+              <tr>
+                <td><a class="link link-hover" href="/attachments/{{.ID}}">{{.FileName}}</a></td>
+                <td><span class="badge badge-neutral badge-sm">{{.ContentType}}</span></td>
+                <td>{{.FileSize}} bytes</td>
+                <td>{{.UploadedByName}} · {{.CreatedAt.Format "Jan 2, 2006"}}</td>
+                <td>
+                  {{if or (eq $.Auth.Role "owner") (eq $.Auth.Role "admin")}}
+                  <form method="post" action="/attachments/{{.ID}}/delete">
+                    <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                    <button class="btn btn-ghost btn-xs text-error" type="submit">Delete</button>
+                  </form>
+                  {{end}}
+                </td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <p class="text-base-content/50">No attachments yet.</p>
+        {{end}}
+      </div>
+    </section>
   </div>
 
   <aside class="space-y-6">

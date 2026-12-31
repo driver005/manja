@@ -134,6 +134,7 @@ type CompanyPage struct {
 	Opportunities []store.Opportunity
 	Notes         []store.Note
 	Activities    []store.Activity
+	Attachments   []store.Attachment
 	NoteError     string
 	CustomFields  []CustomFieldView
 }
@@ -175,6 +176,7 @@ type PersonPage struct {
 	Opportunities []store.Opportunity
 	Notes         []store.Note
 	Activities    []store.Activity
+	Attachments   []store.Attachment
 	NoteError     string
 	CustomFields  []CustomFieldView
 }
@@ -210,6 +212,7 @@ type OpportunityPage struct {
 	Stages       []store.Stage
 	Notes        []store.Note
 	Activities   []store.Activity
+	Attachments  []store.Attachment
 	NoteError    string
 	StageError   string
 	CustomFields []CustomFieldView
@@ -323,4 +326,11 @@ type SettingsPage struct {
 	FieldType         string
 	FieldOptions      string
 	FieldError        string
+}
+
+type NotificationsPage struct {
+	Page
+	Notifications []store.Notification
+	UnreadCount   int
+	UnreadOnly    bool
 }

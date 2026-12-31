@@ -281,6 +281,11 @@ func (s *Server) opportunityShow(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	attachments, err := s.store.ListAttachments(r.Context(), ws, "opportunity", id)
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	defs, err := s.customFieldDefs(r, "opportunity")
 	if err != nil {
 		s.handleStoreError(w, r, err)
@@ -296,6 +301,7 @@ func (s *Server) opportunityShow(w http.ResponseWriter, r *http.Request) {
 		Stages:       stages,
 		Notes:        notes,
 		Activities:   activities,
+		Attachments:  attachments,
 		NoteError:    noteError(r),
 		StageError:   stageError,
 		CustomFields: customFieldViews(defs, opportunity.CustomFields),

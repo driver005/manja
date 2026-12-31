@@ -1,0 +1,64 @@
+{{define "content"}}
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+  <div>
+    <p class="text-sm font-medium text-primary">Inbox</p>
+    <h1 class="text-2xl font-bold text-base-content">Notifications</h1>
+    <p class="text-base-content/50 mt-1">Updates and reminders for your workspace.</p>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    {{if gt .UnreadCount 0}}
+    <form method="post" action="/notifications/read-all">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      <button class="btn btn-secondary" type="submit">Mark all read</button>
+    </form>
+    {{end}}
+  </div>
+</div>
+
+<nav class="tabs tabs-bordered mb-6" aria-label="Notification filters">
+  <a class="tab {{if not .UnreadOnly}}tab-active{{end}}" href="/notifications">All <span class="badge badge-sm">{{len .Notifications}}{{if .UnreadOnly}}+{{end}}</span></a>
+  <a class="tab {{if .UnreadOnly}}tab-active{{end}}" href="/notifications?unread=1">Unread <span class="badge badge-sm">{{.UnreadCount}}</span></a>
+</nav>
+
+{{if .Notifications}}
+<ul class="space-y-3">
+  {{range .Notifications}}
+  <li class="card bg-base-100 shadow-sm {{if not .ReadAt}}border-l-4 border-primary{{end}}">
+    <div class="card-body py-4">
+      <div class="flex items-start gap-3">
+        <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="badge badge-sm badge-outline">{{.Type}}</span>
+            {{if not .ReadAt}}<span class="badge badge-sm badge-primary">Unread</span>{{end}}
+            <time class="text-xs text-base-content/50 ml-auto" datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{formatTimeAgo .CreatedAt}}</time>
+          </div>
+          <h2 class="font-semibold text-base-content mt-2">{{.Title}}</h2>
+          {{if .Body}}<p class="text-sm text-base-content/70 mt-1">{{.Body}}</p>{{end}}
+          {{if .Link}}<a class="link link-primary text-sm mt-2 inline-block" href="{{.Link}}">Open</a>{{end}}
+        </div>
+        <div class="flex flex-col gap-1 shrink-0">
+          {{if not .ReadAt}}
+          <form method="post" action="/notifications/{{.ID}}/read">
+            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+            <button class="btn btn-ghost btn-sm" type="submit" title="Mark read">{{icon "check"}}</button>
+          </form>
+          {{end}}
+          <form method="post" action="/notifications/{{.ID}}/delete" data-confirm="Delete this notification?">
+            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+            <button class="btn btn-ghost btn-sm text-error" type="submit" title="Delete">{{icon "trash"}}</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </li>
+  {{end}}
+</ul>
+{{else}}
+<div class="text-center py-12">
+  <span class="text-base-content/30 text-5xl mb-3 block">{{icon "inbox"}}</span>
+  <h2 class="text-xl font-bold text-base-content mb-2">No notifications</h2>
+  <p class="text-base-content/50">You're all caught up.</p>
+</div>
+{{end}}
+
+{{end}}

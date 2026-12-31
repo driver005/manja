@@ -83,7 +83,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		"dashboard", "companies", "company_form", "company_show",
 		"people", "person_form", "person_show",
 		"opportunities", "opportunity_form", "opportunity_show",
-		"tasks", "settings", "import", "extension_page", "team",
+		"tasks", "settings", "import", "extension_page", "team", "notifications",
 	}
 	for _, name := range pageNames {
 		tmpl, err := template.New("base").Funcs(funcs).ParseFS(webFiles,
@@ -182,7 +182,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /tasks/{id}/toggle", s.requireAuth(s.taskToggle))
 	mux.HandleFunc("POST /tasks/{id}/delete", s.requireAuth(s.taskDelete))
 
+	mux.HandleFunc("GET /notifications", s.requireAuth(s.notificationsIndex))
+	mux.HandleFunc("GET /notifications/unread-count", s.requireAuth(s.notificationsUnreadCount))
+	mux.HandleFunc("POST /notifications/{id}/read", s.requireAuth(s.notificationRead))
+	mux.HandleFunc("POST /notifications/read-all", s.requireAuth(s.notificationsReadAll))
+	mux.HandleFunc("POST /notifications/{id}/delete", s.requireAuth(s.notificationDelete))
+
 	mux.HandleFunc("POST /notes", s.requireAuth(s.noteCreate))
+
+	mux.HandleFunc("POST /companies/{id}/attachments", s.requireAuth(s.companyAttachmentUpload))
+	mux.HandleFunc("POST /people/{id}/attachments", s.requireAuth(s.personAttachmentUpload))
+	mux.HandleFunc("POST /opportunities/{id}/attachments", s.requireAuth(s.opportunityAttachmentUpload))
+	mux.HandleFunc("GET /attachments/{id}", s.requireAuth(s.attachmentDownload))
+	mux.HandleFunc("POST /attachments/{id}/delete", s.requireAuth(s.attachmentDelete))
 
 	mux.HandleFunc("GET /team", s.requireAuth(s.teamIndex))
 	mux.HandleFunc("POST /team/invitations", s.requireAuth(s.requireRole("owner", "admin")(s.teamInviteCreate)))
