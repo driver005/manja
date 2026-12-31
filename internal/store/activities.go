@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"database/sql"
 	"strings"
 	"time"
 
@@ -311,6 +312,538 @@ func (s *Store) DeleteTask(ctx context.Context, workspaceID, actorID, id string)
 	if _, err := tx.Exec(ctx, `DELETE FROM tasks WHERE id = $1 AND workspace_id = $2`, id, workspaceID); err != nil {
 		return fmt.Errorf("delete task: %w", err)
 	}
+	if err := logActivity(ctx, tx, workspaceID, actorID, "task_deleted", "deleted task: "+title, companyID, personID, opportunityID); err != nil {
+		return err
+	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "task.deleted", "task", id, map[string]any{"title": title}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+
+type NoteFilter struct {
+	CompanyID     string
+	PersonID      string
+	OpportunityID string
+	Search        string
+	Limit         int
+	Offset        int
+}
+
+const noteSelect = `
+	SELECT n.id::text, n.body, COALESCE(n.author_id::text, ''), COALESCE(u.name, 'System'),
+	       n.company_id::text, n.person_id::text, n.opportunity_id::text, n.created_at
+	FROM notes n LEFT JOIN users u ON u.id = n.author_id
+	WHERE n.workspace_id = $1`
+
+func (s *Store) ListNotesPaginated(ctx context.Context, workspaceID string, filter NoteFilter) ([]Note, int, error) {
+	query := noteSelect
+	args := []any{workspaceID}
+	conditions := []string{}
+
+	if filter.CompanyID != "" {
+		args = append(args, filter.CompanyID)
+		conditions = append(conditions, fmt.Sprintf("n.company_id = $%d", len(args)))
+	}
+	if filter.PersonID != "" {
+		args = append(args, filter.PersonID)
+		conditions = append(conditions, fmt.Sprintf("n.person_id = $%d", len(args)))
+	}
+	if filter.OpportunityID != "" {
+		args = append(args, filter.OpportunityID)
+		conditions = append(conditions, fmt.Sprintf("n.opportunity_id = $%d", len(args)))
+	}
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		args = append(args, "%"+search+"%")
+		p := fmt.Sprintf("$%d", len(args))
+		conditions = append(conditions, fmt.Sprintf("n.body ILIKE %s", p))
+	}
+
+	if len(conditions) > 0 {
+		query += " AND " + strings.Join(conditions, " AND ")
+	}
+
+	countQuery := "SELECT COUNT(*) FROM (" + query + ") sub"
+	var total int
+	err := s.pool.QueryRow(ctx, countQuery, args...).Scan(&total)
+	if err != nil {
+		return nil, 0, fmt.Errorf("count notes: %w", err)
+	}
+
+	query += ` ORDER BY n.created_at DESC`
+	if filter.Limit > 0 {
+		args = append(args, filter.Limit)
+		query += fmt.Sprintf(` LIMIT $%d`, len(args))
+	}
+	if filter.Offset > 0 {
+		args = append(args, filter.Offset)
+		query += fmt.Sprintf(` OFFSET $%d`, len(args))
+	}
+
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list notes: %w", err)
+	}
+	defer rows.Close()
+
+	notes := make([]Note, 0)
+	for rows.Next() {
+		var n Note
+		var personID sql.NullString
+		var companyID sql.NullString
+		var opportunityID sql.NullString
+		if err := rows.Scan(&n.ID, &n.Body, &n.AuthorID, &n.AuthorName,
+			&companyID, &personID, &opportunityID, &n.CreatedAt); err != nil {
+			return nil, 0, err
+		}
+		if companyID.Valid {
+			n.CompanyID = companyID.String
+		}
+		if personID.Valid {
+			n.PersonID = personID.String
+		}
+		if opportunityID.Valid {
+			n.OpportunityID = opportunityID.String
+		}
+		notes = append(notes, n)
+	}
+	return notes, total, rows.Err()
+}
+
+func (s *Store) GetNoteByID(ctx context.Context, workspaceID, id string) (Note, error) {
+	var n Note
+	var companyID, personID, opportunityID sql.NullString
+	err := s.pool.QueryRow(ctx, noteSelect+` AND n.id = $2`, workspaceID, id).Scan(
+		&n.ID, &n.Body, &n.AuthorID, &n.AuthorName,
+		&companyID, &personID, &opportunityID, &n.CreatedAt)
+	if err == nil {
+		if companyID.Valid {
+			n.CompanyID = companyID.String
+		}
+		if personID.Valid {
+			n.PersonID = personID.String
+		}
+		if opportunityID.Valid {
+			n.OpportunityID = opportunityID.String
+		}
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Note{}, ErrNotFound
+	}
+	if err != nil {
+		return Note{}, fmt.Errorf("get note: %w", err)
+	}
+	return n, nil
+}
+
+func (s *Store) UpdateNote(ctx context.Context, workspaceID, actorID, id string, fields map[string]any) (Note, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Note{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	body, ok := fields["body"].(string)
+	if !ok || strings.TrimSpace(body) == "" {
+		return Note{}, fmt.Errorf("%w: body is required", errors.New("invalid input"))
+	}
+	if len([]rune(body)) > 10000 {
+		return Note{}, fmt.Errorf("%w: body is too long", errors.New("invalid input"))
+	}
+
+	var note Note
+	var personID, companyID, opportunityID sql.NullString
+	err = tx.QueryRow(ctx, `
+		UPDATE notes
+		SET body = $3
+		WHERE id = $1 AND workspace_id = $2
+		RETURNING id::text, body, COALESCE(author_id::text, ''),
+		       company_id::text, person_id::text, opportunity_id::text, created_at`, id, workspaceID, body).Scan(
+		&note.ID, &note.Body, &note.AuthorID,
+		&companyID, &personID, &opportunityID, &note.CreatedAt)
+	if err == nil {
+		if companyID.Valid {
+			note.CompanyID = companyID.String
+		}
+		if personID.Valid {
+			note.PersonID = personID.String
+		}
+		if opportunityID.Valid {
+			note.OpportunityID = opportunityID.String
+		}
+		// Get author name
+		if note.AuthorID != "" {
+			var name string
+			if qerr := tx.QueryRow(ctx, `SELECT COALESCE(name, 'System') FROM users WHERE id = $1`, note.AuthorID).Scan(&name); qerr == nil {
+				note.AuthorName = name
+			}
+		} else {
+			note.AuthorName = "System"
+		}
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Note{}, ErrNotFound
+	}
+	if err != nil {
+		return Note{}, fmt.Errorf("update note: %w", err)
+	}
+
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "note.updated", "note", id, map[string]any{"body": body}); err != nil {
+		return Note{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Note{}, err
+	}
+	return note, nil
+}
+
+func (s *Store) DeleteNote(ctx context.Context, workspaceID, actorID, id string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var body string
+	var companyID, personID, opportunityID string
+	err = tx.QueryRow(ctx, `
+		SELECT body, COALESCE(company_id::text, ''), COALESCE(person_id::text, ''), COALESCE(opportunity_id::text, '')
+		FROM notes WHERE id = $1 AND workspace_id = $2 FOR UPDATE`, id, workspaceID).
+		Scan(&body, &companyID, &personID, &opportunityID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("load note: %w", err)
+	}
+
+	tag, err := tx.Exec(ctx, `DELETE FROM notes WHERE id = $1 AND workspace_id = $2`, id, workspaceID)
+	if err != nil {
+		return fmt.Errorf("delete note: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+
+	if err := logActivity(ctx, tx, workspaceID, actorID, "note_deleted", "deleted a note", companyID, personID, opportunityID); err != nil {
+		return err
+	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, "note.deleted", "note", id, map[string]any{"body": body}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func parseRecordKind(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "company", "companies":
+		return "company", true
+	case "person", "people":
+		return "person", true
+	case "opportunity", "opportunities":
+		return "opportunity", true
+	default:
+		return "", false
+	}
+}
+
+
+
+type TaskFilterExtended struct {
+	Status      string
+	Search      string
+	RelatedType string
+	RelatedID   string
+	Limit       int
+	Offset      int
+}
+
+func (s *Store) ListTasksPaginated(ctx context.Context, workspaceID string, filter TaskFilterExtended) ([]Task, int, error) {
+	query := taskSelect + ` WHERE t.workspace_id = $1`
+	args := []any{workspaceID}
+	if filter.Status == "open" || filter.Status == "done" {
+		args = append(args, filter.Status)
+		query += fmt.Sprintf(` AND t.status = $%d`, len(args))
+	}
+	if filter.RelatedType != "" && filter.RelatedID != "" {
+		column, err := relationColumn(filter.RelatedType)
+		if err != nil {
+			return nil, 0, err
+		}
+		args = append(args, filter.RelatedID)
+		query += fmt.Sprintf(` AND t.%s = $%d`, column, len(args))
+	}
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		args = append(args, "%"+search+"%")
+		p := fmt.Sprintf("$%d", len(args))
+		query += fmt.Sprintf(` AND (t.title ILIKE %s OR t.description ILIKE %s)`, p, p)
+	}
+
+	countQuery := "SELECT COUNT(*) FROM (" + query + ") sub"
+	var total int
+	err := s.pool.QueryRow(ctx, countQuery, args...).Scan(&total)
+	if err != nil {
+		return nil, 0, fmt.Errorf("count tasks: %w", err)
+	}
+
+	query += ` ORDER BY CASE WHEN t.status = 'open' THEN 0 ELSE 1 END,
+		CASE WHEN t.status = 'open' THEN t.due_date END ASC NULLS LAST,
+		t.completed_at DESC NULLS LAST, t.created_at DESC`
+	if filter.Limit > 0 {
+		args = append(args, filter.Limit)
+		query += fmt.Sprintf(` LIMIT $%d`, len(args))
+	}
+	if filter.Offset > 0 {
+		args = append(args, filter.Offset)
+		query += fmt.Sprintf(` OFFSET $%d`, len(args))
+	}
+
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list tasks: %w", err)
+	}
+	defer rows.Close()
+	tasks := make([]Task, 0)
+	for rows.Next() {
+		task, err := scanTask(rows)
+		if err != nil {
+			return nil, 0, err
+		}
+		tasks = append(tasks, task)
+	}
+	return tasks, total, rows.Err()
+}
+
+func (s *Store) GetTaskByID(ctx context.Context, workspaceID, id string) (Task, error) {
+	var t Task
+	err := s.pool.QueryRow(ctx, taskSelect+` WHERE t.workspace_id = $1 AND t.id = $2`,
+		workspaceID, id).Scan(
+		&t.ID, &t.Title, &t.Description, &t.Status, &t.DueDate,
+		&t.AssigneeID, &t.AssigneeName, &t.RelatedType, &t.RelatedID, &t.RelatedName,
+		&t.CreatedAt, &t.CompletedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Task{}, ErrNotFound
+	}
+	if err != nil {
+		return Task{}, fmt.Errorf("get task: %w", err)
+	}
+	return t, nil
+}
+
+func (s *Store) UpdateTask(ctx context.Context, workspaceID, actorID, id string, fields map[string]any) (Task, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Task{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var current Task
+	err = tx.QueryRow(ctx, `SELECT t.id::text, t.title, t.description, t.status, t.due_date,
+		COALESCE(t.assignee_id::text, ''), COALESCE(u.name, ''),
+		CASE WHEN t.company_id IS NOT NULL THEN 'company' WHEN t.person_id IS NOT NULL THEN 'person' WHEN t.opportunity_id IS NOT NULL THEN 'opportunity' ELSE '' END,
+		COALESCE(t.company_id::text, t.person_id::text, t.opportunity_id::text, ''),
+		COALESCE(c.name, NULLIF(TRIM(p.first_name || ' ' || p.last_name), ''), o.name, ''),
+		t.created_at, t.completed_at
+		FROM tasks t
+		LEFT JOIN users u ON u.id = t.assignee_id
+		LEFT JOIN companies c ON c.id = t.company_id
+		LEFT JOIN people p ON p.id = t.person_id
+		LEFT JOIN opportunities o ON o.id = t.opportunity_id
+		WHERE t.workspace_id = $1 AND t.id = $2 FOR UPDATE OF t`,
+		workspaceID, id).Scan(
+		&current.ID, &current.Title, &current.Description, &current.Status, &current.DueDate,
+		&current.AssigneeID, &current.AssigneeName, &current.RelatedType, &current.RelatedID, &current.RelatedName,
+		&current.CreatedAt, &current.CompletedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Task{}, ErrNotFound
+	}
+	if err != nil {
+		return Task{}, fmt.Errorf("load task: %w", err)
+	}
+
+	title := current.Title
+	if v, ok := fields["title"]; ok {
+		text, ok := v.(string)
+		if !ok || strings.TrimSpace(text) == "" {
+			return Task{}, fmt.Errorf("%w: title is required", errors.New("invalid input"))
+		}
+		if len([]rune(text)) > 200 {
+			return Task{}, fmt.Errorf("%w: title is too long", errors.New("invalid input"))
+		}
+		title = strings.TrimSpace(text)
+	}
+
+	description := current.Description
+	if v, ok := fields["description"]; ok {
+		if v != nil {
+			text, ok := v.(string)
+			if !ok {
+				return Task{}, fmt.Errorf("%w: description must be a string", errors.New("invalid input"))
+			}
+			if len([]rune(text)) > 2000 {
+				return Task{}, fmt.Errorf("%w: description is too long", errors.New("invalid input"))
+			}
+			description = strings.TrimSpace(text)
+		} else {
+			description = ""
+		}
+	}
+
+	dueDate := current.DueDate
+	if v, ok := fields["due_date"]; ok {
+		if v == nil {
+			dueDate = nil
+		} else {
+			text, ok := v.(string)
+			if !ok {
+				return Task{}, fmt.Errorf("%w: due_date must be a string", errors.New("invalid input"))
+			}
+			text = strings.TrimSpace(text)
+			if text == "" {
+				dueDate = nil
+			} else {
+				parsed, err := time.Parse("2006-01-02", text)
+				if err != nil {
+					return Task{}, fmt.Errorf("%w: due_date must be formatted YYYY-MM-DD", errors.New("invalid input"))
+				}
+				date := time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC)
+				dueDate = &date
+			}
+		}
+	}
+
+	var completedAt *time.Time
+	if v, ok := fields["completed"]; ok {
+		completed, ok := v.(bool)
+		if !ok {
+			return Task{}, fmt.Errorf("%w: completed must be a boolean", errors.New("invalid input"))
+		}
+		if completed && current.Status != "done" {
+			now := time.Now().UTC()
+			completedAt = &now
+		} else if !completed && current.Status == "done" {
+			completedAt = nil
+		} else {
+			completedAt = current.CompletedAt
+		}
+	} else {
+		completedAt = current.CompletedAt
+	}
+
+	status := current.Status
+	if completedAt != nil {
+		status = "done"
+	} else {
+		status = "open"
+	}
+
+	var companyID, personID, opportunityID string
+	if v, ok := fields["related_type"]; ok && v != nil {
+		if v2, ok := fields["related_id"]; ok && v2 != nil {
+			rt := strings.ToLower(strings.TrimSpace(v.(string)))
+			rid := strings.TrimSpace(v2.(string))
+			if rt != "" && rid != "" {
+				if _, ok := parseRecordKind(rt); !ok {
+					return Task{}, fmt.Errorf("%w: related_type must be company, person, or opportunity", errors.New("invalid input"))
+				}
+				var err error
+				companyID, personID, opportunityID, err = relationTargets(ctx, tx, workspaceID, rt, rid)
+				if err != nil {
+					return Task{}, err
+				}
+			}
+		}
+	} else if v, ok := fields["related_id"]; ok && v != nil {
+		if v2, ok := fields["related_type"]; ok && v2 != nil {
+			rt := strings.ToLower(strings.TrimSpace(v2.(string)))
+			rid := strings.TrimSpace(v.(string))
+			if rt != "" && rid != "" {
+				if _, ok := parseRecordKind(rt); !ok {
+					return Task{}, fmt.Errorf("%w: related_type must be company, person, or opportunity", errors.New("invalid input"))
+				}
+				var err error
+				companyID, personID, opportunityID, err = relationTargets(ctx, tx, workspaceID, rt, rid)
+				if err != nil {
+					return Task{}, err
+				}
+			}
+		}
+	}
+
+	var updated Task
+	err = tx.QueryRow(ctx, `
+		UPDATE tasks
+		SET title = $3, description = $4, due_date = $5, status = $6, completed_at = $7,
+		    company_id = $8, person_id = $9, opportunity_id = $10
+		WHERE id = $1 AND workspace_id = $2
+		RETURNING id::text, title, description, status, due_date,
+		       COALESCE(assignee_id::text, ''),
+		       CASE
+		         WHEN company_id IS NOT NULL THEN 'company'
+		         WHEN person_id IS NOT NULL THEN 'person'
+		         WHEN opportunity_id IS NOT NULL THEN 'opportunity'
+		         ELSE ''
+		       END,
+		       COALESCE(company_id::text, person_id::text, opportunity_id::text, ''),
+		       created_at, completed_at`,
+		id, workspaceID, title, description, dueDate, status, completedAt,
+		nullableID(companyID), nullableID(personID), nullableID(opportunityID)).
+		Scan(&updated.ID, &updated.Title, &updated.Description, &updated.Status, &updated.DueDate,
+			&updated.AssigneeID, &updated.RelatedType, &updated.RelatedID,
+			&updated.CreatedAt, &updated.CompletedAt)
+	if err != nil {
+		return Task{}, fmt.Errorf("update task: %w", err)
+	}
+	updated.CompletedAt = completedAt
+	updated.DueDate = dueDate
+
+	eventName := "task.updated"
+	payload := map[string]any{"title": title}
+	if fields["completed"] != nil {
+		if v, _ := fields["completed"].(bool); v {
+			eventName = "task.completed"
+		} else {
+			eventName = "task.reopened"
+		}
+		payload["status"] = status
+	}
+	if err := enqueueEvent(ctx, tx, workspaceID, actorID, eventName, "task", id, payload); err != nil {
+		return Task{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Task{}, err
+	}
+	return updated, nil
+}
+
+func (s *Store) DeleteTaskByID(ctx context.Context, workspaceID, actorID, id string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var title, companyID, personID, opportunityID string
+	err = tx.QueryRow(ctx, `
+		SELECT title, COALESCE(company_id::text, ''), COALESCE(person_id::text, ''), COALESCE(opportunity_id::text, '')
+		FROM tasks WHERE id = $1 AND workspace_id = $2 FOR UPDATE`, id, workspaceID).
+		Scan(&title, &companyID, &personID, &opportunityID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return fmt.Errorf("load task: %w", err)
+	}
+
+	tag, err := tx.Exec(ctx, `DELETE FROM tasks WHERE id = $1 AND workspace_id = $2`, id, workspaceID)
+	if err != nil {
+		return fmt.Errorf("delete task: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+
 	if err := logActivity(ctx, tx, workspaceID, actorID, "task_deleted", "deleted task: "+title, companyID, personID, opportunityID); err != nil {
 		return err
 	}

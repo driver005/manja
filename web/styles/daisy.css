@@ -1,14 +1,7 @@
 @import "tailwindcss";
-
 @source "../../internal/web/templates";
 @source "../../internal/web/*.go";
 
-/*
- * daisyUI default theme and default component styles.
- * Manja keeps its page layout, brand typography, and navigation shell, while
- * buttons, cards, inputs, alerts, badges, modals, menus, and toggles use the
- * stock daisyUI light theme.
- */
 @plugin "daisyui" {
   themes: light --default;
   logs: false;

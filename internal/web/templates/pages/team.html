@@ -1,51 +1,51 @@
 {{define "content"}}
-<div class="page-head">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
   <div>
-    <p class="eyebrow">Workspace</p>
-    <h1>Team</h1>
-    <p class="page-sub">Members, roles, and invitations for {{.Auth.Workspace}}.</p>
+    <p class="text-sm font-medium text-primary">Workspace</p>
+    <h1 class="text-2xl font-bold text-base-content">Team</h1>
+    <p class="text-base-content/50 mt-1">Members, roles, and invitations for {{.Auth.Workspace}}.</p>
   </div>
-  <div class="page-actions">
-    <span class="badge badge-soft badge-neutral">Your role: {{.Auth.Role}}</span>
+  <div class="flex flex-wrap gap-2">
+    <span class="badge badge-neutral badge-lg">Your role: {{.Auth.Role}}</span>
   </div>
 </div>
 
 {{if .NewInvitationURL}}
-<div class="card bg-base-100 shadow-sm" style="margin-bottom: 1.25rem;">
+<div class="card bg-base-100 shadow-sm mb-6">
   <div class="card-body">
-    <div class="alert alert-soft alert-success" role="status">
-      <span class="alert-icon">{{icon "check"}}</span>
+    <div class="alert alert-success" role="status">
+      <span>{{icon "check"}}</span>
       <span>Invitation created for <strong>{{.NewInvitationMail}}</strong>. Copy this link now — it is shown only once.</span>
     </div>
-    <div class="field" style="margin-top: .75rem;">
+    <div class="field mt-4">
       <label for="new-invite-link">Invite link</label>
-      <input class="input w-full" id="new-invite-link" type="text" value="{{.NewInvitationURL}}" readonly>
-      <span class="field-hint">Expires in 7 days. Anyone with this link can join only using the invited email address.</span>
+      <input class="input input-bordered w-full" id="new-invite-link" type="text" value="{{.NewInvitationURL}}" readonly>
+      <span class="field-hint text-sm text-base-content/50">Expires in 7 days. Anyone with this link can join only using the invited email address.</span>
     </div>
   </div>
 </div>
 {{end}}
 
 {{if not .CanManage}}
-<div class="alert alert-soft alert-info" role="status" style="margin-bottom: 1.25rem;">
-  <span class="alert-icon">{{icon "lock"}}</span>
+<div class="alert alert-info mb-6" role="status">
+  <span>{{icon "lock"}}</span>
   <span>You have read-only access to team settings. Contact a workspace owner or admin to change members or invitations.</span>
 </div>
 {{end}}
 
-<div class="settings-grid">
-  <div class="settings-main">
+<div class="grid gap-6 lg:grid-cols-4">
+  <div class="lg:col-span-3 space-y-6">
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head">
-        <div>
-          <h2>Members</h2>
-          <p>{{len .Members}} {{if eq (len .Members) 1}}person{{else}}people{{end}} in this workspace</p>
-        </div>
-        <span class="badge badge-soft badge-neutral">{{len .Members}} members</span>
-      </header>
       <div class="card-body">
-        <div class="table-wrap">
-          <table class="data-table">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Members</h2>
+            <p class="text-sm text-base-content/50">{{len .Members}} {{if eq (len .Members) 1}}person{{else}}people{{end}} in this workspace</p>
+          </div>
+          <span class="badge badge-neutral">{{len .Members}} members</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="table table-zebra w-full">
             <thead>
               <tr>
                 <th>Name</th>
@@ -59,31 +59,30 @@
               {{range .Members}}
               <tr>
                 <td>
-                  <span class="record-cell">
-                    <span class="avatar avatar-md">{{initials .Name}}</span>
-                    <span>
-                      <strong>{{.Name}}</strong>
-                      {{if .IsSelf}}<small>You</small>{{end}}
-                    </span>
-                  </span>
+                  <div class="flex items-center gap-2">
+                    <span class="avatar avatar-sm">{{initials .Name}}</span>
+                    <span><strong>{{.Name}}</strong>{{if .IsSelf}} <small class="text-base-content/50">You</small>{{end}}</span>
+                  </div>
                 </td>
-                <td><a class="inline-link" href="mailto:{{.Email}}">{{.Email}}</a></td>
+                <td><a class="link link-hover" href="mailto:{{.Email}}">{{.Email}}</a></td>
                 <td>
-                  <span class="badge badge-soft {{if eq .Role "owner"}}badge-primary{{else if eq .Role "admin"}}badge-info{{else}}badge-ghost{{end}}">{{.Role}}</span>
-                  {{if .CanChangeRole}}
-                  <form method="post" action="/team/members/{{.UserID}}/role" class="actions-inline" style="display:inline-flex; gap:.35rem; margin-left:.5rem;">
-                    <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-                    <label class="sr-only" for="role-{{.UserID}}">Role for {{.Name}}</label>
-                    <select class="select select-xs" id="role-{{.UserID}}" name="role" data-auto-submit>
-                      <option value="admin"{{if eq .Role "admin"}} selected{{end}}>Admin</option>
-                      <option value="member"{{if eq .Role "member"}} selected{{end}}>Member</option>
-                    </select>
-                    <noscript><button class="btn btn-ghost btn-xs" type="submit">Update</button></noscript>
-                  </form>
-                  {{end}}
+                  <div class="flex items-center gap-2">
+                    <span class="badge badge-sm {{if eq .Role "owner"}}badge-primary{{else if eq .Role "admin"}}badge-info{{else}}badge-ghost{{end}}">{{.Role}}</span>
+                    {{if .CanChangeRole}}
+                    <form method="post" action="/team/members/{{.UserID}}/role" class="flex items-center gap-1">
+                      <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                      <label class="sr-only" for="role-{{.UserID}}">Role for {{.Name}}</label>
+                      <select class="select select-bordered select-xs" id="role-{{.UserID}}" name="role" data-auto-submit>
+                        <option value="admin"{{if eq .Role "admin"}} selected{{end}}>Admin</option>
+                        <option value="member"{{if eq .Role "member"}} selected{{end}}>Member</option>
+                      </select>
+                      <noscript><button class="btn btn-ghost btn-xs" type="submit">Update</button></noscript>
+                    </form>
+                    {{end}}
+                  </div>
                 </td>
                 <td>{{.JoinedAt.Format "Jan 2, 2006"}}</td>
-                <td class="cell-action">
+                <td>
                   {{if .CanRemove}}
                   <form method="post" action="/team/members/{{.UserID}}/remove" data-confirm="Remove {{.Name}} from this workspace?">
                     <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
@@ -100,17 +99,17 @@
     </section>
 
     <section class="card bg-base-100 shadow-sm" id="invitations">
-      <header class="card-head">
-        <div>
-          <h2>Pending invitations</h2>
-          <p>Invites awaiting acceptance. Links expire after 7 days.</p>
-        </div>
-        <span class="badge badge-soft badge-neutral">{{len .Invitations}} pending</span>
-      </header>
       <div class="card-body">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Pending invitations</h2>
+            <p class="text-sm text-base-content/50">Invites awaiting acceptance. Links expire after 7 days.</p>
+          </div>
+          <span class="badge badge-neutral">{{len .Invitations}} pending</span>
+        </div>
         {{if .Invitations}}
-        <div class="table-wrap">
-          <table class="data-table">
+        <div class="overflow-x-auto">
+          <table class="table table-zebra w-full">
             <thead>
               <tr>
                 <th>Email</th>
@@ -124,10 +123,10 @@
               {{range .Invitations}}
               <tr>
                 <td><strong>{{.Email}}</strong></td>
-                <td><span class="badge badge-soft {{if eq .Role "admin"}}badge-info{{else}}badge-ghost{{end}}">{{.Role}}</span></td>
-                <td>{{if .InvitedByName}}{{.InvitedByName}}{{else}}<span class="muted">—</span>{{end}}</td>
+                <td><span class="badge badge-sm {{if eq .Role "admin"}}badge-info{{else}}badge-ghost{{end}}">{{.Role}}</span></td>
+                <td>{{if .InvitedByName}}{{.InvitedByName}}{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
                 <td>{{.ExpiresAt.Format "Jan 2, 2006 · 3:04 PM"}}</td>
-                <td class="cell-action">
+                <td>
                   {{if .CanRevoke}}
                   <form method="post" action="/team/invitations/{{.ID}}/revoke" data-confirm="Revoke the invitation for {{.Email}}?">
                     <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
@@ -141,47 +140,47 @@
           </table>
         </div>
         {{else}}
-        <div class="empty-inline-block">
-          <span class="empty-inline-icon">{{icon "mail"}}</span>
-          <p>No pending invitations. Invite a teammate to give them access to this workspace.</p>
+        <div class="text-center py-8">
+          <span class="text-base-content/30 text-3xl mb-3 block">{{icon "mail"}}</span>
+          <p class="text-base-content/50">No pending invitations. Invite a teammate to give them access to this workspace.</p>
         </div>
         {{end}}
       </div>
     </section>
   </div>
 
-  <aside class="settings-side">
+  <aside class="space-y-6">
     {{if .CanManage}}
     <section class="card bg-base-100 shadow-sm" id="invite">
-      <header class="card-head">
-        <div>
-          <h2>Invite a teammate</h2>
-          <p>Send a one-time link to join this workspace</p>
-        </div>
-        <span class="task-form-icon">{{icon "user-plus"}}</span>
-      </header>
       <div class="card-body">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Invite a teammate</h2>
+            <p class="text-sm text-base-content/50">Send a one-time link to join this workspace</p>
+          </div>
+          <span class="text-primary">{{icon "user-plus"}}</span>
+        </div>
         {{if .InviteError}}
-        <div class="alert alert-soft alert-error" role="alert">
-          <span class="alert-icon">{{icon "alert-circle"}}</span>
+        <div class="alert alert-error mb-4" role="alert">
+          <span>{{icon "alert-circle"}}</span>
           <span>{{.InviteError}}</span>
         </div>
         {{end}}
-        <form class="stack-form" method="post" action="/team/invitations" novalidate>
+        <form class="space-y-4" method="post" action="/team/invitations" novalidate>
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <div class="field">
-            <label for="invite-email">Email address <span class="required">*</span></label>
-            <input class="input w-full" id="invite-email" name="email" type="email" value="{{.InviteEmail}}" placeholder="teammate@company.com" maxlength="254" autocomplete="off" required>
+            <label class="label" for="invite-email">Email address <span class="text-error">*</span></label>
+            <input class="input input-bordered w-full" id="invite-email" name="email" type="email" value="{{.InviteEmail}}" placeholder="teammate@company.com" maxlength="254" autocomplete="off" required>
           </div>
           <div class="field">
-            <label for="invite-role">Role</label>
-            <select class="select w-full" id="invite-role" name="role">
+            <label class="label" for="invite-role">Role</label>
+            <select class="select select-bordered w-full" id="invite-role" name="role">
               {{if .IsOwner}}<option value="admin"{{if eq .InviteRole "admin"}} selected{{end}}>Admin — manage team, invite members, edit settings</option>{{end}}
               <option value="member"{{if eq .InviteRole "member"}} selected{{end}}>Member — use CRM records and tasks</option>
             </select>
-            <span class="field-hint">{{if .IsOwner}}Owners can invite admins or members. Admins can only invite members.{{else}}Admins can invite members.{{end}}</span>
+            <span class="field-hint text-sm text-base-content/50">{{if .IsOwner}}Owners can invite admins or members. Admins can only invite members.{{else}}Admins can invite members.{{end}}</span>
           </div>
-          <button class="btn btn-primary" type="submit">{{icon "user-plus"}} Create invitation</button>
+          <button class="btn btn-primary btn-block" type="submit">{{icon "user-plus"}} Create invitation</button>
         </form>
       </div>
     </section>
@@ -189,11 +188,11 @@
 
     <section class="card bg-base-100 shadow-sm">
       <div class="card-body">
-        <h2 style="font-size: .95rem; font-weight: 700; margin-bottom: .35rem;">Role permissions</h2>
-        <dl class="workspace-facts">
-          <div><dt>Owner</dt><dd>Manage team, roles, settings, and billing-level workspace changes.</dd></div>
-          <div><dt>Admin</dt><dd>Invite and remove members, edit workspace settings. Cannot change roles or owners.</dd></div>
-          <div><dt>Member</dt><dd>Use companies, people, opportunities, tasks, and notes.</dd></div>
+        <h2 class="text-lg font-semibold text-base-content mb-3">Role permissions</h2>
+        <dl class="space-y-3 text-sm">
+          <div class="flex justify-between py-2 border-b border-base-300"><dt class="font-medium text-base-content">Owner</dt><dd class="text-base-content/70">Manage team, roles, settings, and billing-level workspace changes.</dd></div>
+          <div class="flex justify-between py-2 border-b border-base-300"><dt class="font-medium text-base-content">Admin</dt><dd class="text-base-content/70">Invite and remove members, edit workspace settings. Cannot change roles or owners.</dd></div>
+          <div class="flex justify-between py-2"><dt class="font-medium text-base-content">Member</dt><dd class="text-base-content/70">Use companies, people, opportunities, tasks, and notes.</dd></div>
         </dl>
       </div>
     </section>

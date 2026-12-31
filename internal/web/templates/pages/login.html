@@ -1,47 +1,49 @@
 {{define "content"}}
-<div class="auth-heading">
-  <span class="eyebrow">Welcome back</span>
-  <h2>Sign in to your workspace</h2>
-  <p>Pick up where you left off with your team, pipeline, and conversations.</p>
+<div class="text-center mb-8">
+  <span class="badge badge-primary mb-2">Welcome back</span>
+  <h2 class="text-2xl font-bold text-base-content">Sign in to your workspace</h2>
+  <p class="text-base-content/50 mt-2">Pick up where you left off with your team, pipeline, and conversations.</p>
 </div>
 
 {{if .Error}}
-<div class="alert alert-soft alert-error" role="alert">
-  <span class="alert-icon">{{icon "alert-circle"}}</span>
+<div class="alert alert-error mb-6" role="alert">
+  <span>{{icon "alert-circle"}}</span>
   <span>{{.Error}}</span>
 </div>
 {{end}}
 
-<form class="auth-form" method="post" action="/login{{if .Next}}?next={{urlquery .Next}}{{end}}" novalidate>
+<form class="space-y-4" method="post" action="/login{{if .Next}}?next={{urlquery .Next}}{{end}}" novalidate>
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
   <div class="field">
-    <label for="login-email">Work email</label>
-    <div class="input-icon-wrap">
+    <label class="label" for="login-email">Work email</label>
+    <div class="relative">
       {{icon "mail"}}
-      <input class="input w-full" id="login-email" name="email" type="email" value="{{.Email}}" placeholder="you@company.com" autocomplete="email" autofocus required>
+      <input class="input input-bordered w-full pl-10" id="login-email" name="email" type="email" value="{{.Email}}" placeholder="you@company.com" autocomplete="email" autofocus required>
     </div>
   </div>
   <div class="field">
-    <label for="login-password">Password</label>
-    <div class="input-icon-wrap has-toggle">
+    <label class="label" for="login-password">Password</label>
+    <div class="relative">
       {{icon "lock"}}
-      <input class="input w-full" id="login-password" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
-      <button class="password-toggle" type="button" data-password-toggle="#login-password" aria-label="Show password" aria-pressed="false">Show</button>
+      <input class="input input-bordered w-full pl-10 pr-12" id="login-password" name="password" type="password" placeholder="Enter your password" autocomplete="current-password" required>
+      <button class="password-toggle absolute right-3 top-1/2 -translate-y-1/2 btn btn-ghost btn-xs" type="button" data-password-toggle="#login-password" aria-label="Show password" aria-pressed="false">Show</button>
     </div>
   </div>
   <button class="btn btn-primary btn-lg btn-block" type="submit">Sign in {{icon "arrow-right"}}</button>
 </form>
 
 {{if .ShowDemo}}
-<div class="auth-demo">
-  <span class="auth-demo-icon">{{icon "sparkle"}}</span>
-  <div>
-    <strong>Just exploring?</strong>
-    <p>Demo workspace: <code>demo@manja.app</code> <span class="demo-sep">/</span> <code>manja-demo</code></p>
+<div class="card bg-base-200 p-4 mt-6">
+  <div class="flex items-center gap-3">
+    <span class="text-primary">{{icon "sparkle"}}</span>
+    <div class="text-left">
+      <strong class="text-base-content">Just exploring?</strong>
+      <p class="text-sm text-base-content/50">Demo workspace: <code>demo@manja.app</code> <span class="mx-1">/</span> <code>manja-demo</code></p>
+    </div>
   </div>
 </div>
 {{end}}
 
-<p class="auth-switch">New to Manja? <a href="/signup{{if .Next}}?next={{urlquery .Next}}{{end}}">Create a workspace</a></p>
+<p class="text-center text-sm text-base-content/50 mt-6">New to Manja? <a href="/signup{{if .Next}}?next={{urlquery .Next}}{{end}}" class="link link-hover">Create a workspace</a></p>
 {{end}}

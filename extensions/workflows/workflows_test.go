@@ -214,6 +214,10 @@ func (f *fakeRecords) ListRecords(context.Context, string, extension.RecordKind,
 	return nil, nil
 }
 
+func (f *fakeRecords) ListRecordsPaginated(_ context.Context, workspaceID string, kind extension.RecordKind, filter extension.RecordFilter) ([]extension.Record, int, error) {
+	return nil, 0, nil
+}
+
 func (f *fakeRecords) GetRecord(context.Context, string, extension.RecordKind, string) (extension.Record, error) {
 	return extension.Record{}, errors.New("not implemented")
 }

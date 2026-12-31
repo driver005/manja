@@ -410,6 +410,90 @@ func (p *plugin) handleCreateTask(method string) http.HandlerFunc {
 	})
 }
 
+func (p *plugin) handleListNotes(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "read")
+		if !ok {
+			return
+		}
+		if p.deps.Activities == nil {
+			writeAPIError(w, http.StatusNotImplemented, "activity service unavailable")
+			return
+		}
+		limit := parseLimit(r, 50, 100)
+		offset := parseOffset(r)
+		notes, total, err := p.deps.Activities.ListNotes(r.Context(), token.WorkspaceID, extension.NoteFilter{
+			CompanyID:     r.URL.Query().Get("company_id"),
+			PersonID:      r.URL.Query().Get("person_id"),
+			OpportunityID: r.URL.Query().Get("opportunity_id"),
+			Search:        r.URL.Query().Get("search"),
+			Limit:         limit,
+			Offset:        offset,
+		})
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "could not list notes")
+			return
+		}
+		result := make([]extension.NoteRecord, len(notes))
+		for i, n := range notes {
+			result[i] = n
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"data": result,
+			"meta": map[string]int{
+				"limit":  limit,
+				"offset": offset,
+				"count":  total,
+			},
+		})
+	})
+}
+
+func (p *plugin) handleListTasks(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "read")
+		if !ok {
+			return
+		}
+		if p.deps.Activities == nil {
+			writeAPIError(w, http.StatusNotImplemented, "activity service unavailable")
+			return
+		}
+		limit := parseLimit(r, 50, 100)
+		offset := parseOffset(r)
+		tasks, total, err := p.deps.Activities.ListTasks(r.Context(), token.WorkspaceID, extension.TaskFilter{
+			Status:      r.URL.Query().Get("status"),
+			Search:      r.URL.Query().Get("search"),
+			RelatedType: r.URL.Query().Get("related_type"),
+			RelatedID:   r.URL.Query().Get("related_id"),
+			Limit:       limit,
+			Offset:      offset,
+		})
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "could not list tasks")
+			return
+		}
+		result := make([]extension.TaskRecord, len(tasks))
+		for i, t := range tasks {
+			result[i] = t
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"data": result,
+			"meta": map[string]int{
+				"limit":  limit,
+				"offset": offset,
+				"count":  total,
+			},
+		})
+	})
+}
+
 // JSON response shapes for the public API:
 //   - core record lists: {"data": [...]}
 //   - core record detail/update: the record object itself
@@ -503,6 +587,43 @@ func decodeJSONObject(w http.ResponseWriter, r *http.Request) (map[string]any, b
 		return nil, false
 	}
 	return body, true
+}
+
+func parseLimit(r *http.Request, defaultVal, maxVal int) int {
+	query := r.URL.Query()
+	values, present := query["limit"]
+	if !present {
+		return defaultVal
+	}
+	raw := ""
+	if len(values) > 0 {
+		raw = strings.TrimSpace(values[0])
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil || parsed <= 0 {
+		return defaultVal
+	}
+	if parsed > maxVal {
+		return maxVal
+	}
+	return parsed
+}
+
+func parseOffset(r *http.Request) int {
+	query := r.URL.Query()
+	values, present := query["offset"]
+	if !present {
+		return 0
+	}
+	raw := ""
+	if len(values) > 0 {
+		raw = strings.TrimSpace(values[0])
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil || parsed < 0 {
+		return 0
+	}
+	return parsed
 }
 
 func parseLimitQuery(r *http.Request) (int, error) {
@@ -760,6 +881,190 @@ func (p *plugin) handleDeleteCustomObjectRecord(method string) http.HandlerFunc 
 		}
 		if err := p.deps.CustomObjects.DeleteCustomObjectRecord(r.Context(), token.WorkspaceID, slug, recordID); err != nil {
 			writeCustomObjectError(w, err, "could not delete custom object record")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+func (p *plugin) handleGetNote(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "read")
+		if !ok {
+			return
+		}
+		if p.deps.Activities == nil {
+			writeAPIError(w, http.StatusNotImplemented, "activity service unavailable")
+			return
+		}
+		id := strings.TrimSpace(r.PathValue("id"))
+		if id == "" {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		note, err := p.deps.Activities.GetNote(r.Context(), token.WorkspaceID, id)
+		if err != nil {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, note)
+	})
+}
+
+func (p *plugin) handleGetTask(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "read")
+		if !ok {
+			return
+		}
+		if p.deps.Activities == nil {
+			writeAPIError(w, http.StatusNotImplemented, "activity service unavailable")
+			return
+		}
+		id := strings.TrimSpace(r.PathValue("id"))
+		if id == "" {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		task, err := p.deps.Activities.GetTask(r.Context(), token.WorkspaceID, id)
+		if err != nil {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, task)
+	})
+}
+
+func (p *plugin) handleUpdateNote(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "write")
+		if !ok {
+			return
+		}
+		if p.deps.Activities == nil {
+			writeAPIError(w, http.StatusNotImplemented, "activity service unavailable")
+			return
+		}
+		id := strings.TrimSpace(r.PathValue("id"))
+		if id == "" {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		body, ok := decodeJSONObject(w, r)
+		if !ok {
+			return
+		}
+		note, err := p.deps.Activities.UpdateNote(r.Context(), token.WorkspaceID, token.UserID, id, body)
+		if err != nil {
+			if isNotFound(err) {
+				writeAPIError(w, http.StatusNotFound, "not found")
+				return
+			}
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, note)
+	})
+}
+
+func (p *plugin) handleDeleteNote(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "write")
+		if !ok {
+			return
+		}
+		if p.deps.Activities == nil {
+			writeAPIError(w, http.StatusNotImplemented, "activity service unavailable")
+			return
+		}
+		id := strings.TrimSpace(r.PathValue("id"))
+		if id == "" {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		if err := p.deps.Activities.DeleteNote(r.Context(), token.WorkspaceID, token.UserID, id); err != nil {
+			if isNotFound(err) {
+				writeAPIError(w, http.StatusNotFound, "not found")
+				return
+			}
+			writeAPIError(w, http.StatusInternalServerError, "could not delete note")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+func (p *plugin) handleUpdateTask(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "write")
+		if !ok {
+			return
+		}
+		if p.deps.Activities == nil {
+			writeAPIError(w, http.StatusNotImplemented, "activity service unavailable")
+			return
+		}
+		id := strings.TrimSpace(r.PathValue("id"))
+		if id == "" {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		body, ok := decodeJSONObject(w, r)
+		if !ok {
+			return
+		}
+		task, err := p.deps.Activities.UpdateTask(r.Context(), token.WorkspaceID, token.UserID, id, body)
+		if err != nil {
+			if isNotFound(err) {
+				writeAPIError(w, http.StatusNotFound, "not found")
+				return
+			}
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		writeJSON(w, http.StatusOK, task)
+	})
+}
+
+func (p *plugin) handleDeleteTask(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "write")
+		if !ok {
+			return
+		}
+		if p.deps.Activities == nil {
+			writeAPIError(w, http.StatusNotImplemented, "activity service unavailable")
+			return
+		}
+		id := strings.TrimSpace(r.PathValue("id"))
+		if id == "" {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		if err := p.deps.Activities.DeleteTask(r.Context(), token.WorkspaceID, token.UserID, id); err != nil {
+			if isNotFound(err) {
+				writeAPIError(w, http.StatusNotFound, "not found")
+				return
+			}
+			writeAPIError(w, http.StatusInternalServerError, "could not delete task")
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)

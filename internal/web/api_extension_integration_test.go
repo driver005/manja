@@ -289,3 +289,289 @@ func TestExtensionJSONAPIRecordsAndCustomObjects(t *testing.T) {
 		t.Fatalf("disabled API list status=%d, want 404", status)
 	}
 }
+
+func TestExtensionJSONAPINotesAndTasks(t *testing.T) {
+	pool := testPool(t)
+	st := store.New(pool)
+	host := extensionhost.NewHost(st)
+	registry, err := extension.NewRegistry([]extension.Extension{customobjects.New(), apitokens.New()}, host.Deps())
+	if err != nil {
+		t.Fatalf("build registry: %v", err)
+	}
+	if err := extensionhost.Migrate(context.Background(), pool, registry); err != nil {
+		t.Fatalf("migrate extensions: %v", err)
+	}
+	handler, err := webapp.New(st, webapp.Options{Extensions: registry})
+	if err != nil {
+		t.Fatalf("build web server: %v", err)
+	}
+	server := httptest.NewServer(handler.Handler())
+	defer server.Close()
+
+	stamp := time.Now().UnixNano()
+	clientA := newHTTPClient(t)
+	identityA := signup(t, server.URL, clientA, st, "API Owner",
+		fmt.Sprintf("api-owner-%d@manja.test", stamp), "API Workspace", "test-password")
+	clientB := newHTTPClient(t)
+	identityB := signup(t, server.URL, clientB, st, "Other API Owner",
+		fmt.Sprintf("api-other-%d@manja.test", stamp), "Other API Workspace", "test-password")
+	ctx := context.Background()
+	for _, workspaceID := range []string{identityA.Workspace.ID, identityB.Workspace.ID} {
+		if err := st.SetExtensionEnabled(ctx, workspaceID, "api", true); err != nil {
+			t.Fatalf("enable API extension: %v", err)
+		}
+	}
+
+	readTokenA := issueAPIToken(t, pool, identityA.Workspace.ID, identityA.User.ID, "read")
+	writeTokenA := issueAPIToken(t, pool, identityA.Workspace.ID, identityA.User.ID, "write")
+	_ = issueAPIToken(t, pool, identityA.Workspace.ID, identityA.User.ID, "read", "write")
+	readWriteTokenB := issueAPIToken(t, pool, identityB.Workspace.ID, identityB.User.ID, "read", "write")
+
+	// Create a company to attach notes/tasks to
+	companyID, err := st.CreateCompany(ctx, identityA.Workspace.ID, identityA.User.ID, store.CompanyInput{
+		Name: "Note Task Co", Domain: "notetask.test",
+	})
+	if err != nil {
+		t.Fatalf("create company: %v", err)
+	}
+
+	// Create some notes and tasks directly via store for listing tests
+	for i := 0; i < 3; i++ {
+		_, err = st.CreateNote(ctx, identityA.Workspace.ID, identityA.User.ID, "company", companyID, fmt.Sprintf("Note %d", i+1))
+		if err != nil {
+			t.Fatalf("create note %d: %v", i, err)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		due := time.Date(2026, 3, 1+i, 0, 0, 0, 0, time.UTC)
+		_, err = st.CreateTask(ctx, identityA.Workspace.ID, identityA.User.ID, store.TaskInput{
+			Title:       fmt.Sprintf("Task %d", i+1),
+			Description: fmt.Sprintf("Description %d", i+1),
+			DueDate:     &due,
+			RelatedType: "company",
+			RelatedID:   companyID,
+		})
+		if err != nil {
+			t.Fatalf("create task %d: %v", i, err)
+		}
+	}
+
+	// --- Notes tests ---
+
+	// List notes with pagination
+	status, body := apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/notes?limit=2&offset=0", readTokenA, "")
+	if status != http.StatusOK {
+		t.Fatalf("list notes status=%d body=%s", status, body)
+	}
+	var list struct {
+		Data []extension.NoteRecord `json:"data"`
+		Meta struct {
+			Limit  int `json:"limit"`
+			Offset int `json:"offset"`
+			Count  int `json:"count"`
+		} `json:"meta"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil || len(list.Data) != 2 || list.Meta.Count != 3 || list.Meta.Limit != 2 || list.Meta.Offset != 0 {
+		t.Fatalf("list notes = %+v meta=%+v err=%v", list.Data, list.Meta, err)
+	}
+
+	// List notes with company filter
+	status, body = apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/notes?company_id="+companyID, readTokenA, "")
+	if status != http.StatusOK {
+		t.Fatalf("list notes by company status=%d body=%s", status, body)
+	}
+	if err := json.Unmarshal(body, &list); err != nil || len(list.Data) != 3 {
+		t.Fatalf("filtered notes = %+v err=%v", list.Data, err)
+	}
+
+	// List notes with search
+	status, body = apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/notes?search=Note+2", readTokenA, "")
+	if status != http.StatusOK {
+		t.Fatalf("search notes status=%d body=%s", status, body)
+	}
+	if err := json.Unmarshal(body, &list); err != nil || len(list.Data) != 1 || !strings.Contains(list.Data[0].Body, "Note 2") {
+		t.Fatalf("search notes = %+v err=%v", list.Data, err)
+	}
+
+	// Get single note
+	noteID := list.Data[0].ID
+	status, body = apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/notes/"+noteID, readTokenA, "")
+	if status != http.StatusOK {
+		t.Fatalf("get note status=%d body=%s", status, body)
+	}
+	var note extension.NoteRecord
+	if err := json.Unmarshal(body, &note); err != nil || note.ID != noteID {
+		t.Fatalf("get note = %+v err=%v", note, err)
+	}
+
+	// Update note (write scope required)
+	status, body = apiCall(t, server.URL, http.MethodPatch, "/ext/api/v1/notes/"+noteID, writeTokenA, `{"body":"Updated via API"}`)
+	if status != http.StatusOK {
+		t.Fatalf("patch note status=%d body=%s", status, body)
+	}
+	if err := json.Unmarshal(body, &note); err != nil || note.Body != "Updated via API" {
+		t.Fatalf("updated note = %+v err=%v", note, err)
+	}
+
+	// Read scope cannot update
+	if status, _ := apiCall(t, server.URL, http.MethodPatch, "/ext/api/v1/notes/"+noteID, readTokenA, `{"body":"Nope"}`); status != http.StatusForbidden {
+		t.Fatalf("read token patch note status=%d, want 403", status)
+	}
+
+	// Delete note
+	status, body = apiCall(t, server.URL, http.MethodDelete, "/ext/api/v1/notes/"+noteID, writeTokenA, "")
+	if status != http.StatusNoContent {
+		t.Fatalf("delete note status=%d body=%s", status, body)
+	}
+	// Verify deleted
+	if status, _ := apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/notes/"+noteID, readTokenA, ""); status != http.StatusNotFound {
+		t.Fatalf("deleted note still accessible status=%d", status)
+	}
+
+	// Cross-workspace isolation
+	status, body = apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/notes", readWriteTokenB, "")
+	if status != http.StatusOK {
+		t.Fatalf("other workspace list notes status=%d", status)
+	}
+	if err := json.Unmarshal(body, &list); err != nil || len(list.Data) != 0 {
+		t.Fatalf("other workspace notes not empty = %+v err=%v", list.Data, err)
+	}
+
+	// --- Tasks tests ---
+
+	// List tasks with pagination
+	status, body = apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/tasks?limit=2&offset=0", readTokenA, "")
+	if status != http.StatusOK {
+		t.Fatalf("list tasks status=%d body=%s", status, body)
+	}
+	var taskList struct {
+		Data []extension.TaskRecord `json:"data"`
+		Meta struct {
+			Limit  int `json:"limit"`
+			Offset int `json:"offset"`
+			Count  int `json:"count"`
+		} `json:"meta"`
+	}
+	if err := json.Unmarshal(body, &taskList); err != nil || len(taskList.Data) != 2 || taskList.Meta.Count != 3 || taskList.Meta.Limit != 2 || taskList.Meta.Offset != 0 {
+		t.Fatalf("list tasks = %+v meta=%+v err=%v", taskList.Data, taskList.Meta, err)
+	}
+
+	// List tasks with status filter
+	status, body = apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/tasks?status=open", readTokenA, "")
+	if status != http.StatusOK {
+		t.Fatalf("list open tasks status=%d body=%s", status, body)
+	}
+	if err := json.Unmarshal(body, &taskList); err != nil || len(taskList.Data) != 3 {
+		t.Fatalf("open tasks = %+v err=%v", taskList.Data, err)
+	}
+	for _, task := range taskList.Data {
+		if task.Status != "open" {
+			t.Fatalf("task %s not open: %s", task.ID, task.Status)
+		}
+	}
+
+	// List tasks with related filter
+	status, body = apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/tasks?related_type=company&related_id="+companyID, readTokenA, "")
+	if status != http.StatusOK {
+		t.Fatalf("list tasks by related status=%d body=%s", status, body)
+	}
+	if err := json.Unmarshal(body, &taskList); err != nil || len(taskList.Data) != 3 {
+		t.Fatalf("related tasks = %+v err=%v", taskList.Data, err)
+	}
+
+	// List tasks with search
+	status, body = apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/tasks?search=Task+2", readTokenA, "")
+	if status != http.StatusOK {
+		t.Fatalf("search tasks status=%d body=%s", status, body)
+	}
+	if err := json.Unmarshal(body, &taskList); err != nil || len(taskList.Data) != 1 || !strings.Contains(taskList.Data[0].Title, "Task 2") {
+		t.Fatalf("search tasks = %+v err=%v", taskList.Data, err)
+	}
+
+	// Get single task
+	taskID := taskList.Data[0].ID
+	status, body = apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/tasks/"+taskID, readTokenA, "")
+	if status != http.StatusOK {
+		t.Fatalf("get task status=%d body=%s", status, body)
+	}
+	var task extension.TaskRecord
+	if err := json.Unmarshal(body, &task); err != nil || task.ID != taskID {
+		t.Fatalf("get task = %+v err=%v", task, err)
+	}
+
+	// Update task (write scope required)
+	status, body = apiCall(t, server.URL, http.MethodPatch, "/ext/api/v1/tasks/"+taskID, writeTokenA, `{"title":"Updated via API","description":"New desc","due_date":"2026-05-01"}`)
+	if status != http.StatusOK {
+		t.Fatalf("patch task status=%d body=%s", status, body)
+	}
+	if err := json.Unmarshal(body, &task); err != nil || task.Title != "Updated via API" || task.Description != "New desc" || task.DueDate == nil || task.DueDate.Format("2006-01-02") != "2026-05-01" {
+		t.Fatalf("updated task = %+v err=%v", task, err)
+	}
+
+	// Complete task via completed field
+	status, body = apiCall(t, server.URL, http.MethodPatch, "/ext/api/v1/tasks/"+taskID, writeTokenA, `{"completed":true}`)
+	if status != http.StatusOK {
+		t.Fatalf("complete task status=%d body=%s", status, body)
+	}
+	if err := json.Unmarshal(body, &task); err != nil || task.Status != "done" || task.CompletedAt == nil {
+		t.Fatalf("completed task = %+v err=%v", task, err)
+	}
+
+	// Reopen task
+	status, body = apiCall(t, server.URL, http.MethodPatch, "/ext/api/v1/tasks/"+taskID, writeTokenA, `{"completed":false}`)
+	if status != http.StatusOK {
+		t.Fatalf("reopen task status=%d body=%s", status, body)
+	}
+	task = extension.TaskRecord{}
+	if err := json.Unmarshal(body, &task); err != nil || task.Status != "open" || task.CompletedAt != nil {
+		t.Fatalf("reopened task = %+v err=%v", task, err)
+	}
+
+	// Clear due_date
+	status, body = apiCall(t, server.URL, http.MethodPatch, "/ext/api/v1/tasks/"+taskID, writeTokenA, `{"due_date":""}`)
+	if status != http.StatusOK {
+		t.Fatalf("clear due_date status=%d body=%s", status, body)
+	}
+	task = extension.TaskRecord{}
+	if err := json.Unmarshal(body, &task); err != nil || task.DueDate != nil {
+		t.Fatalf("cleared due_date task = %+v err=%v", task, err)
+	}
+
+	// Read scope cannot update
+	if status, _ := apiCall(t, server.URL, http.MethodPatch, "/ext/api/v1/tasks/"+taskID, readTokenA, `{"title":"Nope"}`); status != http.StatusForbidden {
+		t.Fatalf("read token patch task status=%d, want 403", status)
+	}
+
+	// Validation errors
+	for _, bad := range []string{
+		`{"title":""}`,
+		`{"due_date":"01-05-2026"}`,
+		`{"completed":"yes"}`,
+		`{"related_type":"deal","related_id":"` + companyID + `"}`,
+	} {
+		if status, _ := apiCall(t, server.URL, http.MethodPatch, "/ext/api/v1/tasks/"+taskID, writeTokenA, bad); status != http.StatusBadRequest {
+			t.Fatalf("invalid task update %s status=%d, want 400", bad, status)
+		}
+	}
+
+	// Delete task
+	status, body = apiCall(t, server.URL, http.MethodDelete, "/ext/api/v1/tasks/"+taskID, writeTokenA, "")
+	if status != http.StatusNoContent {
+		t.Fatalf("delete task status=%d body=%s", status, body)
+	}
+	// Verify deleted
+	if status, _ := apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/tasks/"+taskID, readTokenA, ""); status != http.StatusNotFound {
+		t.Fatalf("deleted task still accessible status=%d", status)
+	}
+
+	// Cross-workspace isolation
+	status, body = apiCall(t, server.URL, http.MethodGet, "/ext/api/v1/tasks", readWriteTokenB, "")
+	if status != http.StatusOK {
+		t.Fatalf("other workspace list tasks status=%d", status)
+	}
+	if err := json.Unmarshal(body, &taskList); err != nil || len(taskList.Data) != 0 {
+		t.Fatalf("other workspace tasks not empty = %+v err=%v", taskList.Data, err)
+	}
+
+
+}

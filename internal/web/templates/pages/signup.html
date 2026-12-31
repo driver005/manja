@@ -1,43 +1,43 @@
 {{define "content"}}
-<div class="auth-heading">
-  <span class="eyebrow">Start fresh</span>
-  <h2>Create your workspace</h2>
-  <p>A clean CRM for your team, ready in less than a minute.</p>
+<div class="text-center mb-8">
+  <span class="badge badge-primary mb-2">Start fresh</span>
+  <h2 class="text-2xl font-bold text-base-content">Create your workspace</h2>
+  <p class="text-base-content/50 mt-2">A clean CRM for your team, ready in less than a minute.</p>
 </div>
 
 {{if .Error}}
-<div class="alert alert-soft alert-error" role="alert">
-  <span class="alert-icon">{{icon "alert-circle"}}</span>
+<div class="alert alert-error mb-6" role="alert">
+  <span>{{icon "alert-circle"}}</span>
   <span>{{.Error}}</span>
 </div>
 {{end}}
 
-<form class="auth-form" method="post" action="/signup{{if .Next}}?next={{urlquery .Next}}{{end}}" novalidate>
+<form class="space-y-4" method="post" action="/signup{{if .Next}}?next={{urlquery .Next}}{{end}}" novalidate>
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   {{if .Next}}<input type="hidden" name="next" value="{{.Next}}">{{end}}
   <div class="field">
-    <label for="signup-name">Full name</label>
-    <input class="input w-full" id="signup-name" name="name" type="text" value="{{.Name}}" placeholder="Jordan Lee" autocomplete="name" maxlength="120" autofocus required>
+    <label class="label" for="signup-name">Full name</label>
+    <input class="input input-bordered w-full" id="signup-name" name="name" type="text" value="{{.Name}}" placeholder="Jordan Lee" autocomplete="name" maxlength="120" autofocus required>
   </div>
   <div class="field">
-    <label for="signup-email">Work email</label>
-    <input class="input w-full" id="signup-email" name="email" type="email" value="{{.Email}}" placeholder="you@company.com" autocomplete="email" maxlength="254" required>
+    <label class="label" for="signup-email">Work email</label>
+    <input class="input input-bordered w-full" id="signup-email" name="email" type="email" value="{{.Email}}" placeholder="you@company.com" autocomplete="email" maxlength="254" required>
   </div>
   <div class="field">
-    <label for="signup-workspace">Workspace name</label>
-    <input class="input w-full" id="signup-workspace" name="workspace" type="text" value="{{.Workspace}}" placeholder="Northstar Labs" autocomplete="organization" maxlength="120" required>
+    <label class="label" for="signup-workspace">Workspace name</label>
+    <input class="input input-bordered w-full" id="signup-workspace" name="workspace" type="text" value="{{.Workspace}}" placeholder="Northstar Labs" autocomplete="organization" maxlength="120" required>
   </div>
   <div class="field">
-    <label for="signup-password">Password</label>
-    <div class="input-icon-wrap has-toggle">
+    <label class="label" for="signup-password">Password</label>
+    <div class="relative">
       {{icon "lock"}}
-      <input class="input w-full" id="signup-password" name="password" type="password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" maxlength="256" required>
-      <button class="password-toggle" type="button" data-password-toggle="#signup-password" aria-label="Show password" aria-pressed="false">Show</button>
+      <input class="input input-bordered w-full pl-10 pr-12" id="signup-password" name="password" type="password" placeholder="At least 8 characters" autocomplete="new-password" minlength="8" maxlength="256" required>
+      <button class="password-toggle absolute right-3 top-1/2 -translate-y-1/2 btn btn-ghost btn-xs" type="button" data-password-toggle="#signup-password" aria-label="Show password" aria-pressed="false">Show</button>
     </div>
-    <span class="field-hint">Use a password manager or a unique passphrase.</span>
+    <span class="field-hint text-sm text-base-content/50">Use a password manager or a unique passphrase.</span>
   </div>
   <button class="btn btn-primary btn-lg btn-block" type="submit">Create workspace {{icon "arrow-right"}}</button>
 </form>
 
-<p class="auth-switch">Already have an account? <a href="/login{{if .Next}}?next={{urlquery .Next}}{{end}}">Sign in</a></p>
+<p class="text-center text-sm text-base-content/50 mt-6">Already have an account? <a href="/login{{if .Next}}?next={{urlquery .Next}}{{end}}" class="link link-hover">Sign in</a></p>
 {{end}}

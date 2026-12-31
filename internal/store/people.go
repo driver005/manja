@@ -23,9 +23,12 @@ type PersonInput struct {
 }
 
 type PersonFilter struct {
-	Search    string
-	CompanyID string
-	Sort      string
+	Search     string
+	CompanyID  string
+	Sort       string
+	City       string
+	Country    string
+	JobTitle   string
 }
 
 const personColumns = `

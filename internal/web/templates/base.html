@@ -10,58 +10,57 @@
   <title>{{.Title}} · Manja CRM</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/daisy.css">
-  <link rel="stylesheet" href="/static/app.css">
   <script src="/static/htmx.min.js" defer></script>
   <script src="/static/app.js" defer></script>
 </head>
-<body class="app-body">
-  <a class="skip-link" href="#main">Skip to content</a>
-  <div class="app-shell">
+<body class="min-h-screen bg-base-100">
+  <a class="skip-link sr-only focus:not-sr-only fixed top-4 left-4 z-50 btn btn-primary" href="#main">Skip to content</a>
+  <div class="flex min-h-screen">
     {{template "sidebar" .}}
-    <div class="sidebar-scrim" data-sidebar-close></div>
-    <div class="app-main">
-      <header class="topbar">
-        <button class="icon-btn mobile-menu" type="button" data-sidebar-toggle aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">{{icon "menu"}}</button>
-        <div class="topbar-context">
-          <span class="topbar-workspace">{{.Auth.Workspace}}</span>
-          <span class="topbar-sep">{{icon "chevron-right"}}</span>
-          <span class="topbar-page">{{.Title}}</span>
+    <div class="sidebar-scrim fixed inset-0 z-40 bg-base-content/20 hidden lg:hidden" data-sidebar-close aria-hidden="true"></div>
+    <div class="app-main flex-1 flex flex-col min-w-0 lg:ml-64">
+      <header class="topbar sticky top-0 z-30 flex items-center gap-4 px-4 py-3 bg-base-100 border-b border-base-300">
+        <button class="icon-btn btn btn-ghost btn-sm lg:hidden" type="button" data-sidebar-toggle aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">{{icon "menu"}}</button>
+        <div class="topbar-context flex-1 min-w-0">
+          <span class="topbar-workspace font-medium text-base-content truncate block">{{.Auth.Workspace}}</span>
+          <span class="topbar-sep text-base-content/50 mx-2 hidden sm:inline">{{icon "chevron-right"}}</span>
+          <span class="topbar-page text-base-content/70 truncate block sm:hidden">{{.Title}}</span>
         </div>
-        <div class="topbar-actions">
-          <button class="topbar-search" type="button" data-command-open aria-label="Search workspace" aria-haspopup="dialog" aria-controls="command-palette">
+        <div class="topbar-actions flex items-center gap-2">
+          <button class="topbar-search btn btn-ghost btn-sm" type="button" data-command-open aria-label="Search workspace" aria-haspopup="dialog" aria-controls="command-palette">
             {{icon "search"}}
-            <span class="topbar-search-label">Search…</span>
-            <kbd class="kbd kbd-sm topbar-search-kbd" data-command-shortcut>Ctrl K</kbd>
+            <span class="topbar-search-label hidden sm:inline">Search…</span>
+            <kbd class="kbd kbd-sm topbar-search-kbd hidden sm:inline-flex" data-command-shortcut>Ctrl K</kbd>
           </button>
-          <a class="topbar-icon" href="/tasks?status=open" aria-label="Open tasks" title="Open tasks">{{icon "check-square"}}</a>
-          <span class="avatar avatar-sm topbar-avatar" title="{{.Auth.Name}}">{{.Auth.Initials}}</span>
+          <a class="topbar-icon btn btn-ghost btn-sm" href="/tasks?status=open" aria-label="Open tasks" title="Open tasks">{{icon "check-square"}}</a>
+          <span class="avatar avatar-sm" title="{{.Auth.Name}}">{{.Auth.Initials}}</span>
         </div>
       </header>
-      <main id="main" class="page">
+      <main id="main" class="page flex-1 p-4 lg:p-6">
         {{if .Flash}}
-        <div class="notice" data-notice role="status">
-          <span class="notice-icon">{{icon "check"}}</span>
-          <span class="notice-message">{{.Flash}}</span>
-          <button class="notice-close" type="button" data-dismiss aria-label="Dismiss">{{icon "x"}}</button>
+        <div class="alert alert-success mb-4" data-notice role="status">
+          <span>{{icon "check"}}</span>
+          <span>{{.Flash}}</span>
+          <button class="btn btn-ghost btn-xs" type="button" data-dismiss aria-label="Dismiss">{{icon "x"}}</button>
         </div>
         {{end}}
         {{template "content" .}}
       </main>
     </div>
   </div>
-  <div class="notice-region" id="notice-region" aria-live="polite"></div>
+  <div class="notice-region fixed bottom-4 right-4 z-50 flex flex-col gap-2" id="notice-region" aria-live="polite"></div>
 
-  <dialog id="command-palette" class="modal command-modal" aria-label="Search workspace">
-    <div class="modal-box command-box">
-      <div class="command-input-row">
+  <dialog id="command-palette" class="modal modal-bottom sm:modal-middle" aria-label="Search workspace">
+    <div class="modal-box w-full max-w-2xl">
+      <div class="flex items-center gap-2 mb-4">
         {{icon "search"}}
-        <input id="command-input" class="command-input" type="search" name="q" placeholder="Search companies, people, opportunities…" autocomplete="off" spellcheck="false" maxlength="100" aria-label="Search workspace"
+        <input id="command-input" class="input input-bordered w-full" type="search" name="q" placeholder="Search companies, people, opportunities…" autocomplete="off" spellcheck="false" maxlength="100" aria-label="Search workspace"
           hx-get="/search" hx-trigger="input changed delay:160ms, search, command-open from:body" hx-target="#command-results" hx-swap="innerHTML" hx-indicator="#command-spinner">
         <span id="command-spinner" class="loading loading-spinner loading-sm htmx-indicator" aria-hidden="true"></span>
-        <button class="btn btn-ghost btn-sm command-esc" type="button" data-command-close aria-label="Close search"><kbd class="kbd kbd-sm">Esc</kbd></button>
+        <button class="btn btn-ghost btn-sm" type="button" data-command-close aria-label="Close search"><kbd class="kbd kbd-sm">Esc</kbd></button>
       </div>
-      <div id="command-results" class="command-results" aria-live="polite">
-        <div class="command-initial">Type a company, person, or opportunity…</div>
+      <div id="command-results" class="max-h-96 overflow-y-auto" aria-live="polite">
+        <div class="text-base-content/50 text-center py-8">Type a company, person, or opportunity…</div>
       </div>
     </div>
     <form method="dialog" class="modal-backdrop"><button aria-label="Close search">close</button></form>

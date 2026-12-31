@@ -1,12 +1,12 @@
 {{define "content"}}
 {{template "savedViews" .}}
-<div class="page-head">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
   <div>
-    <p class="eyebrow">Records</p>
-    <h1>Companies <span class="count-badge">{{.Total}}</span></h1>
-    <p class="page-sub">Accounts, contacts, and revenue in one view.</p>
+    <p class="text-sm font-medium text-primary">Records</p>
+    <h1 class="text-2xl font-bold text-base-content">Companies <span class="badge badge-neutral badge-lg">{{.Total}}</span></h1>
+    <p class="text-base-content/50 mt-1">Accounts, contacts, and revenue in one view.</p>
   </div>
-  <div class="page-actions">
+  <div class="flex flex-wrap gap-2">
     <div class="dropdown dropdown-end">
       <div tabindex="0" role="button" class="btn btn-secondary">{{icon "download"}} CSV {{icon "chevron-down"}}</div>
       <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box z-10 w-56 p-2 shadow-lg border border-base-300">
@@ -18,21 +18,21 @@
   </div>
 </div>
 
-<section class="card bg-base-100 shadow-sm table-card">
-  <div class="table-toolbar">
-    <form class="filter-form" method="get" action="/companies">
-      <label class="search-box" for="company-search">
+<section class="card bg-base-100 shadow-sm">
+  <div class="p-4 border-b border-base-300 space-y-4">
+    <form class="flex flex-wrap items-end gap-2" method="get" action="/companies">
+      <label class="flex items-center gap-2 flex-1 min-w-[200px]" for="company-search">
         {{icon "search"}}
-        <input id="company-search" name="search" type="search" value="{{.Search}}" placeholder="Search companies, domains, industries…" aria-label="Search companies">
+        <input id="company-search" name="search" type="search" value="{{.Search}}" placeholder="Search companies, domains, industries…" aria-label="Search companies" class="input input-bordered w-full">
       </label>
       <input type="hidden" name="sort" value="{{.Sort}}">
       {{if .Search}}<a class="btn btn-ghost btn-sm" href="/companies?sort={{.Sort}}">Clear</a>{{end}}
       <button class="btn btn-secondary btn-sm" type="submit">Search</button>
     </form>
-    <form class="sort-form" method="get" action="/companies">
+    <form class="flex items-center gap-2" method="get" action="/companies">
       <input type="hidden" name="search" value="{{.Search}}">
-      <label for="company-sort">Sort</label>
-      <select class="select select-sm" id="company-sort" name="sort" data-auto-submit>
+      <label class="text-sm font-medium text-base-content/70" for="company-sort">Sort</label>
+      <select class="select select-bordered select-sm" id="company-sort" name="sort" data-auto-submit>
         <option value="name_asc"{{if eq .Sort "name_asc"}} selected{{end}}>Name A–Z</option>
         <option value="name_desc"{{if eq .Sort "name_desc"}} selected{{end}}>Name Z–A</option>
         <option value="newest"{{if eq .Sort "newest"}} selected{{end}}>Newest first</option>
@@ -42,54 +42,51 @@
   </div>
 
   {{if .Companies}}
-  <div class="table-wrap">
-    <table class="data-table">
+  <div class="overflow-x-auto">
+    <table class="table table-zebra w-full">
       <thead>
         <tr>
           <th>Company</th>
           <th>Industry</th>
           <th>Location</th>
-          <th class="num">People</th>
-          <th class="num">Open pipeline</th>
+          <th class="text-right">People</th>
+          <th class="text-right">Open pipeline</th>
           <th></th>
         </tr>
       </thead>
       <tbody>
         {{range .Companies}}
-        <tr data-href="/companies/{{.ID}}">
+        <tr class="hover:bg-base-50" data-href="/companies/{{.ID}}">
           <td>
-            <a class="record-cell" href="/companies/{{.ID}}">
-              <span class="record-mark mark-blue">{{initials .Name}}</span>
-              <span>
-                <strong>{{.Name}}</strong>
-                <small>{{if .Domain}}{{.Domain}}{{else}}No domain yet{{end}}</small>
-              </span>
+            <a class="flex items-center gap-2" href="/companies/{{.ID}}">
+              <span class="avatar avatar-sm bg-primary text-primary-content">{{initials .Name}}</span>
+              <span><strong>{{.Name}}</strong><br><small class="text-base-content/50">{{if .Domain}}{{.Domain}}{{else}}No domain yet{{end}}</small></span>
             </a>
           </td>
-          <td>{{if .Industry}}<span class="soft-pill">{{.Industry}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
-          <td>{{if or .City .Country}}<span class="location-cell">{{icon "map-pin"}}{{if .City}}{{.City}}{{if .Country}}, {{.Country}}{{end}}{{else}}{{.Country}}{{end}}</span>{{else}}<span class="muted">—</span>{{end}}</td>
-          <td class="num">{{.PeopleCount}}</td>
-          <td class="num"><strong>{{formatMoney .OpenPipeline "USD"}}</strong></td>
-          <td class="cell-action"><a class="icon-btn ghost" href="/companies/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
+          <td>{{if .Industry}}<span class="badge badge-neutral badge-sm">{{.Industry}}</span>{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+          <td>{{if or .City .Country}}<span class="flex items-center gap-1">{{icon "map-pin"}}{{if .City}}{{.City}}{{if .Country}}, {{.Country}}{{end}}{{else}}{{.Country}}{{end}}</span>{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+          <td class="text-right">{{.PeopleCount}}</td>
+          <td class="text-right font-medium">{{formatMoney .OpenPipeline "USD"}}</td>
+          <td><a class="btn btn-ghost btn-sm" href="/companies/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
         </tr>
         {{end}}
       </tbody>
     </table>
   </div>
-  <footer class="table-foot">
+  <div class="p-4 border-t border-base-300 flex flex-wrap items-center justify-between gap-2 text-sm text-base-content/50">
     <span>Showing {{.Total}} {{if eq .Total 1}}company{{else}}companies{{end}}{{if .Search}} matching “{{.Search}}”{{end}}</span>
-    <span class="table-foot-hint">Tip: click any row to open the full record.</span>
-  </footer>
+    <span>Tip: click any row to open the full record.</span>
+  </div>
   {{else}}
-  <div class="empty-state">
-    <span class="empty-icon">{{icon "building"}}</span>
+  <div class="p-8 text-center">
+    <span class="text-base-content/30 text-4xl mb-3 block">{{icon "building"}}</span>
     {{if .Search}}
-    <h2>No companies match “{{.Search}}”</h2>
-    <p>Try a shorter search term, or clear the filter to see every company.</p>
+    <h2 class="text-xl font-bold text-base-content mb-2">No companies match “{{.Search}}”</h2>
+    <p class="text-base-content/50 mb-4">Try a shorter search term, or clear the filter to see every company.</p>
     <a class="btn btn-secondary" href="/companies">Clear search</a>
     {{else}}
-    <h2>No companies yet</h2>
-    <p>Add your first account to start organizing contacts, deals, and conversations around it.</p>
+    <h2 class="text-xl font-bold text-base-content mb-2">No companies yet</h2>
+    <p class="text-base-content/50 mb-4">Add your first account to start organizing contacts, deals, and conversations around it.</p>
     <a class="btn btn-primary" href="/companies/new">{{icon "plus"}} Add company</a>
     {{end}}
   </div>

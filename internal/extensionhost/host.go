@@ -34,6 +34,7 @@ func (h *Host) Deps() extension.Deps {
 		Records:       h,
 		RecordWriter:  h,
 		CustomObjects: h,
+		Activities:    h,
 		Jobs:          h,
 		Settings:      h,
 		Secrets:       h,
@@ -116,40 +117,71 @@ func (h *Host) Enqueue(ctx context.Context, request extension.JobRequest) error 
 // Records
 
 func (h *Host) ListRecords(ctx context.Context, workspaceID string, kind extension.RecordKind, filter extension.RecordFilter) ([]extension.Record, error) {
+	records, _, err := h.ListRecordsPaginated(ctx, workspaceID, kind, filter)
+	return records, err
+}
+
+func (h *Host) ListRecordsPaginated(ctx context.Context, workspaceID string, kind extension.RecordKind, filter extension.RecordFilter) ([]extension.Record, int, error) {
+	var allRecords []extension.Record
 	switch kind {
 	case extension.RecordCompany:
-		companies, err := h.store.ListCompanies(ctx, workspaceID, store.CompanyFilter{Search: filter.Search, Sort: filter.Sort})
+		companies, err := h.store.ListCompanies(ctx, workspaceID, store.CompanyFilter{
+			Search:   filter.Search,
+			Sort:     filter.Sort,
+			Industry: filter.Industry,
+			City:     filter.City,
+			Country:  filter.Country,
+		})
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		records := make([]extension.Record, 0, len(companies))
+		allRecords = make([]extension.Record, 0, len(companies))
 		for _, company := range companies {
-			records = append(records, companyRecord(company))
+			allRecords = append(allRecords, companyRecord(company))
 		}
-		return limitRecords(records, filter.Limit), nil
 	case extension.RecordPerson:
-		people, err := h.store.ListPeople(ctx, workspaceID, store.PersonFilter{Search: filter.Search, Sort: filter.Sort})
+		people, err := h.store.ListPeople(ctx, workspaceID, store.PersonFilter{
+			Search:    filter.Search,
+			Sort:      filter.Sort,
+			CompanyID: filter.CompanyID,
+			City:      filter.City,
+			Country:   filter.Country,
+			JobTitle:  filter.JobTitle,
+		})
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		records := make([]extension.Record, 0, len(people))
+		allRecords = make([]extension.Record, 0, len(people))
 		for _, person := range people {
-			records = append(records, personRecord(person))
+			allRecords = append(allRecords, personRecord(person))
 		}
-		return limitRecords(records, filter.Limit), nil
 	case extension.RecordOpportunity:
-		opportunities, err := h.store.ListOpportunities(ctx, workspaceID, store.OpportunityFilter{Search: filter.Search})
+		opportunities, err := h.store.ListOpportunities(ctx, workspaceID, store.OpportunityFilter{
+			Search:    filter.Search,
+			CompanyID: filter.CompanyID,
+			StageID:   filter.StageID,
+			Status:    filter.Status,
+		})
 		if err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		records := make([]extension.Record, 0, len(opportunities))
+		allRecords = make([]extension.Record, 0, len(opportunities))
 		for _, opportunity := range opportunities {
-			records = append(records, opportunityRecord(opportunity))
+			allRecords = append(allRecords, opportunityRecord(opportunity))
 		}
-		return limitRecords(records, filter.Limit), nil
 	default:
-		return nil, fmt.Errorf("unsupported record kind %q", kind)
+		return nil, 0, fmt.Errorf("unsupported record kind %q", kind)
 	}
+	total := len(allRecords)
+	start := filter.Offset
+	if start > total {
+		start = total
+	}
+	end := total
+	if filter.Limit > 0 && start+filter.Limit < end {
+		end = start + filter.Limit
+	}
+	return allRecords[start:end], total, nil
 }
 
 func (h *Host) GetRecord(ctx context.Context, workspaceID string, kind extension.RecordKind, id string) (extension.Record, error) {

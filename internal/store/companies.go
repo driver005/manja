@@ -21,8 +21,14 @@ type CompanyInput struct {
 }
 
 type CompanyFilter struct {
-	Search string
-	Sort   string
+	Search                  string
+	Sort                    string
+	Industry                string
+	City                    string
+	Country                 string
+	MinEmployees            *int
+	MaxEmployees            *int
+	HasOpenOpportunities    *bool
 }
 
 const companyColumns = `

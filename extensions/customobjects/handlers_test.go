@@ -3,6 +3,7 @@ package customobjects
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -152,7 +153,7 @@ func TestRegistration(t *testing.T) {
 
 func TestObjectListCreateAndIsolation(t *testing.T) {
 	repo := newMemoryRepository()
-	h := newHandlers(repo, nil)
+	h := newHandlers(repo, nil, slog.Default())
 
 	req := testRequest(http.MethodGet, "/ext/custom-objects/", nil, "ws-1")
 	rec := httptest.NewRecorder()
@@ -250,7 +251,7 @@ func TestObjectListCreateAndIsolation(t *testing.T) {
 
 func TestFieldsAndRecordsLifecycle(t *testing.T) {
 	repo := newMemoryRepository()
-	h := newHandlers(repo, nil)
+	h := newHandlers(repo, nil, slog.Default())
 	workspaceID := "ws-1"
 	objectID := createTestObject(t, h, workspaceID, "Tickets", "tickets")
 

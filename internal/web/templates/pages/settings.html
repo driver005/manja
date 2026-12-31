@@ -1,102 +1,106 @@
 {{define "content"}}
-<div class="page-head">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
   <div>
-    <p class="eyebrow">Workspace</p>
-    <h1>Settings</h1>
-    <p class="page-sub">Your account, workspace, and the stages that shape your pipeline.</p>
+    <p class="text-sm font-medium text-primary">Workspace</p>
+    <h1 class="text-2xl font-bold text-base-content">Settings</h1>
+    <p class="text-base-content/50 mt-1">Your account, workspace, and the stages that shape your pipeline.</p>
   </div>
-  <div class="page-actions">
+  <div class="flex flex-wrap gap-2">
     <a class="btn btn-secondary" href="/team">{{icon "users"}} Team access</a>
   </div>
 </div>
 
 {{if not (or (eq .Role "owner") (eq .Role "admin"))}}
-<div class="alert alert-soft alert-info" role="status" style="margin-bottom: 1.25rem;">
-  <span class="alert-icon">{{icon "lock"}}</span>
+<div class="alert alert-info mb-6" role="status">
+  <span>{{icon "lock"}}</span>
   <span>Your role is <strong>{{.Role}}</strong>. Workspace settings are read-only for members — ask an owner or admin for changes.</span>
 </div>
 {{end}}
 
-<div class="settings-grid">
-  <div class="settings-main">
-    <form class="card bg-base-100 shadow-sm form-card" method="post" action="/settings" novalidate>
+<div class="grid gap-6 lg:grid-cols-4">
+  <div class="lg:col-span-3 space-y-6">
+    <form class="card bg-base-100 shadow-sm" method="post" action="/settings" novalidate>
       <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-      <div class="form-section">
-        <div class="form-section-head">
-          <h2>Your account</h2>
-          <p>How you and your workspace appear across Manja CRM.</p>
+      <div class="card-body space-y-6">
+        <div>
+          <h2 class="card-title">Your account</h2>
+          <p class="text-sm text-base-content/50">How you and your workspace appear across Manja CRM.</p>
         </div>
-        {{if .ProfileError}}<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.ProfileError}}</span></div>{{end}}
-        <div class="form-grid">
+        {{if .ProfileError}}<div class="alert alert-error" role="alert"><span>{{icon "alert-circle"}}</span><span>{{.ProfileError}}</span></div>{{end}}
+        <div class="grid gap-4 md:grid-cols-2">
           <div class="field">
-            <label for="settings-name">Your name</label>
-            <input class="input w-full" id="settings-name" name="name" type="text" value="{{.AccountName}}" maxlength="120" autocomplete="name" required{{if not (or (eq .Role "owner") (eq .Role "admin"))}} disabled{{end}}>
+            <label class="label" for="settings-name">Your name</label>
+            <input class="input input-bordered w-full" id="settings-name" name="name" type="text" value="{{.AccountName}}" maxlength="120" autocomplete="name" required{{if not (or (eq .Role "owner") (eq .Role "admin"))}} disabled{{end}}>
           </div>
           <div class="field">
-            <label for="settings-email">Email</label>
-            <input class="input w-full" id="settings-email" type="email" value="{{.AccountEmail}}" disabled>
-            <span class="field-hint">Email sign-in is tied to this address.</span>
+            <label class="label" for="settings-email">Email</label>
+            <input class="input input-bordered w-full" id="settings-email" type="email" value="{{.AccountEmail}}" disabled>
+            <span class="field-hint text-sm text-base-content/50">Email sign-in is tied to this address.</span>
           </div>
           <div class="field">
-            <label for="settings-workspace">Workspace name</label>
-            <input class="input w-full" id="settings-workspace" name="workspace" type="text" value="{{.WorkspaceName}}" maxlength="120" required{{if not (or (eq .Role "owner") (eq .Role "admin"))}} disabled{{end}}>
+            <label class="label" for="settings-workspace">Workspace name</label>
+            <input class="input input-bordered w-full" id="settings-workspace" name="workspace" type="text" value="{{.WorkspaceName}}" maxlength="120" required{{if not (or (eq .Role "owner") (eq .Role "admin"))}} disabled{{end}}>
           </div>
           <div class="field">
-            <label for="settings-slug">Workspace handle</label>
-            <input class="input w-full" id="settings-slug" type="text" value="{{.WorkspaceSlug}}" disabled>
-            <span class="field-hint">Your role: {{.Role}}</span>
+            <label class="label" for="settings-slug">Workspace handle</label>
+            <input class="input input-bordered w-full" id="settings-slug" type="text" value="{{.WorkspaceSlug}}" disabled>
+            <span class="field-hint text-sm text-base-content/50">Your role: {{.Role}}</span>
           </div>
         </div>
+        {{if or (eq .Role "owner") (eq .Role "admin")}}
+        <div class="flex items-center justify-between pt-4 border-t border-base-300">
+          <span class="text-sm text-base-content/50">Changes apply to everyone in this workspace.</span>
+          <button class="btn btn-primary" type="submit">Save changes {{icon "arrow-right"}}</button>
+        </div>
+        {{end}}
       </div>
-      {{if or (eq .Role "owner") (eq .Role "admin")}}
-      <div class="form-actions">
-        <span class="form-actions-note">Changes apply to everyone in this workspace.</span>
-        <button class="btn btn-primary" type="submit">Save changes {{icon "arrow-right"}}</button>
-      </div>
-      {{end}}
     </form>
 
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head">
-        <div>
-          <h2>Pipeline stages</h2>
-          <p>The columns deals move through, in order</p>
-        </div>
-        <span class="soft-pill">{{len .Stages}} stages</span>
-      </header>
       <div class="card-body">
-        <ol class="stage-settings-list">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Pipeline stages</h2>
+            <p class="text-sm text-base-content/50">The columns deals move through, in order</p>
+          </div>
+          <span class="badge badge-neutral">{{len .Stages}} stages</span>
+        </div>
+        <ol class="space-y-3">
           {{range .Stages}}
-          <li class="stage-settings-item">
-            <span class="stage-order">{{.Position}}</span>
-            <i class="stage-dot {{stageClass .Color}}"></i>
-            <span class="stage-settings-name">{{.Name}}</span>
-            {{if .IsWon}}<span class="tag tag-green">Won</span>{{end}}
-            {{if .IsLost}}<span class="tag tag-red">Lost</span>{{end}}
-            <span class="stage-settings-count">{{.OpportunityCount}} {{if eq .OpportunityCount 1}}deal{{else}}deals{{end}}</span>
+          <li class="flex items-center gap-3 p-3 bg-base-200 rounded-lg">
+            <span class="text-lg font-bold text-base-content/30 shrink-0">{{.Position}}</span>
+            <span class="stage-dot {{stageBadgeClass .Color}} shrink-0"></span>
+            <span class="font-medium text-base-content flex-1">{{.Name}}</span>
+            {{if .IsWon}}<span class="badge badge-success badge-sm">Won</span>{{end}}
+            {{if .IsLost}}<span class="badge badge-error badge-sm">Lost</span>{{end}}
+            <span class="text-sm text-base-content/50 shrink-0">{{.OpportunityCount}} {{if eq .OpportunityCount 1}}deal{{else}}deals{{end}}</span>
           </li>
           {{end}}
         </ol>
 
         {{if or (eq .Role "owner") (eq .Role "admin")}}
-        <div class="stage-add">
-          <h3>Add a stage</h3>
-          <p class="field-hint">New stages are added to the end of your pipeline. Won and lost stages stay unchanged.</p>
-          {{if .StageError}}<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.StageError}}</span></div>{{end}}
-          <form class="stage-add-form" method="post" action="/settings/stages" novalidate>
+        <div class="mt-6 pt-6 border-t border-base-300">
+          <h3 class="text-lg font-semibold text-base-content mb-2">Add a stage</h3>
+          <p class="text-sm text-base-content/50 mb-4">New stages are added to the end of your pipeline. Won and lost stages stay unchanged.</p>
+          {{if .StageError}}<div class="alert alert-error mb-4" role="alert"><span>{{icon "alert-circle"}}</span><span>{{.StageError}}</span></div>{{end}}
+          <form class="space-y-4" method="post" action="/settings/stages" novalidate>
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-            <div class="field">
-              <label for="stage-name">Stage name</label>
-              <input class="input w-full" id="stage-name" name="stage_name" type="text" value="{{.StageName}}" placeholder="e.g. Technical validation" maxlength="80" required>
+            <div class="grid gap-4 md:grid-cols-3">
+              <div class="field">
+                <label class="label" for="stage-name">Stage name</label>
+                <input class="input input-bordered w-full" id="stage-name" name="stage_name" type="text" value="{{.StageName}}" placeholder="e.g. Technical validation" maxlength="80" required>
+              </div>
+              <div class="field">
+                <label class="label" for="stage-color">Colour</label>
+                <select class="select select-bordered w-full" id="stage-color" name="color">
+                  {{$selectedColor := .StageColor}}
+                  {{range .Colors}}<option value="{{.}}"{{if eq . $selectedColor}} selected{{end}}>{{.}}</option>{{end}}
+                </select>
+              </div>
+              <div class="field flex items-end">
+                <button class="btn btn-secondary btn-block" type="submit">{{icon "plus"}} Add stage</button>
+              </div>
             </div>
-            <div class="field">
-              <label for="stage-color">Colour</label>
-              <select class="select w-full" id="stage-color" name="color">
-                {{$selectedColor := .StageColor}}
-                {{range .Colors}}<option value="{{.}}"{{if eq . $selectedColor}} selected{{end}}>{{.}}</option>{{end}}
-              </select>
-            </div>
-            <button class="btn btn-secondary" type="submit">{{icon "plus"}} Add stage</button>
           </form>
         </div>
         {{end}}
@@ -105,29 +109,29 @@
 
     {{if .Extensions}}
     <section class="card bg-base-100 shadow-sm" id="extensions">
-      <header class="card-head">
-        <div>
-          <h2>Extensions</h2>
-          <p>Compiled add-ons for this workspace</p>
-        </div>
-        <span class="badge badge-soft badge-neutral">{{len .Extensions}} installed</span>
-      </header>
       <div class="card-body">
-        <ul class="extension-settings-list">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Extensions</h2>
+            <p class="text-sm text-base-content/50">Compiled add-ons for this workspace</p>
+          </div>
+          <span class="badge badge-neutral">{{len .Extensions}} installed</span>
+        </div>
+        <ul class="space-y-3">
           {{range .Extensions}}
-          <li class="extension-settings-item">
-            <div class="extension-settings-main">
-              <div class="extension-settings-title">
-                <strong>{{.Name}}</strong>
+          <li class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 bg-base-200 rounded-lg">
+            <div>
+              <div class="flex items-center gap-2">
+                <strong class="text-base-content">{{.Name}}</strong>
                 <span class="badge badge-ghost badge-sm">v{{.Version}}</span>
               </div>
-              <p>{{.Description}}</p>
+              <p class="text-sm text-base-content/50">{{.Description}}</p>
             </div>
             {{if or (eq $.Role "owner") (eq $.Role "admin")}}
-            <form class="extension-toggle-form" method="post" action="/settings/extensions/{{.ID}}">
+            <form method="post" action="/settings/extensions/{{.ID}}" class="flex items-center gap-2">
               <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-              <label class="extension-toggle-label" title="Enable or disable {{.Name}}">
-                <span>{{if .Enabled}}Enabled{{else}}Disabled{{end}}</span>
+              <label class="label cursor-pointer justify-start gap-2" title="Enable or disable {{.Name}}">
+                <span class="text-sm">{{if .Enabled}}Enabled{{else}}Disabled{{end}}</span>
                 <input class="toggle toggle-primary toggle-sm" type="checkbox" data-auto-submit{{if .Enabled}} checked{{end}} aria-label="Enable {{.Name}}">
               </label>
               <noscript><button class="btn btn-secondary btn-sm" type="submit">Toggle</button></noscript>
@@ -143,31 +147,33 @@
     {{end}}
 
     <section class="card bg-base-100 shadow-sm" id="custom-fields">
-      <header class="card-head">
-        <div>
-          <h2>Custom fields</h2>
-          <p>Workspace-specific inputs on companies, people, and opportunities</p>
-        </div>
-        <span class="badge badge-soft badge-neutral">Metadata</span>
-      </header>
       <div class="card-body">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Custom fields</h2>
+            <p class="text-sm text-base-content/50">Workspace-specific inputs on companies, people, and opportunities</p>
+          </div>
+          <span class="badge badge-neutral">Metadata</span>
+        </div>
         {{if hasCustomFields .CustomFieldGroups}}
-        <div class="custom-field-groups">
+        <div class="space-y-6">
           {{range .CustomFieldGroups}}
           {{if .Fields}}
-          <div class="custom-field-group">
-            <h3 class="custom-field-group-title">{{.EntityLabel}} <span class="badge badge-ghost badge-sm">{{len .Fields}}</span></h3>
-            <ul class="custom-field-list">
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-lg font-semibold text-base-content">{{.EntityLabel}} <span class="badge badge-ghost badge-sm">{{len .Fields}}</span></h3>
+            </div>
+            <ul class="space-y-3">
               {{range .Fields}}
-              <li class="custom-field-item">
-                <div class="custom-field-meta">
-                  <span class="custom-field-label">{{.Label}}</span>
-                  <span class="custom-field-key">cf_{{.Key}}</span>
+              <li class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 bg-base-200 rounded-lg">
+                <div>
+                  <span class="font-medium text-base-content">{{.Label}}</span>
+                  <span class="text-sm text-base-content/50 ml-2 font-mono">cf_{{.Key}}</span>
                 </div>
-                <span class="badge badge-soft badge-sm">{{fieldTypeLabel .FieldType}}</span>
-                {{if .Options}}<span class="custom-field-options">{{join .Options " · "}}</span>{{end}}
+                <span class="badge badge-neutral badge-sm">{{fieldTypeLabel .FieldType}}</span>
+                {{if .Options}}<span class="text-sm text-base-content/50">{{join .Options " · "}}</span>{{end}}
                 {{if or (eq $.Role "owner") (eq $.Role "admin")}}
-                <form method="post" action="/settings/fields/{{.ID}}/delete" data-confirm="Delete the “{{.Label}}” field? This also removes its saved values from every {{.EntityType}} record.">
+                <form method="post" action="/settings/fields/{{.ID}}/delete" data-confirm="Delete the “{{.Label}}” field? This also removes its saved values from every {{.EntityType}} record." class="shrink-0">
                   <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                   <button class="btn btn-ghost btn-xs text-error" type="submit" title="Delete field" aria-label="Delete {{.Label}} field">{{icon "trash"}} Delete</button>
                 </form>
@@ -180,47 +186,49 @@
           {{end}}
         </div>
         {{else}}
-        <div class="empty-inline-block custom-field-empty">
-          <span class="empty-inline-icon">{{icon "layers"}}</span>
-          <p>No custom fields yet. Add something like <strong>Renewal risk</strong> or <strong>Procurement stage</strong> to capture details unique to your team.</p>
+        <div class="text-center py-8">
+          <span class="text-base-content/30 text-3xl mb-3 block">{{icon "layers"}}</span>
+          <p class="text-base-content/50">No custom fields yet. Add something like <strong>Renewal risk</strong> or <strong>Procurement stage</strong> to capture details unique to your team.</p>
         </div>
         {{end}}
 
         {{if or (eq .Role "owner") (eq .Role "admin")}}
-        <div class="stage-add custom-field-add">
-          <h3>Add a field</h3>
-          <p class="field-hint">Custom fields appear on the record form and its overview. Dropdown options are comma separated.</p>
-          {{if .FieldError}}<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.FieldError}}</span></div>{{end}}
-          <form class="custom-field-form" method="post" action="/settings/fields" novalidate>
+        <div class="mt-6 pt-6 border-t border-base-300">
+          <h3 class="text-lg font-semibold text-base-content mb-2">Add a field</h3>
+          <p class="text-sm text-base-content/50 mb-4">Custom fields appear on the record form and its overview. Dropdown options are comma separated.</p>
+          {{if .FieldError}}<div class="alert alert-error mb-4" role="alert"><span>{{icon "alert-circle"}}</span><span>{{.FieldError}}</span></div>{{end}}
+          <form class="space-y-4" method="post" action="/settings/fields" novalidate>
             <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-            <div class="field">
-              <label for="field-entity">Record type</label>
-              <select class="select w-full" id="field-entity" name="entity_type">
-                <option value="company"{{if eq .FieldEntity "company"}} selected{{end}}>Company</option>
-                <option value="person"{{if eq .FieldEntity "person"}} selected{{end}}>Person</option>
-                <option value="opportunity"{{if eq .FieldEntity "opportunity"}} selected{{end}}>Opportunity</option>
-              </select>
+            <div class="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+              <div class="field">
+                <label class="label" for="field-entity">Record type</label>
+                <select class="select select-bordered w-full" id="field-entity" name="entity_type">
+                  <option value="company"{{if eq .FieldEntity "company"}} selected{{end}}>Company</option>
+                  <option value="person"{{if eq .FieldEntity "person"}} selected{{end}}>Person</option>
+                  <option value="opportunity"{{if eq .FieldEntity "opportunity"}} selected{{end}}>Opportunity</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="field-label">Field label</label>
+                <input class="input input-bordered w-full" id="field-label" name="label" type="text" value="{{.FieldLabel}}" placeholder="e.g. Renewal risk" maxlength="80" required>
+              </div>
+              <div class="field">
+                <label class="label" for="field-type">Field type</label>
+                <select class="select select-bordered w-full" id="field-type" name="field_type">
+                  <option value="text"{{if eq .FieldType "text"}} selected{{end}}>Text</option>
+                  <option value="number"{{if eq .FieldType "number"}} selected{{end}}>Number</option>
+                  <option value="date"{{if eq .FieldType "date"}} selected{{end}}>Date</option>
+                  <option value="checkbox"{{if eq .FieldType "checkbox"}} selected{{end}}>Checkbox</option>
+                  <option value="select"{{if eq .FieldType "select"}} selected{{end}}>Dropdown</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="label" for="field-options">Dropdown options</label>
+                <input class="input input-bordered w-full" id="field-options" name="options" type="text" value="{{.FieldOptions}}" placeholder="Low, Medium, High" maxlength="1000">
+                <span class="field-hint text-sm text-base-content/50">Only used when the field type is Dropdown.</span>
+              </div>
             </div>
-            <div class="field">
-              <label for="field-label">Field label</label>
-              <input class="input w-full" id="field-label" name="label" type="text" value="{{.FieldLabel}}" placeholder="e.g. Renewal risk" maxlength="80" required>
-            </div>
-            <div class="field">
-              <label for="field-type">Field type</label>
-              <select class="select w-full" id="field-type" name="field_type">
-                <option value="text"{{if eq .FieldType "text"}} selected{{end}}>Text</option>
-                <option value="number"{{if eq .FieldType "number"}} selected{{end}}>Number</option>
-                <option value="date"{{if eq .FieldType "date"}} selected{{end}}>Date</option>
-                <option value="checkbox"{{if eq .FieldType "checkbox"}} selected{{end}}>Checkbox</option>
-                <option value="select"{{if eq .FieldType "select"}} selected{{end}}>Dropdown</option>
-              </select>
-            </div>
-            <div class="field">
-              <label for="field-options">Dropdown options</label>
-              <input class="input w-full" id="field-options" name="options" type="text" value="{{.FieldOptions}}" placeholder="Low, Medium, High" maxlength="1000">
-              <span class="field-hint">Only used when the field type is Dropdown.</span>
-            </div>
-            <button class="btn btn-secondary custom-field-submit" type="submit">{{icon "plus"}} Add field</button>
+            <button class="btn btn-secondary" type="submit">{{icon "plus"}} Add field</button>
           </form>
         </div>
         {{end}}
@@ -228,21 +236,27 @@
     </section>
   </div>
 
-  <aside class="settings-side">
-    <section class="card bg-base-100 shadow-sm workspace-card">
-      <span class="workspace-card-mark">{{initials .Auth.Workspace}}</span>
-      <h2>{{.WorkspaceName}}</h2>
-      <p class="workspace-card-slug">{{.WorkspaceSlug}}</p>
-      <dl class="workspace-facts">
-        <div><dt>Signed in as</dt><dd>{{.AccountEmail}}</dd></div>
-        <div><dt>Role</dt><dd>{{.Role}}</dd></div>
-        <div><dt>Team</dt><dd><a class="inline-link" href="/team">Manage team access</a></dd></div>
-        <div><dt>Currency</dt><dd>Amounts shown in USD for workspace totals</dd></div>
-      </dl>
+  <aside class="space-y-6">
+    <section class="card bg-base-100 shadow-sm">
+      <div class="card-body text-center">
+        <span class="avatar avatar-xl bg-primary text-primary-content mb-4">{{initials .Auth.Workspace}}</span>
+        <h2 class="text-xl font-bold text-base-content">{{.WorkspaceName}}</h2>
+        <p class="text-sm text-base-content/50">{{.WorkspaceSlug}}</p>
+        <dl class="space-y-2 mt-4 text-left text-sm">
+          <div class="flex justify-between py-2 border-b border-base-300"><dt class="font-medium text-base-content">Signed in as</dt><dd class="text-base-content/70">{{.AccountEmail}}</dd></div>
+          <div class="flex justify-between py-2 border-b border-base-300"><dt class="font-medium text-base-content">Role</dt><dd class="text-base-content/70">{{.Role}}</dd></div>
+          <div class="flex justify-between py-2 border-b border-base-300"><dt class="font-medium text-base-content">Team</dt><dd><a class="link link-hover" href="/team">Manage team access</a></dd></div>
+          <div class="flex justify-between py-2"><dt class="font-medium text-base-content">Currency</dt><dd class="text-base-content/70">Amounts shown in USD for workspace totals</dd></div>
+        </dl>
+      </div>
     </section>
-    <div class="side-note">
-      <span class="side-note-icon">{{icon "lock"}}</span>
-      <p><strong>Your data stays in your workspace.</strong> Every company, person, deal, note, and task is isolated from other workspaces.</p>
+    <div class="card bg-base-200 p-4">
+      <div class="flex items-start gap-3">
+        <span class="text-primary shrink-0">{{icon "lock"}}</span>
+        <div>
+          <p class="text-sm text-base-content/70"><strong>Your data stays in your workspace.</strong> Every company, person, deal, note, and task is isolated from other workspaces.</p>
+        </div>
+      </div>
     </div>
   </aside>
 </div>

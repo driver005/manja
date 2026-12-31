@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"html/template"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
@@ -15,13 +16,17 @@ import (
 type handlers struct {
 	repo Repository
 	now  func() time.Time
+	logger *slog.Logger
 }
 
-func newHandlers(repo Repository, now func() time.Time) *handlers {
+func newHandlers(repo Repository, now func() time.Time, logger *slog.Logger) *handlers {
 	if now == nil {
 		now = time.Now
 	}
-	return &handlers{repo: repo, now: now}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &handlers{repo: repo, now: now, logger: logger}
 }
 
 type objectForm struct {
@@ -65,6 +70,7 @@ type recordCell struct {
 type recordRow struct {
 	ID        string
 	CreatedAt string
+	UpdatedAt string
 	Cells     []recordCell
 }
 
@@ -78,6 +84,16 @@ type detailView struct {
 	FieldError  string
 	RecordError string
 	FieldTypes  []string
+	FirstFieldID string
+	LastFieldID  string
+	TotalRecords int
+	SearchQuery  string
+	HasPagination bool
+	Page         int
+	TotalPages   int
+	PrevPage     int
+	NextPage     int
+	RecordSearch string
 }
 
 type errorView struct {
@@ -248,6 +264,7 @@ func buildRecordRows(fields []Field, records []Record) []recordRow {
 		rows = append(rows, recordRow{
 			ID:        record.ID,
 			CreatedAt: record.CreatedAt.UTC().Format("2006-01-02 15:04"),
+			UpdatedAt: record.UpdatedAt.UTC().Format("2006-01-02 15:04"),
 			Cells:     cells,
 		})
 	}
@@ -302,19 +319,30 @@ func (h *handlers) renderDetail(w http.ResponseWriter, r *http.Request, info ext
 	if state.FieldForm.Type == "" {
 		state.FieldForm.Type = "text"
 	}
+	firstFieldID := ""
+	lastFieldID := ""
+	if len(fields) > 0 {
+		firstFieldID = fields[0].ID
+		lastFieldID = fields[len(fields)-1].ID
+	}
 	view := detailView{
-		CSRFToken:   info.CSRFToken,
-		Object:      object,
-		Fields:      fields,
-		RecordRows:  buildRecordRows(fields, records),
-		FieldInputs: buildFieldInputs(fields, state.RecordValues, state.RecordErrors),
-		FieldForm:   state.FieldForm,
-		FieldError:  state.FieldError,
-		RecordError: state.RecordError,
-		FieldTypes:  allowedFieldTypes,
+		CSRFToken:    info.CSRFToken,
+		Object:       object,
+		Fields:       fields,
+		RecordRows:   buildRecordRows(fields, records),
+		FieldInputs:  buildFieldInputs(fields, state.RecordValues, state.RecordErrors),
+		FieldForm:    state.FieldForm,
+		FieldError:   state.FieldError,
+		RecordError:  state.RecordError,
+		FieldTypes:   allowedFieldTypes,
+		FirstFieldID: firstFieldID,
+		LastFieldID:  lastFieldID,
+		TotalRecords: len(records),
+		SearchQuery:  "",
 	}
 	body, err := executePage("detail", view)
 	if err != nil {
+		h.logger.Error("detail template error", "error", err)
 		h.renderError(w, r, http.StatusInternalServerError, "Could not render page", "The page could not be rendered.", "")
 		return
 	}

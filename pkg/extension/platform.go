@@ -152,9 +152,20 @@ type Record struct {
 
 // RecordFilter narrows a record list.
 type RecordFilter struct {
-	Search string
-	Sort   string
-	Limit  int
+	Search     string
+	Sort       string
+	Limit      int
+	Offset     int
+	// Company filters
+	Industry string
+	City     string
+	Country  string
+	// Person filters
+	CompanyID string
+	JobTitle  string
+	// Opportunity filters
+	StageID string
+	Status  string
 }
 
 // TaskInput creates a task linked to a core record.
@@ -232,9 +243,71 @@ var (
 	ErrInvalidInput = errors.New("invalid input")
 )
 
+// NoteRecord is a workspace-scoped note attached to a core record relation.
+type NoteRecord struct {
+	ID             string    `json:"id"`
+	Body           string    `json:"body"`
+	AuthorID       string    `json:"author_id"`
+	AuthorName     string    `json:"author_name"`
+	CompanyID      string    `json:"company_id,omitempty"`
+	PersonID       string    `json:"person_id,omitempty"`
+	OpportunityID  string    `json:"opportunity_id,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// NoteFilter narrows a note list.
+type NoteFilter struct {
+	CompanyID     string
+	PersonID      string
+	OpportunityID string
+	Search        string
+	Limit         int
+	Offset        int
+}
+
+// TaskRecord is a workspace-scoped task, optionally linked to a core record.
+type TaskRecord struct {
+	ID           string     `json:"id"`
+	Title        string     `json:"title"`
+	Description  string     `json:"description"`
+	Status       string     `json:"status"`
+	DueDate      *time.Time `json:"due_date,omitempty"`
+	CompletedAt  *time.Time `json:"completed_at,omitempty"`
+	AssigneeID   string     `json:"assignee_id,omitempty"`
+	AssigneeName string     `json:"assignee_name,omitempty"`
+	RelatedType  string     `json:"related_type,omitempty"`
+	RelatedID    string     `json:"related_id,omitempty"`
+	RelatedName  string     `json:"related_name,omitempty"`
+	CreatedAt    time.Time  `json:"created_at"`
+}
+
+// TaskFilter narrows a task list.
+type TaskFilter struct {
+	Status      string
+	RelatedType string
+	RelatedID   string
+	Search      string
+	Limit       int
+	Offset      int
+}
+
+// ActivityService provides workspace-scoped mutations for notes and tasks.
+type ActivityService interface {
+	ListNotes(ctx context.Context, workspaceID string, filter NoteFilter) ([]NoteRecord, int, error)
+	GetNote(ctx context.Context, workspaceID, id string) (NoteRecord, error)
+	UpdateNote(ctx context.Context, workspaceID, actorID, id string, fields map[string]any) (NoteRecord, error)
+	DeleteNote(ctx context.Context, workspaceID, actorID, id string) error
+
+	ListTasks(ctx context.Context, workspaceID string, filter TaskFilter) ([]TaskRecord, int, error)
+	GetTask(ctx context.Context, workspaceID, id string) (TaskRecord, error)
+	UpdateTask(ctx context.Context, workspaceID, actorID, id string, fields map[string]any) (TaskRecord, error)
+	DeleteTask(ctx context.Context, workspaceID, actorID, id string) error
+}
+
 // RecordService exposes workspace-scoped reads and narrow writes to extensions.
 type RecordService interface {
 	ListRecords(ctx context.Context, workspaceID string, kind RecordKind, filter RecordFilter) ([]Record, error)
+	ListRecordsPaginated(ctx context.Context, workspaceID string, kind RecordKind, filter RecordFilter) ([]Record, int, error)
 	GetRecord(ctx context.Context, workspaceID string, kind RecordKind, id string) (Record, error)
 	AddRecordNoteOnce(ctx context.Context, workspaceID, actorID string, kind RecordKind, id, body, idempotencyKey string) error
 	CreateTask(ctx context.Context, workspaceID, actorID string, input TaskInput) (string, error)

@@ -1,168 +1,184 @@
 {{define "content"}}
-<div class="page-head dashboard-head">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
   <div>
-    <p class="eyebrow">{{.Today}}</p>
-    <h1>{{.Greeting}}, <em>{{firstName .Auth.Name}}</em>.</h1>
-    <p class="page-sub">Here is what is moving across {{.Auth.Workspace}} today.</p>
+    <p class="text-sm font-medium text-primary">{{.Today}}</p>
+    <h1 class="text-2xl font-bold text-base-content">{{.Greeting}}, <em>{{firstName .Auth.Name}}</em>.</h1>
+    <p class="text-base-content/50 mt-1">Here is what is moving across {{.Auth.Workspace}} today.</p>
   </div>
-  <div class="page-actions">
+  <div class="flex flex-wrap gap-2">
     <a class="btn btn-secondary" href="/tasks">{{icon "check-square"}} View tasks</a>
     <a class="btn btn-primary" href="/opportunities/new">{{icon "plus"}} New opportunity</a>
   </div>
 </div>
 
-<section class="stat-grid" aria-label="Workspace overview">
-  <article class="stat-card stat-featured">
-    <div class="stat-top">
-      <span class="stat-label">Open pipeline</span>
-      <span class="stat-icon">{{icon "trending-up"}}</span>
+<section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-6" aria-label="Workspace overview">
+  <article class="card bg-base-100 shadow-sm p-6">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-sm font-medium text-base-content/70">Open pipeline</span>
+      <span class="text-primary">{{icon "trending-up"}}</span>
     </div>
-    <p class="stat-value">{{formatMoney .Dashboard.Stats.OpenPipeline "USD"}}</p>
-    <p class="stat-foot">Across {{.Dashboard.Stats.OpenOpportunities}} active {{if eq .Dashboard.Stats.OpenOpportunities 1}}opportunity{{else}}opportunities{{end}}</p>
+    <p class="text-3xl font-bold text-base-content">{{formatMoney .Dashboard.Stats.OpenPipeline "USD"}}</p>
+    <p class="text-sm text-base-content/50 mt-1">Across {{.Dashboard.Stats.OpenOpportunities}} active {{if eq .Dashboard.Stats.OpenOpportunities 1}}opportunity{{else}}opportunities{{end}}</p>
   </article>
-  <article class="stat-card">
-    <div class="stat-top">
-      <span class="stat-label">Won this quarter</span>
-      <span class="stat-icon stat-icon-green">{{icon "target"}}</span>
+  <article class="card bg-base-100 shadow-sm p-6">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-sm font-medium text-base-content/70">Won this quarter</span>
+      <span class="text-success">{{icon "target"}}</span>
     </div>
-    <p class="stat-value">{{formatMoney .Dashboard.Stats.WonThisQuarter "USD"}}</p>
-    <p class="stat-foot">Closed-won value in the current quarter</p>
+    <p class="text-3xl font-bold text-base-content">{{formatMoney .Dashboard.Stats.WonThisQuarter "USD"}}</p>
+    <p class="text-sm text-base-content/50 mt-1">Closed-won value in the current quarter</p>
   </article>
-  <article class="stat-card">
-    <div class="stat-top">
-      <span class="stat-label">Active companies</span>
-      <span class="stat-icon stat-icon-blue">{{icon "building"}}</span>
+  <article class="card bg-base-100 shadow-sm p-6">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-sm font-medium text-base-content/70">Active companies</span>
+      <span class="text-info">{{icon "building"}}</span>
     </div>
-    <p class="stat-value">{{.Dashboard.Stats.Companies}}</p>
-    <p class="stat-foot">{{.Dashboard.Stats.People}} {{if eq .Dashboard.Stats.People 1}}person{{else}}people{{end}} in your network</p>
+    <p class="text-3xl font-bold text-base-content">{{.Dashboard.Stats.Companies}}</p>
+    <p class="text-sm text-base-content/50 mt-1">{{.Dashboard.Stats.People}} {{if eq .Dashboard.Stats.People 1}}person{{else}}people{{end}} in your network</p>
   </article>
-  <article class="stat-card">
-    <div class="stat-top">
-      <span class="stat-label">Open tasks</span>
-      <span class="stat-icon stat-icon-amber">{{icon "check-square"}}</span>
+  <article class="card bg-base-100 shadow-sm p-6">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-sm font-medium text-base-content/70">Open tasks</span>
+      <span class="text-warning">{{icon "check-square"}}</span>
     </div>
-    <p class="stat-value">{{.Dashboard.Stats.OpenTasks}}</p>
+    <p class="text-3xl font-bold text-base-content">{{.Dashboard.Stats.OpenTasks}}</p>
     {{if gt .Dashboard.Stats.OverdueTasks 0}}
-    <p class="stat-foot stat-foot-alert">{{icon "alert-circle"}} {{.Dashboard.Stats.OverdueTasks}} overdue — needs attention</p>
+    <p class="text-sm text-error mt-1 flex items-center gap-1">{{icon "alert-circle"}} {{.Dashboard.Stats.OverdueTasks}} overdue — needs attention</p>
     {{else}}
-    <p class="stat-foot">Nothing overdue. You are on top of it.</p>
+    <p class="text-sm text-success mt-1">Nothing overdue. You are on top of it.</p>
     {{end}}
   </article>
 </section>
 
 {{if .Widgets}}
-<section class="extension-widgets" aria-label="Extension widgets">
+<section class="grid gap-4 mb-6" aria-label="Extension widgets">
   {{range .Widgets}}
-  <article class="card bg-base-100 shadow-sm extension-widget{{if eq .Size "wide"}} extension-widget-wide{{end}}">
-    <header class="card-head">
-      <div>
-        <h2>{{.Title}}</h2>
-        <p>{{.Subtitle}}</p>
+  <article class="card bg-base-100 shadow-sm{{if eq .Size "wide"}} lg:col-span-2{{end}}">
+    <div class="card-body">
+      <div class="flex items-start justify-between mb-3">
+        <div>
+          <h2 class="card-title">{{.Title}}</h2>
+          <p class="text-sm text-base-content/50">{{.Subtitle}}</p>
+        </div>
+        <span class="badge badge-neutral badge-sm">Extension</span>
       </div>
-      <span class="badge badge-soft badge-neutral">Extension</span>
-    </header>
-    <div class="card-body">{{.Body}}</div>
+      <div>{{.Body}}</div>
+    </div>
   </article>
   {{end}}
 </section>
 {{end}}
 
-<div class="dashboard-grid">
-  <div class="dashboard-main">
+<div class="grid gap-6 lg:grid-cols-4">
+  <div class="lg:col-span-3 space-y-6">
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head">
-        <div>
-          <h2>Pipeline overview</h2>
-          <p>Active opportunities grouped by stage</p>
+      <div class="card-body">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Pipeline overview</h2>
+            <p class="text-sm text-base-content/50">Active opportunities grouped by stage</p>
+          </div>
+          <a class="btn btn-ghost btn-sm" href="/opportunities">Open board {{icon "arrow-right"}}</a>
         </div>
-        <a class="text-link" href="/opportunities">Open board {{icon "arrow-right"}}</a>
-      </header>
-      <div class="stage-strip">
-        {{range .Dashboard.Stages}}
-        <a class="stage-tile" href="/opportunities?view=table">
-          <span class="stage-tile-top"><i class="stage-dot {{stageClass .Color}}"></i><span>{{.Name}}</span></span>
-          <strong>{{.OpportunityCount}}</strong>
-          <span class="stage-tile-foot">{{if .IsWon}}Won deals{{else if .IsLost}}Lost deals{{else}}{{formatMoney .TotalValue "USD"}}{{end}}</span>
-        </a>
-        {{end}}
+        <div class="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {{range .Dashboard.Stages}}
+          <a class="card bg-base-200 p-4 hover:shadow-md transition-shadow" href="/opportunities?view=table">
+            <div class="flex items-center gap-2 mb-1">
+              <span class="stage-dot {{stageBadgeClass .Color}}"></span>
+              <span class="font-medium text-base-content">{{.Name}}</span>
+            </div>
+            <strong class="text-2xl text-base-content">{{.OpportunityCount}}</strong>
+            <span class="text-sm text-base-content/50">{{if .IsWon}}Won deals{{else if .IsLost}}Lost deals{{else}}{{formatMoney .TotalValue "USD"}}{{end}}</span>
+          </a>
+          {{end}}
+        </div>
       </div>
     </section>
 
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head">
-        <div>
-          <h2>Recent opportunities</h2>
-          <p>Latest activity across your pipeline</p>
+      <div class="card-body">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Recent opportunities</h2>
+            <p class="text-sm text-base-content/50">Latest activity across your pipeline</p>
+          </div>
+          <a class="btn btn-ghost btn-sm" href="/opportunities?view=table">View all {{icon "arrow-right"}}</a>
         </div>
-        <a class="text-link" href="/opportunities?view=table">View all {{icon "arrow-right"}}</a>
-      </header>
-      {{if .Dashboard.RecentOpps}}
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr><th>Opportunity</th><th>Stage</th><th class="num">Amount</th><th>Close date</th><th></th></tr>
-          </thead>
-          <tbody>
-            {{range .Dashboard.RecentOpps}}
-            <tr data-href="/opportunities/{{.ID}}">
-              <td>
-                <a class="record-cell" href="/opportunities/{{.ID}}">
-                  <span class="record-mark mark-amber">{{icon "target"}}</span>
-                  <span><strong>{{.Name}}</strong><small>{{if .CompanyName}}{{.CompanyName}}{{else}}No company{{end}}</small></span>
-                </a>
-              </td>
-              <td><span class="status-pill {{stageClass .StageColor}}"><i></i>{{.StageName}}</span></td>
-              <td class="num">{{formatMoney .Amount .Currency}}</td>
-              <td>{{formatDate .CloseDate}}</td>
-              <td class="cell-action"><a class="icon-btn ghost" href="/opportunities/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
-            </tr>
-            {{end}}
-          </tbody>
-        </table>
+        {{if .Dashboard.RecentOpps}}
+        <div class="overflow-x-auto">
+          <table class="table table-zebra w-full">
+            <thead>
+              <tr><th>Opportunity</th><th>Stage</th><th class="text-right">Amount</th><th>Close date</th><th></th></tr>
+            </thead>
+            <tbody>
+              {{range .Dashboard.RecentOpps}}
+              <tr class="hover:bg-base-50" data-href="/opportunities/{{.ID}}">
+                <td>
+                  <a class="flex items-center gap-2" href="/opportunities/{{.ID}}">
+                    <span class="avatar avatar-sm bg-warning text-warning-content">{{icon "target"}}</span>
+                    <span><strong>{{.Name}}</strong><br><small class="text-base-content/50">{{if .CompanyName}}{{.CompanyName}}{{else}}No company{{end}}</small></span>
+                  </a>
+                </td>
+                <td><span class="badge {{stageBadgeClass .StageColor}}">{{.StageName}}</span></td>
+                <td class="text-right font-medium">{{formatMoney .Amount .Currency}}</td>
+                <td>{{formatDate .CloseDate}}</td>
+                <td><a class="btn btn-ghost btn-sm" href="/opportunities/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <div class="text-center py-8">
+          <span class="text-base-content/30 text-3xl mb-3 block">{{icon "target"}}</span>
+          <p class="text-base-content/50 mb-4">No opportunities yet. Create one to start tracking your pipeline.</p>
+          <a class="btn btn-secondary btn-sm" href="/opportunities/new">{{icon "plus"}} Add opportunity</a>
+        </div>
+        {{end}}
       </div>
-      {{else}}
-      <div class="empty-inline-block">
-        <span class="empty-inline-icon">{{icon "target"}}</span>
-        <p>No opportunities yet. Create one to start tracking your pipeline.</p>
-        <a class="btn btn-secondary btn-sm" href="/opportunities/new">{{icon "plus"}} Add opportunity</a>
-      </div>
-      {{end}}
     </section>
   </div>
 
-  <aside class="dashboard-side">
+  <aside class="space-y-6">
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head">
-        <div>
-          <h2>Up next</h2>
-          <p>Open tasks by due date</p>
+      <div class="card-body">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Up next</h2>
+            <p class="text-sm text-base-content/50">Open tasks by due date</p>
+          </div>
+          <a class="btn btn-ghost btn-sm" href="/tasks" aria-label="All tasks">{{icon "arrow-right"}}</a>
         </div>
-        <a class="icon-btn ghost" href="/tasks" aria-label="All tasks">{{icon "arrow-right"}}</a>
-      </header>
-      <div class="dash-tasks">
-        {{range .Dashboard.UpcomingTasks}}
-        <a class="dash-task" href="/tasks">
-          <span class="dash-task-dot {{dueClass .DueDate false}}"></span>
-          <span class="dash-task-body">
-            <span class="dash-task-title">{{.Title}}</span>
-            <span class="dash-task-meta"><span class="due-pill {{dueClass .DueDate false}}">{{dueLabel .DueDate false}}</span>{{if .RelatedName}}<span>{{.RelatedName}}</span>{{end}}</span>
-          </span>
-        </a>
-        {{else}}
-        <p class="empty-inline">You are all caught up. Add a task when something needs a follow-up.</p>
-        {{end}}
+        <div class="space-y-3">
+          {{range .Dashboard.UpcomingTasks}}
+          <a class="flex items-start gap-3 p-3 bg-base-200 rounded-lg hover:bg-base-300 transition-colors" href="/tasks">
+            <span class="w-2 h-2 rounded-full mt-1.5 shrink-0 {{dueBadgeClass .DueDate false}}"></span>
+            <span class="flex-1 min-w-0">
+              <span class="font-medium text-base-content block">{{.Title}}</span>
+              <span class="flex items-center gap-2 text-sm text-base-content/50">
+                <span class="badge badge-xs {{dueBadgeClass .DueDate false}}">{{icon "calendar"}}{{dueLabel .DueDate false}}</span>
+                {{if .RelatedName}}<span>{{.RelatedName}}</span>{{end}}
+              </span>
+            </span>
+          </a>
+          {{else}}
+          <p class="text-base-content/50 text-center py-4">You are all caught up. Add a task when something needs a follow-up.</p>
+          {{end}}
+        </div>
+        <a class="btn btn-ghost btn-sm w-full mt-3" href="/tasks">{{icon "plus"}} Add a task</a>
       </div>
-      <a class="quick-add" href="/tasks">{{icon "plus"}} Add a task</a>
     </section>
 
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head">
-        <div>
-          <h2>Recent activity</h2>
-          <p>What your workspace has been doing</p>
+      <div class="card-body">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Recent activity</h2>
+            <p class="text-sm text-base-content/50">What your workspace has been doing</p>
+          </div>
         </div>
-      </header>
-      {{template "activity-feed" .Dashboard.RecentActivity}}
+        {{template "activity-feed" .Dashboard.RecentActivity}}
+      </div>
     </section>
   </aside>
 </div>

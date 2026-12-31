@@ -453,30 +453,34 @@ func truncate(value string, max int) string {
 
 func templateFuncs() template.FuncMap {
 	return template.FuncMap{
-		"icon":             icon,
-		"formatMoney":      formatMoney,
-		"formatDate":       formatDate,
-		"formatDateTime":   formatDateTime,
-		"formatTimeAgo":    formatTimeAgo,
-		"dateInput":        dateInput,
-		"initials":         initials,
-		"firstName":        firstName,
-		"stageClass":       stageClass,
-		"fieldTypeLabel":   customFieldTypeLabel,
-		"hasCustomFields":  hasCustomFields,
-		"hasPrefix":        strings.HasPrefix,
-		"activityIcon":     activityIcon,
-		"activityTone":     activityTone,
-		"dueLabel":         dueLabel,
-		"dueClass":         dueClass,
-		"join":             strings.Join,
-		"truncate":         truncate,
-		"add":              func(a, b int) int { return a + b },
-		"sub":              func(a, b int) int { return a - b },
-		"currencySymbol":   currencySymbol,
-		"opportunityValue": opportunityValue,
-		"percent":          percent,
-		"urlquery":         url.QueryEscape,
+		"icon":              icon,
+		"formatMoney":       formatMoney,
+		"formatDate":        formatDate,
+		"formatDateTime":    formatDateTime,
+		"formatTimeAgo":     formatTimeAgo,
+		"dateInput":         dateInput,
+		"initials":          initials,
+		"firstName":         firstName,
+		"stageClass":        stageClass,
+		"stageBadgeClass":   stageBadgeClass,
+		"stageBgClass":      stageBgClass,
+		"fieldTypeLabel":    customFieldTypeLabel,
+		"hasCustomFields":   hasCustomFields,
+		"hasPrefix":         strings.HasPrefix,
+		"activityIcon":      activityIcon,
+		"activityTone":      activityTone,
+		"activityToneClass": activityToneClass,
+		"dueLabel":          dueLabel,
+		"dueClass":          dueClass,
+		"dueBadgeClass":     dueBadgeClass,
+		"join":              strings.Join,
+		"truncate":          truncate,
+		"add":               func(a, b int) int { return a + b },
+		"sub":               func(a, b int) int { return a - b },
+		"currencySymbol":    currencySymbol,
+		"opportunityValue":  opportunityValue,
+		"percent":           percent,
+		"urlquery":          url.QueryEscape,
 	}
 }
 
@@ -592,6 +596,77 @@ func stageClass(color string) string {
 		return "stage-" + color
 	}
 	return "stage-slate"
+}
+
+func stageBadgeClass(color string) string {
+	switch color {
+	case "blue":
+		return "badge-primary"
+	case "green", "emerald":
+		return "badge-success"
+	case "amber", "yellow", "orange":
+		return "badge-warning"
+	case "red", "rose":
+		return "badge-error"
+	case "violet", "purple", "fuchsia", "pink":
+		return "badge-secondary"
+	case "teal", "cyan", "sky":
+		return "badge-info"
+	default:
+		return "badge-neutral"
+	}
+}
+
+func stageBgClass(color string) string {
+	switch color {
+	case "blue":
+		return "primary/10"
+	case "green", "emerald":
+		return "success/10"
+	case "amber", "yellow", "orange":
+		return "warning/10"
+	case "red", "rose":
+		return "error/10"
+	case "violet", "purple", "fuchsia", "pink":
+		return "secondary/10"
+	case "teal", "cyan", "sky":
+		return "info/10"
+	default:
+		return "base-200"
+	}
+}
+
+func activityToneClass(activityType string) string {
+	switch {
+	case strings.HasPrefix(activityType, "company_"):
+		return "bg-primary text-primary-content"
+	case strings.HasPrefix(activityType, "person_"):
+		return "bg-secondary text-secondary-content"
+	case strings.HasPrefix(activityType, "opportunity_") || activityType == "stage_changed":
+		return "bg-warning text-warning-content"
+	case activityType == "note_added":
+		return "bg-info text-info-content"
+	case strings.HasPrefix(activityType, "task_"):
+		return "bg-success text-success-content"
+	default:
+		return "bg-base-200 text-base-content"
+	}
+}
+
+func dueBadgeClass(due *time.Time, done bool) string {
+	if due == nil || done {
+		return "badge-neutral"
+	}
+	today := startOfDay(time.Now())
+	target := time.Date(due.Year(), due.Month(), due.Day(), 0, 0, 0, 0, today.Location())
+	switch {
+	case target.Before(today):
+		return "badge-error"
+	case target.Equal(today):
+		return "badge-warning"
+	default:
+		return "badge-info"
+	}
 }
 
 func activityIcon(activityType string) string {

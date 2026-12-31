@@ -1,12 +1,12 @@
 {{define "content"}}
 {{template "savedViews" .}}
-<div class="page-head">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
   <div>
-    <p class="eyebrow">Records</p>
-    <h1>People <span class="count-badge">{{.Total}}</span></h1>
-    <p class="page-sub">The humans behind every account and opportunity.</p>
+    <p class="text-sm font-medium text-primary">Records</p>
+    <h1 class="text-2xl font-bold text-base-content">People <span class="badge badge-neutral badge-lg">{{.Total}}</span></h1>
+    <p class="text-base-content/50 mt-1">The humans behind every account and opportunity.</p>
   </div>
-  <div class="page-actions">
+  <div class="flex flex-wrap gap-2">
     <div class="dropdown dropdown-end">
       <div tabindex="0" role="button" class="btn btn-secondary">{{icon "download"}} CSV {{icon "chevron-down"}}</div>
       <ul tabindex="0" class="dropdown-content menu bg-base-100 rounded-box z-10 w-56 p-2 shadow-lg border border-base-300">
@@ -18,21 +18,21 @@
   </div>
 </div>
 
-<section class="card bg-base-100 shadow-sm table-card">
-  <div class="table-toolbar">
-    <form class="filter-form" method="get" action="/people">
-      <label class="search-box" for="people-search">
+<section class="card bg-base-100 shadow-sm">
+  <div class="p-4 border-b border-base-300 space-y-4">
+    <form class="flex flex-wrap items-end gap-2" method="get" action="/people">
+      <label class="flex items-center gap-2 flex-1 min-w-[200px]" for="people-search">
         {{icon "search"}}
-        <input id="people-search" name="search" type="search" value="{{.Search}}" placeholder="Search people, roles, companies, emails…" aria-label="Search people">
+        <input id="people-search" name="search" type="search" value="{{.Search}}" placeholder="Search people, roles, companies, emails…" aria-label="Search people" class="input input-bordered w-full">
       </label>
       <input type="hidden" name="sort" value="{{.Sort}}">
       {{if .Search}}<a class="btn btn-ghost btn-sm" href="/people?sort={{.Sort}}">Clear</a>{{end}}
       <button class="btn btn-secondary btn-sm" type="submit">Search</button>
     </form>
-    <form class="sort-form" method="get" action="/people">
+    <form class="flex items-center gap-2" method="get" action="/people">
       <input type="hidden" name="search" value="{{.Search}}">
-      <label for="people-sort">Sort</label>
-      <select class="select select-sm" id="people-sort" name="sort" data-auto-submit>
+      <label class="text-sm font-medium text-base-content/70" for="people-sort">Sort</label>
+      <select class="select select-bordered select-sm" id="people-sort" name="sort" data-auto-submit>
         <option value="name"{{if eq .Sort "name"}} selected{{end}}>First name</option>
         <option value="company"{{if eq .Sort "company"}} selected{{end}}>Company</option>
         <option value="newest"{{if eq .Sort "newest"}} selected{{end}}>Newest first</option>
@@ -41,8 +41,8 @@
   </div>
 
   {{if .People}}
-  <div class="table-wrap">
-    <table class="data-table">
+  <div class="overflow-x-auto">
+    <table class="table table-zebra w-full">
       <thead>
         <tr>
           <th>Name</th>
@@ -55,40 +55,37 @@
       </thead>
       <tbody>
         {{range .People}}
-        <tr data-href="/people/{{.ID}}">
+        <tr class="hover:bg-base-50" data-href="/people/{{.ID}}">
           <td>
-            <a class="record-cell" href="/people/{{.ID}}">
-              <span class="avatar avatar-md mark-violet">{{initials .FullName}}</span>
-              <span>
-                <strong>{{.FullName}}</strong>
-                <small>{{if .City}}{{.City}}{{if .Country}}, {{.Country}}{{end}}{{else}}Contact{{end}}</small>
-              </span>
+            <a class="flex items-center gap-2" href="/people/{{.ID}}">
+              <span class="avatar avatar-sm bg-secondary text-secondary-content">{{initials .FullName}}</span>
+              <span><strong>{{.FullName}}</strong><br><small class="text-base-content/50">{{if .City}}{{.City}}{{if .Country}}, {{.Country}}{{end}}{{else}}Contact{{end}}</small></span>
             </a>
           </td>
-          <td>{{if .JobTitle}}{{.JobTitle}}{{else}}<span class="muted">—</span>{{end}}</td>
-          <td>{{if .CompanyID}}<a class="inline-link" href="/companies/{{.CompanyID}}">{{.CompanyName}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
-          <td>{{if .Email}}<a class="inline-link" href="mailto:{{.Email}}">{{.Email}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
-          <td>{{if .Phone}}{{.Phone}}{{else}}<span class="muted">—</span>{{end}}</td>
-          <td class="cell-action"><a class="icon-btn ghost" href="/people/{{.ID}}" aria-label="Open {{.FullName}}">{{icon "chevron-right"}}</a></td>
+          <td>{{if .JobTitle}}{{.JobTitle}}{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+          <td>{{if .CompanyID}}<a class="link link-hover" href="/companies/{{.CompanyID}}">{{.CompanyName}}</a>{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+          <td>{{if .Email}}<a class="link link-hover" href="mailto:{{.Email}}">{{.Email}}</a>{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+          <td>{{if .Phone}}{{.Phone}}{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+          <td><a class="btn btn-ghost btn-sm" href="/people/{{.ID}}" aria-label="Open {{.FullName}}">{{icon "chevron-right"}}</a></td>
         </tr>
         {{end}}
       </tbody>
     </table>
   </div>
-  <footer class="table-foot">
+  <div class="p-4 border-t border-base-300 flex flex-wrap items-center justify-between gap-2 text-sm text-base-content/50">
     <span>Showing {{.Total}} {{if eq .Total 1}}person{{else}}people{{end}}{{if .Search}} matching “{{.Search}}”{{end}}</span>
-    <span class="table-foot-hint">Every contact stays connected to their company and deals.</span>
-  </footer>
+    <span>Every contact stays connected to their company and deals.</span>
+  </div>
   {{else}}
-  <div class="empty-state">
-    <span class="empty-icon">{{icon "users"}}</span>
+  <div class="p-8 text-center">
+    <span class="text-base-content/30 text-4xl mb-3 block">{{icon "users"}}</span>
     {{if .Search}}
-    <h2>No people match “{{.Search}}”</h2>
-    <p>Try a different name, company, or role — or clear the search to see everyone.</p>
+    <h2 class="text-xl font-bold text-base-content mb-2">No people match “{{.Search}}”</h2>
+    <p class="text-base-content/50 mb-4">Try a different name, company, or role — or clear the search to see everyone.</p>
     <a class="btn btn-secondary" href="/people">Clear search</a>
     {{else}}
-    <h2>No people yet</h2>
-    <p>Add the first contact so every call, note, and deal has a face attached to it.</p>
+    <h2 class="text-xl font-bold text-base-content mb-2">No people yet</h2>
+    <p class="text-base-content/50 mb-4">Add the first contact so every call, note, and deal has a face attached to it.</p>
     <a class="btn btn-primary" href="/people/new">{{icon "user-plus"}} Add person</a>
     {{end}}
   </div>

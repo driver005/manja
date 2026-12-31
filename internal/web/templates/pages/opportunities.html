@@ -1,16 +1,16 @@
 {{define "content"}}
 {{template "savedViews" .}}
-<div class="page-head">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
   <div>
-    <p class="eyebrow">Pipeline</p>
-    <h1>Opportunities <span class="count-badge">{{.Total}}</span></h1>
-    <p class="page-sub">A live view of every deal and the stage it is in.</p>
+    <p class="text-sm font-medium text-primary">Pipeline</p>
+    <h1 class="text-2xl font-bold text-base-content">Opportunities <span class="badge badge-neutral badge-lg">{{.Total}}</span></h1>
+    <p class="text-base-content/50 mt-1">A live view of every deal and the stage it is in.</p>
   </div>
-  <div class="page-actions">
-    <div class="segmented" role="group" aria-label="View">
-      <a class="segmented-item{{if eq .View "board"}} active{{end}}" href="/opportunities?view=board{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Board view">{{icon "kanban"}} Board</a>
-      <a class="segmented-item{{if eq .View "table"}} active{{end}}" href="/opportunities?view=table{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Table view">{{icon "list"}} Table</a>
-      <a class="segmented-item{{if eq .View "calendar"}} active{{end}}" href="/opportunities?view=calendar{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Calendar view">{{icon "calendar"}} Calendar</a>
+  <div class="flex flex-wrap gap-2">
+    <div class="join" role="group" aria-label="View">
+      <a class="join-item btn btn-sm {{if eq .View "board"}}btn-primary{{else}}btn-ghost{{end}}" href="/opportunities?view=board{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Board view">{{icon "kanban"}} Board</a>
+      <a class="join-item btn btn-sm {{if eq .View "table"}}btn-primary{{else}}btn-ghost{{end}}" href="/opportunities?view=table{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Table view">{{icon "list"}} Table</a>
+      <a class="join-item btn btn-sm {{if eq .View "calendar"}}btn-primary{{else}}btn-ghost{{end}}" href="/opportunities?view=calendar{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Calendar view">{{icon "calendar"}} Calendar</a>
     </div>
     <div class="dropdown dropdown-end">
       <div tabindex="0" role="button" class="btn btn-secondary">{{icon "download"}} CSV {{icon "chevron-down"}}</div>
@@ -23,147 +23,162 @@
   </div>
 </div>
 
-<div class="list-toolbar">
-  <form class="filter-form" method="get" action="/opportunities">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+  <form class="flex flex-wrap items-end gap-2" method="get" action="/opportunities">
     <input type="hidden" name="view" value="{{.View}}">
-    <label class="search-box" for="opp-search">
+    <label class="flex items-center gap-2 flex-1 min-w-[200px]" for="opp-search">
       {{icon "search"}}
-      <input id="opp-search" name="search" type="search" value="{{.Search}}" placeholder="Search opportunities, companies, contacts…" aria-label="Search opportunities">
+      <input id="opp-search" name="search" type="search" value="{{.Search}}" placeholder="Search opportunities, companies, contacts…" aria-label="Search opportunities" class="input input-bordered w-full">
     </label>
     {{if .Search}}<a class="btn btn-ghost btn-sm" href="/opportunities?view={{.View}}">Clear</a>{{end}}
     <button class="btn btn-secondary btn-sm" type="submit">Search</button>
   </form>
-  <div class="list-summary">
+  <div class="flex flex-wrap items-center gap-4 text-sm">
     <span><strong>{{formatMoney .TotalValue "USD"}}</strong> open pipeline</span>
-    <span class="summary-sep"></span>
+    <span class="text-base-content/30">|</span>
     <span><strong>{{.Total}}</strong> {{if eq .Total 1}}deal{{else}}deals{{end}}{{if .Search}} found{{end}}</span>
   </div>
 </div>
 
 {{if eq .View "calendar"}}
-<section class="card bg-base-100 shadow-sm calendar-card">
-  <header class="calendar-toolbar">
-    <div class="calendar-toolbar-title">
-      <h2>{{.Calendar.MonthLabel}}</h2>
-      <span class="badge badge-soft badge-neutral">{{.Total}} {{if eq .Total 1}}deal{{else}}deals{{end}}</span>
-    </div>
-    <div class="join">
-      <a class="btn btn-sm join-item" href="/opportunities?view=calendar&amp;month={{.Calendar.PrevMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Previous month">{{icon "chevron-left"}} Prev</a>
-      <a class="btn btn-sm join-item" href="/opportunities?view=calendar&amp;month={{.Calendar.CurrentMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}">Today</a>
-      <a class="btn btn-sm join-item" href="/opportunities?view=calendar&amp;month={{.Calendar.NextMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Next month">Next {{icon "chevron-right"}}</a>
-    </div>
-  </header>
-  <div class="calendar-scroll">
-    <div class="calendar-grid">
-      <div class="calendar-weekdays" aria-hidden="true">
-        <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+<section class="card bg-base-100 shadow-sm">
+  <div class="card-body">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
+      <div>
+        <h2 class="card-title">{{.Calendar.MonthLabel}}</h2>
+        <span class="badge badge-neutral badge-sm">{{.Total}} {{if eq .Total 1}}deal{{else}}deals{{end}}</span>
       </div>
-      {{range .Calendar.Weeks}}
-      <div class="calendar-week">
-        {{range .}}
-        <div class="calendar-day{{if not .InMonth}} is-outside{{end}}{{if .IsToday}} is-today{{end}}">
-          <div class="calendar-day-head">
-            <span class="calendar-day-number">{{.Day}}</span>
-            {{if .IsToday}}<span class="badge badge-primary badge-xs">Today</span>{{end}}
-          </div>
-          <div class="calendar-day-deals">
-            {{range .Opportunities}}
-            <a class="calendar-deal {{stageClass .StageColor}}" href="/opportunities/{{.ID}}" title="{{.Name}} — {{formatMoney .Amount .Currency}}">
-              <span class="calendar-deal-name">{{.Name}}</span>
-              <span class="calendar-deal-meta">{{formatMoney .Amount .Currency}}</span>
-            </a>
+      <div class="join">
+        <a class="join-item btn btn-sm" href="/opportunities?view=calendar&amp;month={{.Calendar.PrevMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Previous month">{{icon "chevron-left"}} Prev</a>
+        <a class="join-item btn btn-sm" href="/opportunities?view=calendar&amp;month={{.Calendar.CurrentMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}">Today</a>
+        <a class="join-item btn btn-sm" href="/opportunities?view=calendar&amp;month={{.Calendar.NextMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Next month">Next {{icon "chevron-right"}}</a>
+      </div>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="table w-full">
+        <thead>
+          <tr class="text-center"><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th><th>Sun</th></tr>
+        </thead>
+        <tbody>
+          {{range .Calendar.Weeks}}
+          <tr>
+            {{range .}}
+            <td class="p-2 align-top {{if not .InMonth}}text-base-content/20{{end}}{{if .IsToday}}bg-primary/10{{end}} min-h-[100px]">
+              <div class="flex items-center justify-between mb-1">
+                <span class="font-medium {{if .IsToday}}text-primary{{else}}text-base-content{{end}}">{{.Day}}</span>
+                {{if .IsToday}}<span class="badge badge-primary badge-xs">Today</span>{{end}}
+              </div>
+              <div class="space-y-1">
+                {{range .Opportunities}}
+                <a class="calendar-deal block p-1.5 rounded bg-base-100 text-xs hover:bg-base-200 {{stageBadgeClass .StageColor}}" href="/opportunities/{{.ID}}" title="{{.Name}} — {{formatMoney .Amount .Currency}}">
+                  <span class="truncate block font-medium">{{.Name}}</span>
+                  <span class="text-base-content/50">{{formatMoney .Amount .Currency}}</span>
+                </a>
+                {{end}}
+              </div>
+            </td>
             {{end}}
-          </div>
-        </div>
-        {{end}}
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if .Calendar.Undated}}
+    <div class="mt-4 p-4 bg-base-200 rounded-lg">
+      <span class="text-sm font-medium text-base-content/70">No close date</span>
+      <div class="flex flex-wrap gap-2 mt-2">
+        {{range .Calendar.Undated}}<a class="badge badge-neutral" href="/opportunities/{{.ID}}">{{.Name}}</a>{{end}}
       </div>
-      {{end}}
     </div>
+    {{end}}
   </div>
-  {{if .Calendar.Undated}}
-  <footer class="calendar-undated">
-    <span class="calendar-undated-label">No close date</span>
-    <div class="calendar-undated-list">
-      {{range .Calendar.Undated}}<a class="badge badge-soft badge-neutral" href="/opportunities/{{.ID}}">{{.Name}}</a>{{end}}
-    </div>
-  </footer>
-  {{end}}
 </section>
 {{else if eq .View "board"}}
-<div class="board" data-board>
-  {{range .Columns}}
-  <section class="board-col {{stageClass .Stage.Color}}" data-stage-id="{{.Stage.ID}}">
-    <header class="board-col-head">
-      <div class="board-col-title">
-        <i class="stage-dot {{stageClass .Stage.Color}}"></i>
-        <h2>{{.Stage.Name}}</h2>
-        <span class="board-count" data-count>{{len .Opportunities}}</span>
-      </div>
-      <span class="board-col-value">{{if .Stage.IsWon}}Won{{else if .Stage.IsLost}}Lost{{else}}{{formatMoney .Stage.TotalValue "USD"}}{{end}}</span>
-    </header>
-    <div class="board-drop" data-stage-id="{{.Stage.ID}}" data-stage-name="{{.Stage.Name}}">
-      {{range .Opportunities}}
-      <article class="deal-card {{stageClass .StageColor}}{{if or .StageIsWon .StageIsLost}} deal-card-closed{{end}}" draggable="true" data-opp-id="{{.ID}}" data-stage-id="{{.StageID}}" tabindex="0">
-        <a class="deal-title" href="/opportunities/{{.ID}}">{{.Name}}</a>
-        <p class="deal-company">{{icon "building"}}{{if .CompanyName}}{{.CompanyName}}{{else}}No company{{end}}</p>
-        <div class="deal-foot">
-          <strong>{{formatMoney .Amount .Currency}}</strong>
-          <span>{{icon "calendar"}}{{formatDate .CloseDate}}</span>
-        </div>
-        <div class="deal-owner">
-          <span class="avatar avatar-xs">{{initials .OwnerName}}</span>
-          <span>{{if .OwnerName}}{{.OwnerName}}{{else}}Unassigned{{end}}</span>
-        </div>
-      </article>
-      {{end}}
-      <div class="board-empty"{{if .Opportunities}} hidden{{end}}>Drop a deal here</div>
-    </div>
-  </section>
-  {{end}}
+<div class="overflow-x-auto">
+  <table class="table w-full min-w-[800px]">
+    <thead>
+      <tr>
+        {{range .Columns}}
+        <th class="w-[280px]">
+          <div class="flex items-center gap-2 p-3 bg-{{stageBgClass .Stage.Color}} rounded-t-lg">
+            <span class="stage-dot {{stageBadgeClass .Stage.Color}}"></span>
+            <h3 class="font-semibold">{{.Stage.Name}}</h3>
+            <span class="badge badge-neutral badge-sm">{{len .Opportunities}}</span>
+          </div>
+        </th>
+        {{end}}
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        {{range .Columns}}
+        <td class="align-top p-3 bg-base-200/50" style="min-height: 500px;">
+          <div class="space-y-3" data-stage-id="{{.Stage.ID}}" data-stage-name="{{.Stage.Name}}">
+            {{range .Opportunities}}
+            <article class="card bg-base-100 shadow-sm p-4 hover:shadow-md transition-shadow" draggable="true" data-opp-id="{{.ID}}" data-stage-id="{{.StageID}}" tabindex="0">
+              <a class="font-medium text-base-content block mb-1" href="/opportunities/{{.ID}}">{{.Name}}</a>
+              <p class="text-sm text-base-content/50 flex items-center gap-1">{{icon "building"}}{{if .CompanyName}}{{.CompanyName}}{{else}}No company{{end}}</p>
+              <div class="flex items-center justify-between text-sm">
+                <strong>{{formatMoney .Amount .Currency}}</strong>
+                <span class="text-base-content/50 flex items-center gap-1">{{icon "calendar"}}{{formatDate .CloseDate}}</span>
+              </div>
+              <div class="flex items-center gap-2 mt-2">
+                <span class="avatar avatar-xs">{{initials .OwnerName}}</span>
+                <span class="text-sm text-base-content/70">{{if .OwnerName}}{{.OwnerName}}{{else}}Unassigned{{end}}</span>
+              </div>
+            </article>
+            {{end}}
+            <div class="text-center text-base-content/30 py-4 border-2 border-dashed rounded-lg"{{if .Opportunities}} hidden{{end}}>Drop a deal here</div>
+          </div>
+        </td>
+        {{end}}
+      </tr>
+    </tbody>
+  </table>
 </div>
-<p class="board-hint">{{icon "sparkle"}} Drag a card to another stage to update it. The change saves instantly.</p>
+<p class="text-center text-sm text-base-content/50 mt-4">{{icon "sparkle"}} Drag a card to another stage to update it. The change saves instantly.</p>
 {{else}}
-<section class="card bg-base-100 shadow-sm table-card">
+<section class="card bg-base-100 shadow-sm">
   {{if .Opportunities}}
-  <div class="table-wrap">
-    <table class="data-table">
+  <div class="overflow-x-auto">
+    <table class="table table-zebra w-full">
       <thead>
-        <tr><th>Opportunity</th><th>Company</th><th>Stage</th><th class="num">Amount</th><th>Close date</th><th>Owner</th><th></th></tr>
+        <tr><th>Opportunity</th><th>Company</th><th>Stage</th><th class="text-right">Amount</th><th>Close date</th><th>Owner</th><th></th></tr>
       </thead>
       <tbody>
         {{range .Opportunities}}
-        <tr data-href="/opportunities/{{.ID}}">
+        <tr class="hover:bg-base-50" data-href="/opportunities/{{.ID}}">
           <td>
-            <a class="record-cell" href="/opportunities/{{.ID}}">
-              <span class="record-mark mark-amber">{{icon "target"}}</span>
-              <span><strong>{{.Name}}</strong><small>{{if .ContactName}}{{.ContactName}}{{else}}No primary contact{{end}}</small></span>
+            <a class="flex items-center gap-2" href="/opportunities/{{.ID}}">
+              <span class="avatar avatar-sm bg-warning text-warning-content">{{icon "target"}}</span>
+              <span><strong>{{.Name}}</strong><br><small class="text-base-content/50">{{if .ContactName}}{{.ContactName}}{{else}}No primary contact{{end}}</small></span>
             </a>
           </td>
-          <td>{{if .CompanyID}}<a class="inline-link" href="/companies/{{.CompanyID}}">{{.CompanyName}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
-          <td><span class="status-pill {{stageClass .StageColor}}"><i></i>{{.StageName}}</span></td>
-          <td class="num"><strong>{{formatMoney .Amount .Currency}}</strong></td>
+          <td>{{if .CompanyID}}<a class="link link-hover" href="/companies/{{.CompanyID}}">{{.CompanyName}}</a>{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+          <td><span class="badge {{stageBadgeClass .StageColor}}">{{.StageName}}</span></td>
+          <td class="text-right font-medium">{{formatMoney .Amount .Currency}}</td>
           <td>{{formatDate .CloseDate}}</td>
-          <td>{{if .OwnerName}}{{.OwnerName}}{{else}}<span class="muted">Unassigned</span>{{end}}</td>
-          <td class="cell-action"><a class="icon-btn ghost" href="/opportunities/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
+          <td>{{if .OwnerName}}{{.OwnerName}}{{else}}<span class="text-base-content/50">Unassigned</span>{{end}}</td>
+          <td><a class="btn btn-ghost btn-sm" href="/opportunities/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
         </tr>
         {{end}}
       </tbody>
     </table>
   </div>
-  <footer class="table-foot">
+  <div class="p-4 border-t border-base-300 flex flex-wrap items-center justify-between gap-2 text-sm text-base-content/50">
     <span>Showing {{.Total}} {{if eq .Total 1}}opportunity{{else}}opportunities{{end}}{{if .Search}} matching “{{.Search}}”{{end}}</span>
-    <span class="table-foot-hint">Switch back to Board to move deals between stages.</span>
-  </footer>
+    <span>Switch back to Board to move deals between stages.</span>
+  </div>
   {{else}}
-  <div class="empty-state">
-    <span class="empty-icon">{{icon "target"}}</span>
+  <div class="p-8 text-center">
+    <span class="text-base-content/30 text-4xl mb-3 block">{{icon "target"}}</span>
     {{if .Search}}
-    <h2>No opportunities match “{{.Search}}”</h2>
-    <p>Try a different name or clear the search to see the full pipeline.</p>
+    <h2 class="text-xl font-bold text-base-content mb-2">No opportunities match “{{.Search}}”</h2>
+    <p class="text-base-content/50 mb-4">Try a different name or clear the search to see the full pipeline.</p>
     <a class="btn btn-secondary" href="/opportunities?view={{.View}}">Clear search</a>
     {{else}}
-    <h2>Your pipeline is empty</h2>
-    <p>Create your first opportunity and move it through the stages as the deal progresses.</p>
+    <h2 class="text-xl font-bold text-base-content mb-2">Your pipeline is empty</h2>
+    <p class="text-base-content/50 mb-4">Create your first opportunity and move it through the stages as the deal progresses.</p>
     <a class="btn btn-primary" href="/opportunities/new">{{icon "plus"}} New opportunity</a>
     {{end}}
   </div>

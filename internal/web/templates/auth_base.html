@@ -9,83 +9,96 @@
   <title>{{.Title}} · Manja CRM</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/daisy.css">
-  <link rel="stylesheet" href="/static/app.css">
   <script src="/static/app.js" defer></script>
 </head>
-<body class="auth-body">
-  <div class="auth-shell">
-    <section class="auth-showcase" aria-label="About Manja CRM">
-      <a class="brand brand-light" href="/login">
-        <span class="brand-mark" aria-hidden="true">
+<body class="min-h-screen bg-base-100 flex items-center justify-center p-4">
+  <div class="auth-shell w-full max-w-4xl flex flex-col lg:flex-row gap-8">
+    <section class="auth-showcase flex-1 p-8 lg:p-16 bg-base-200 rounded-box lg:rounded-l-box hidden lg:flex flex-col justify-center" aria-label="About Manja CRM">
+      <a class="flex items-center gap-3 mb-8" href="/login">
+        <span class="text-primary" aria-hidden="true">
           <svg viewBox="0 0 28 28" fill="none"><path d="M6 21V8.5L14 15l8-6.5V21" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="20.5" r="1.8" fill="currentColor"/></svg>
         </span>
-        <span class="brand-word">Manja<span class="brand-tag">CRM</span></span>
+        <span class="text-2xl font-bold text-base-content">Manja<span class="text-primary">CRM</span></span>
       </a>
 
-      <div class="auth-showcase-copy">
-        <span class="eyebrow-light">The calm sales workspace</span>
-        <h1>Relationships in <em>focus.</em><br>Busywork out of sight.</h1>
-        <p>Track every company, conversation, and deal in one considered place — from first hello to closed won.</p>
+      <div class="auth-showcase-copy max-w-md">
+        <span class="text-sm font-medium text-primary">The calm sales workspace</span>
+        <h1 class="text-3xl lg:text-4xl font-bold text-base-content mt-2 mb-4">Relationships in <em>focus.</em><br>Busywork out of sight.</h1>
+        <p class="text-base-content/70 text-lg">Track every company, conversation, and deal in one considered place — from first hello to closed won.</p>
       </div>
 
-      <div class="auth-preview" aria-hidden="true">
-        <div class="preview-window">
-          <div class="preview-side">
-            <span class="preview-dot"></span>
-            <span class="preview-bar w-60"></span>
-            <span class="preview-bar w-40"></span>
-            <span class="preview-bar w-50"></span>
+      <div class="auth-preview mt-8 max-w-md" aria-hidden="true">
+        <div class="bg-base-100 rounded-box border border-base-300 overflow-hidden shadow-sm">
+          <div class="flex p-3 border-b border-base-300 bg-base-200">
+            <span class="w-3 h-3 rounded-full bg-error mr-2"></span>
+            <span class="w-3 h-3 rounded-full bg-warning mr-2"></span>
+            <span class="w-3 h-3 rounded-full bg-success"></span>
           </div>
-          <div class="preview-main">
-            <div class="preview-head">
+          <div class="p-4 space-y-4">
+            <div class="flex items-center justify-between">
               <div>
-                <span class="preview-kicker">Open pipeline</span>
-                <strong>$1.24M</strong>
+                <span class="text-xs font-medium text-base-content/50">Open pipeline</span>
+                <strong class="text-xl text-base-content">$1.24M</strong>
               </div>
-              <span class="preview-chip">+12.4%</span>
+              <span class="badge badge-success badge-sm">+12.4%</span>
             </div>
-            <div class="preview-columns">
-              <div class="preview-col">
-                <span class="preview-col-title"><i class="stage-dot stage-slate"></i>Qualified</span>
-                <div class="preview-card"><b>Atlas dispatch</b><span>$275,000</span></div>
-                <div class="preview-card"><b>Meridian reporting</b><span>$64,000</span></div>
+            <div class="grid grid-cols-3 gap-3 text-sm">
+              <div>
+                <div class="flex items-center gap-1 text-base-content/50 mb-1">
+                  <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+                  <span>Qualified</span>
+                </div>
+                <div class="bg-base-200 rounded p-2 space-y-1">
+                  <div class="flex justify-between"><b>Atlas dispatch</b><span>$275,000</span></div>
+                  <div class="flex justify-between"><b>Meridian reporting</b><span>$64,000</span></div>
+                </div>
               </div>
-              <div class="preview-col">
-                <span class="preview-col-title"><i class="stage-dot stage-amber"></i>Proposal</span>
-                <div class="preview-card preview-card-active"><b>Acme fleet expansion</b><span>$185,000</span><em>Updated today</em></div>
-                <div class="preview-card"><b>Halcyon wind farm</b><span>$320,000</span></div>
+              <div>
+                <div class="flex items-center gap-1 text-base-content/50 mb-1">
+                  <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+                  <span>Proposal</span>
+                </div>
+                <div class="bg-base-200 rounded p-2 space-y-1">
+                  <div class="flex justify-between"><b>Acme fleet expansion</b><span>$185,000</span><em class="text-base-content/50">Updated today</em></div>
+                  <div class="flex justify-between"><b>Halcyon wind farm</b><span>$320,000</span></div>
+                </div>
               </div>
-              <div class="preview-col">
-                <span class="preview-col-title"><i class="stage-dot stage-green"></i>Won</span>
-                <div class="preview-card"><b>Acme pilot renewal</b><span>$48,000</span></div>
+              <div>
+                <div class="flex items-center gap-1 text-base-content/50 mb-1">
+                  <span class="w-2 h-2 rounded-full bg-green-400"></span>
+                  <span>Won</span>
+                </div>
+                <div class="bg-base-200 rounded p-2 space-y-1">
+                  <div class="flex justify-between"><b>Acme pilot renewal</b><span>$48,000</span></div>
+                </div>
               </div>
             </div>
           </div>
         </div>
       </div>
 
-      <p class="auth-showcase-foot">Companies · People · Opportunities · Tasks · Notes</p>
+      <p class="auth-showcase-foot text-base-content/50 text-sm mt-8">Companies · People · Opportunities · Tasks · Notes</p>
     </section>
 
-    <main class="auth-panel">
-      <div class="auth-mobile-brand">
-        <a class="brand" href="/login">
-          <span class="brand-mark" aria-hidden="true">
+    <main class="auth-panel w-full lg:w-96 flex-1 p-6 lg:p-8">
+      <div class="auth-mobile-brand lg:hidden mb-6">
+        <a class="flex items-center gap-3" href="/login">
+          <span class="text-primary" aria-hidden="true">
             <svg viewBox="0 0 28 28" fill="none"><path d="M6 21V8.5L14 15l8-6.5V21" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="20.5" r="1.8" fill="currentColor"/></svg>
           </span>
-          <span class="brand-word">Manja<span class="brand-tag">CRM</span></span>
+          <span class="text-2xl font-bold text-base-content">Manja<span class="text-primary">CRM</span></span>
         </a>
       </div>
-      <div class="auth-form-wrap">
+      <div class="auth-form-wrap w-full">
         {{if .Flash}}
-        <div class="alert alert-soft alert-success" role="status">
-          <span class="alert-icon">{{icon "check"}}</span>
+        <div class="alert alert-success mb-4" role="status">
+          <span>{{icon "check"}}</span>
           <span>{{.Flash}}</span>
         </div>
         {{end}}
         {{template "content" .}}
       </div>
-      <p class="auth-copyright">© 2026 Manja CRM · A focused workspace for customer relationships.</p>
+      <p class="auth-copyright text-center text-base-content/50 text-sm mt-6">© 2026 Manja CRM · A focused workspace for customer relationships.</p>
     </main>
   </div>
 </body>

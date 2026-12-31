@@ -55,6 +55,7 @@ type Deps struct {
 	Records       RecordService
 	RecordWriter  RecordWriter
 	CustomObjects CustomObjectService
+	Activities    ActivityService
 	Jobs          JobQueue
 	Settings      SettingStore
 	Secrets       SecretStore

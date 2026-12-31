@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -58,8 +59,11 @@ func (h *httpHandlers) index(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		executions = nil
 	}
+	log.Printf("DEBUG: executions=%d, selectedRule=%s", len(executions), selectedRule)
 	body, err := renderPage(info.CSRFToken, rules, executions, selectedRule)
+	log.Printf("DEBUG: body=%s", string(body))
 	if err != nil {
+		log.Printf("renderPage error: %v", err)
 		http.Error(w, "could not render workflows", http.StatusInternalServerError)
 		return
 	}
@@ -130,6 +134,7 @@ func (h *httpHandlers) edit(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := renderEditPage(info.CSRFToken, rule)
 	if err != nil {
+		log.Printf("renderEditPage error: %v", err)
 		http.Error(w, "could not render workflow", http.StatusInternalServerError)
 		return
 	}

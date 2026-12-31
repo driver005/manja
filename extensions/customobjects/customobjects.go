@@ -4,6 +4,7 @@ package customobjects
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -87,7 +88,7 @@ func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 	if now == nil {
 		now = time.Now
 	}
-	h := newHandlers(newPostgresRepository(deps.Storage), now)
+	h := newHandlers(newPostgresRepository(deps.Storage), now, slog.Default())
 	routes := []extension.Route{
 		{Method: http.MethodGet, Path: "/", Handler: h.list},
 		{Method: http.MethodPost, Path: "/objects", Handler: h.createObject},

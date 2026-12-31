@@ -1,10 +1,12 @@
 {{define "content"}}
-<header class="page-head">
-  <div>
-    <h1>{{.Title}}</h1>
-    {{if .Subtitle}}<p class="page-sub">{{.Subtitle}}</p>{{end}}
+<header class="mb-6">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div>
+      <h1 class="text-2xl font-bold text-base-content">{{.Title}}</h1>
+      {{if .Subtitle}}<p class="text-base-content/50 mt-1">{{.Subtitle}}</p>{{end}}
+    </div>
+    {{if .Actions}}<div class="flex flex-wrap gap-2">{{.Actions}}</div>{{end}}
   </div>
-  {{if .Actions}}<div class="page-actions">{{.Actions}}</div>{{end}}
 </header>
 {{.Body}}
 {{end}}

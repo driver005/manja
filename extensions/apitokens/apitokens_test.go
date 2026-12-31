@@ -145,6 +145,24 @@ func (f *fakeRecords) ListRecords(_ context.Context, workspaceID string, kind ex
 	return result, nil
 }
 
+func (f *fakeRecords) ListRecordsPaginated(_ context.Context, workspaceID string, kind extension.RecordKind, filter extension.RecordFilter) ([]extension.Record, int, error) {
+	f.listCalls = append(f.listCalls, listCall{workspaceID: workspaceID, kind: kind, filter: filter})
+	result := make([]extension.Record, 0)
+	for _, record := range f.records[workspaceID] {
+		if record.Kind != kind {
+			continue
+		}
+		if filter.Search != "" && !strings.Contains(strings.ToLower(record.Title), strings.ToLower(filter.Search)) {
+			continue
+		}
+		result = append(result, record)
+		if filter.Limit > 0 && len(result) >= filter.Limit {
+			break
+		}
+	}
+	return result, len(result), nil
+}
+
 func (f *fakeRecords) GetRecord(_ context.Context, workspaceID string, kind extension.RecordKind, id string) (extension.Record, error) {
 	f.getCalls = append(f.getCalls, listCall{workspaceID: workspaceID, kind: kind})
 	record, ok := f.records[workspaceID][recordKey(kind, id)]

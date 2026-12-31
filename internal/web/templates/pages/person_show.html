@@ -1,87 +1,91 @@
 {{define "content"}}
-<nav class="breadcrumb" aria-label="Breadcrumb">
-  <a href="/people">{{icon "arrow-left"}} People</a>
-  <span class="breadcrumb-sep">{{icon "chevron-right"}}</span>
-  <span>{{.Person.FullName}}</span>
+<nav class="breadcrumb mb-6" aria-label="Breadcrumb">
+  <ol class="flex items-center gap-2">
+    <li><a href="/people" class="link link-hover flex items-center gap-1">{{icon "arrow-left"}} People</a></li>
+    <li>{{icon "chevron-right"}}</li>
+    <li><span class="text-base-content/50">{{.Person.FullName}}</span></li>
+  </ol>
 </nav>
 
-<section class="record-hero card">
-  <div class="record-hero-top">
-    <div class="record-identity">
-      <span class="record-avatar mark-violet">{{initials .Person.FullName}}</span>
-      <div>
-        <p class="eyebrow">Person</p>
-        <h1>{{.Person.FullName}}</h1>
-        <div class="record-subline">
-          {{if .Person.JobTitle}}<span>{{.Person.JobTitle}}</span>{{end}}
-          {{if .Person.CompanyID}}<span class="dot-sep">·</span><a href="/companies/{{.Person.CompanyID}}">{{.Person.CompanyName}}</a>{{else if not .Person.JobTitle}}<span>Contact</span>{{end}}
-          {{if or .Person.City .Person.Country}}<span class="dot-sep">·</span><span>{{if .Person.City}}{{.Person.City}}{{if .Person.Country}}, {{.Person.Country}}{{end}}{{else}}{{.Person.Country}}{{end}}</span>{{end}}
+<section class="card bg-base-100 shadow-sm mb-6">
+  <div class="card-body">
+    <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+      <div class="flex items-center gap-4">
+        <span class="avatar avatar-xl bg-secondary text-secondary-content">{{initials .Person.FullName}}</span>
+        <div>
+          <p class="text-sm font-medium text-primary">Person</p>
+          <h1 class="text-2xl font-bold text-base-content">{{.Person.FullName}}</h1>
+          <div class="flex flex-wrap items-center gap-2 mt-1 text-sm text-base-content/50">
+            {{if .Person.JobTitle}}<span>{{.Person.JobTitle}}</span>{{end}}
+            {{if .Person.CompanyID}}<span>{{icon "circle"}}</span><a class="link link-hover" href="/companies/{{.Person.CompanyID}}">{{.Person.CompanyName}}</a>{{else if not .Person.JobTitle}}<span>Contact</span>{{end}}
+            {{if or .Person.City .Person.Country}}<span>{{icon "circle"}}</span><span>{{if .Person.City}}{{.Person.City}}{{if .Person.Country}}, {{.Person.Country}}{{end}}{{else}}{{.Person.Country}}{{end}}</span>{{end}}
+          </div>
         </div>
       </div>
+      <div class="flex flex-wrap gap-2">
+        {{if .Person.Email}}<a class="btn btn-secondary" href="mailto:{{.Person.Email}}">{{icon "mail"}} Email</a>{{end}}
+        <a class="btn btn-secondary" href="/people/{{.Person.ID}}/edit">{{icon "pencil"}} Edit</a>
+        <form method="post" action="/people/{{.Person.ID}}/archive" data-confirm="Archive {{.Person.FullName}}? Their notes and activity history will remain in the workspace.">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <button class="btn btn-error btn-soft" type="submit">{{icon "archive"}} Archive</button>
+        </form>
+      </div>
     </div>
-    <div class="record-actions">
-      {{if .Person.Email}}<a class="btn btn-secondary" href="mailto:{{.Person.Email}}">{{icon "mail"}} Email</a>{{end}}
-      <a class="btn btn-secondary" href="/people/{{.Person.ID}}/edit">{{icon "pencil"}} Edit</a>
-      <form method="post" action="/people/{{.Person.ID}}/archive" data-confirm="Archive {{.Person.FullName}}? Their notes and activity history will remain in the workspace.">
-        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-        <button class="btn btn-error btn-soft" type="submit">{{icon "archive"}} Archive</button>
-      </form>
-    </div>
-  </div>
-  <div class="record-metrics">
-    <div class="record-metric">
-      <span>Opportunities</span>
-      <strong>{{len .Opportunities}}</strong>
-    </div>
-    <div class="record-metric">
-      <span>Company</span>
-      <strong>{{if .Person.CompanyName}}{{.Person.CompanyName}}{{else}}—{{end}}</strong>
-    </div>
-    <div class="record-metric">
-      <span>Added</span>
-      <strong>{{.Person.CreatedAt.Format "Jan 2, 2006"}}</strong>
+    <div class="grid gap-4 md:grid-cols-3 mt-6 pt-6 border-t border-base-300">
+      <div class="text-center">
+        <span class="text-base-content/50 text-sm">Opportunities</span>
+        <strong class="text-2xl font-bold text-base-content block">{{len .Opportunities}}</strong>
+      </div>
+      <div class="text-center">
+        <span class="text-base-content/50 text-sm">Company</span>
+        <strong class="text-2xl font-bold text-base-content block">{{if .Person.CompanyName}}{{.Person.CompanyName}}{{else}}—{{end}}</strong>
+      </div>
+      <div class="text-center">
+        <span class="text-base-content/50 text-sm">Added</span>
+        <strong class="text-2xl font-bold text-base-content block">{{.Person.CreatedAt.Format "Jan 2, 2006"}}</strong>
+      </div>
     </div>
   </div>
 </section>
 
-<div class="detail-grid">
-  <div class="detail-main">
+<div class="grid gap-6 lg:grid-cols-4">
+  <div class="lg:col-span-3 space-y-6">
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head">
-        <div>
-          <h2>Overview</h2>
-          <p>Contact details and context</p>
-        </div>
-      </header>
       <div class="card-body">
-        <dl class="property-grid">
-          <div class="property">
-            <dt>{{icon "mail"}} Email</dt>
-            <dd>{{if .Person.Email}}<a href="mailto:{{.Person.Email}}">{{.Person.Email}}</a>{{else}}<span class="muted">Not provided</span>{{end}}</dd>
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Overview</h2>
+            <p class="text-sm text-base-content/50">Contact details and context</p>
           </div>
-          <div class="property">
-            <dt>{{icon "phone"}} Phone</dt>
-            <dd>{{if .Person.Phone}}<a href="tel:{{.Person.Phone}}">{{.Person.Phone}}</a>{{else}}<span class="muted">Not provided</span>{{end}}</dd>
+        </div>
+        <dl class="grid gap-4 md:grid-cols-2">
+          <div>
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "mail"}} Email</dt>
+            <dd class="mt-1">{{if .Person.Email}}<a class="link link-hover" href="mailto:{{.Person.Email}}">{{.Person.Email}}</a>{{else}}<span class="text-base-content/50">Not provided</span>{{end}}</dd>
           </div>
-          <div class="property">
-            <dt>{{icon "building"}} Company</dt>
-            <dd>{{if .Person.CompanyID}}<a href="/companies/{{.Person.CompanyID}}">{{.Person.CompanyName}}</a>{{else}}<span class="muted">Not linked</span>{{end}}</dd>
+          <div>
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "phone"}} Phone</dt>
+            <dd class="mt-1">{{if .Person.Phone}}<a class="link link-hover" href="tel:{{.Person.Phone}}">{{.Person.Phone}}</a>{{else}}<span class="text-base-content/50">Not provided</span>{{end}}</dd>
           </div>
-          <div class="property">
-            <dt>{{icon "briefcase"}} Job title</dt>
-            <dd>{{if .Person.JobTitle}}{{.Person.JobTitle}}{{else}}<span class="muted">Not provided</span>{{end}}</dd>
+          <div>
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "building"}} Company</dt>
+            <dd class="mt-1">{{if .Person.CompanyID}}<a class="link link-hover" href="/companies/{{.Person.CompanyID}}">{{.Person.CompanyName}}</a>{{else}}<span class="text-base-content/50">Not linked</span>{{end}}</dd>
           </div>
-          <div class="property">
-            <dt>{{icon "map-pin"}} Location</dt>
-            <dd>{{if or .Person.City .Person.Country}}{{if .Person.City}}{{.Person.City}}{{if .Person.Country}}, {{.Person.Country}}{{end}}{{else}}{{.Person.Country}}{{end}}{{else}}<span class="muted">Not provided</span>{{end}}</dd>
+          <div>
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "briefcase"}} Job title</dt>
+            <dd class="mt-1">{{if .Person.JobTitle}}{{.Person.JobTitle}}{{else}}<span class="text-base-content/50">Not provided</span>{{end}}</dd>
           </div>
-          <div class="property">
-            <dt>{{icon "calendar"}} Added</dt>
-            <dd>{{.Person.CreatedAt.Format "Jan 2, 2006"}}</dd>
+          <div>
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "map-pin"}} Location</dt>
+            <dd class="mt-1">{{if or .Person.City .Person.Country}}{{if .Person.City}}{{.Person.City}}{{if .Person.Country}}, {{.Person.Country}}{{end}}{{else}}{{.Person.Country}}{{end}}{{else}}<span class="text-base-content/50">Not provided</span>{{end}}</dd>
           </div>
-          <div class="property property-wide">
-            <dt>{{icon "note"}} Description</dt>
-            <dd class="prose">{{if .Person.Description}}{{.Person.Description}}{{else}}<span class="muted">No description yet. Use Edit to add context about this contact.</span>{{end}}</dd>
+          <div>
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "calendar"}} Added</dt>
+            <dd class="mt-1">{{.Person.CreatedAt.Format "Jan 2, 2006"}}</dd>
+          </div>
+          <div class="md:col-span-2">
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "note"}} Description</dt>
+            <dd class="mt-1 prose">{{if .Person.Description}}{{.Person.Description}}{{else}}<span class="text-base-content/50">No description yet. Use Edit to add context about this contact.</span>{{end}}</dd>
           </div>
           {{template "custom-fields-properties" .CustomFields}}
         </dl>
@@ -89,61 +93,60 @@
     </section>
 
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head">
-        <div>
-          <h2>Opportunities <span class="count-badge">{{len .Opportunities}}</span></h2>
-          <p>Deals where {{.Person.FirstName}} is the primary contact</p>
+      <div class="card-body">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Opportunities <span class="badge badge-neutral badge-sm">{{len .Opportunities}}</span></h2>
+            <p class="text-sm text-base-content/50">Deals where {{.Person.FirstName}} is the primary contact</p>
+          </div>
+          <a class="btn btn-secondary btn-sm" href="/opportunities/new?contact_id={{.Person.ID}}{{if .Person.CompanyID}}&amp;company_id={{.Person.CompanyID}}{{end}}">{{icon "plus"}} Add opportunity</a>
         </div>
-        <a class="btn btn-secondary btn-sm" href="/opportunities/new?contact_id={{.Person.ID}}{{if .Person.CompanyID}}&amp;company_id={{.Person.CompanyID}}{{end}}">{{icon "plus"}} Add opportunity</a>
-      </header>
-      {{if .Opportunities}}
-      <div class="table-wrap">
-        <table class="data-table data-table-compact">
-          <thead>
-            <tr><th>Opportunity</th><th>Stage</th><th class="num">Amount</th><th>Close date</th><th></th></tr>
-          </thead>
-          <tbody>
-            {{range .Opportunities}}
-            <tr data-href="/opportunities/{{.ID}}">
-              <td>
-                <a class="strong-link" href="/opportunities/{{.ID}}">{{.Name}}</a>
-                {{if .CompanyName}}<small class="cell-sub">{{.CompanyName}}</small>{{end}}
-              </td>
-              <td><span class="status-pill {{stageClass .StageColor}}"><i></i>{{.StageName}}</span></td>
-              <td class="num">{{formatMoney .Amount .Currency}}</td>
-              <td>{{formatDate .CloseDate}}</td>
-              <td class="cell-action"><a class="icon-btn ghost" href="/opportunities/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
-            </tr>
-            {{end}}
-          </tbody>
-        </table>
+        {{if .Opportunities}}
+        <div class="overflow-x-auto">
+          <table class="table table-zebra w-full">
+            <thead>
+              <tr><th>Opportunity</th><th>Stage</th><th class="text-right">Amount</th><th>Close date</th><th></th></tr>
+            </thead>
+            <tbody>
+              {{range .Opportunities}}
+              <tr class="hover:bg-base-50" data-href="/opportunities/{{.ID}}">
+                <td><a class="font-medium link link-hover" href="/opportunities/{{.ID}}">{{.Name}}</a>{{if .CompanyName}}<br><small class="text-base-content/50">{{.CompanyName}}</small>{{end}}</td>
+                <td><span class="badge {{stageBadgeClass .StageColor}}">{{.StageName}}</span></td>
+                <td class="text-right">{{formatMoney .Amount .Currency}}</td>
+                <td>{{formatDate .CloseDate}}</td>
+                <td><a class="btn btn-ghost btn-sm" href="/opportunities/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        {{else}}
+        <div class="text-center py-8">
+          <span class="text-base-content/30 text-3xl mb-3 block">{{icon "target"}}</span>
+          <p class="text-base-content/50 mb-4">No opportunities linked to {{.Person.FirstName}} yet.</p>
+          <a class="btn btn-secondary btn-sm" href="/opportunities/new?contact_id={{.Person.ID}}{{if .Person.CompanyID}}&amp;company_id={{.Person.CompanyID}}{{end}}">{{icon "plus"}} Create an opportunity</a>
+        </div>
+        {{end}}
       </div>
-      {{else}}
-      <div class="empty-inline-block">
-        <span class="empty-inline-icon">{{icon "target"}}</span>
-        <p>No opportunities linked to {{.Person.FirstName}} yet.</p>
-        <a class="btn btn-secondary btn-sm" href="/opportunities/new?contact_id={{.Person.ID}}{{if .Person.CompanyID}}&amp;company_id={{.Person.CompanyID}}{{end}}">{{icon "plus"}} Create an opportunity</a>
-      </div>
-      {{end}}
     </section>
 
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head">
-        <div>
-          <h2>Notes <span class="count-badge">{{len .Notes}}</span></h2>
-          <p>Context shared by your team</p>
-        </div>
-      </header>
       <div class="card-body">
-        {{if .NoteError}}<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.NoteError}}</span></div>{{end}}
-        <form class="note-form" method="post" action="/notes">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Notes <span class="badge badge-neutral badge-sm">{{len .Notes}}</span></h2>
+            <p class="text-sm text-base-content/50">Context shared by your team</p>
+          </div>
+        </div>
+        {{if .NoteError}}<div class="alert alert-error mb-4" role="alert"><span>{{icon "alert-circle"}}</span><span>{{.NoteError}}</span></div>{{end}}
+        <form method="post" action="/notes" class="space-y-3">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <input type="hidden" name="relation_type" value="person">
           <input type="hidden" name="relation_id" value="{{.Person.ID}}">
           <label class="sr-only" for="person-note">Add a note</label>
-          <textarea class="textarea w-full" id="person-note" name="body" rows="3" maxlength="5000" placeholder="Add a note about {{.Person.FirstName}}…" required></textarea>
-          <div class="note-form-actions">
-            <span class="field-hint">Visible to everyone in {{.Auth.Workspace}}.</span>
+          <textarea class="textarea textarea-bordered w-full" id="person-note" name="body" rows="3" maxlength="5000" placeholder="Add a note about {{.Person.FirstName}}…" required></textarea>
+          <div class="flex items-center justify-between">
+            <span class="text-sm text-base-content/50">Visible to everyone in {{.Auth.Workspace}}.</span>
             <button class="btn btn-primary btn-sm" type="submit">{{icon "plus"}} Add note</button>
           </div>
         </form>
@@ -152,15 +155,15 @@
     </section>
   </div>
 
-  <aside class="detail-side">
-    <section class="card bg-base-100 shadow-sm activity-card">
-      <header class="card-head">
-        <div>
-          <h2>Activity</h2>
-          <p>Recent changes and touchpoints</p>
-        </div>
-      </header>
+  <aside class="space-y-6">
+    <section class="card bg-base-100 shadow-sm">
       <div class="card-body">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Activity</h2>
+            <p class="text-sm text-base-content/50">Recent changes and touchpoints</p>
+          </div>
+        </div>
         {{template "activity-feed" .Activities}}
       </div>
     </section>

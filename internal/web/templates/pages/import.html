@@ -1,86 +1,90 @@
 {{define "content"}}
-<nav class="breadcrumb" aria-label="Breadcrumb">
-  <a href="{{.BackURL}}">{{icon "arrow-left"}} <span class="capitalize">Back to {{.Plural}}</span></a>
-  <span class="breadcrumb-sep">{{icon "chevron-right"}}</span>
-  <span>Import CSV</span>
+<nav class="breadcrumb mb-6" aria-label="Breadcrumb">
+  <ol class="flex items-center gap-2">
+    <li><a href="{{.BackURL}}" class="link link-hover flex items-center gap-1">{{icon "arrow-left"}} <span class="capitalize">Back to {{.Plural}}</span></a></li>
+    <li>{{icon "chevron-right"}}</li>
+    <li><span class="text-base-content/50">Import CSV</span></li>
+  </ol>
 </nav>
 
-<div class="page-head">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
   <div>
-    <p class="eyebrow">Data</p>
-    <h1>Import <span class="capitalize">{{.Plural}}</span></h1>
-    <p class="page-sub">Add many records at once from a CSV file. Rows are validated together, so a bad row never leaves a partial import behind.</p>
+    <p class="text-sm font-medium text-primary">Data</p>
+    <h1 class="text-2xl font-bold text-base-content">Import <span class="capitalize">{{.Plural}}</span></h1>
+    <p class="text-base-content/50 mt-1">Add many records at once from a CSV file. Rows are validated together, so a bad row never leaves a partial import behind.</p>
   </div>
-  <div class="page-actions">
+  <div class="flex flex-wrap gap-2">
     <a class="btn btn-secondary" href="{{.SampleURL}}">{{icon "download"}} Download sample CSV</a>
   </div>
 </div>
 
-<div class="import-grid">
-  <section class="card bg-base-100 shadow-sm">
-    <header class="card-head">
-      <div>
-        <h2>Upload a CSV file</h2>
-        <p>Use the first row for column names. Column order does not matter.</p>
-      </div>
-      <span class="badge badge-soft badge-neutral">Max 1 MB · 2,000 rows</span>
-    </header>
+<div class="grid gap-6 lg:grid-cols-4">
+  <section class="lg:col-span-3 card bg-base-100 shadow-sm">
     <div class="card-body">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h2 class="card-title">Upload a CSV file</h2>
+          <p class="text-sm text-base-content/50">Use the first row for column names. Column order does not matter.</p>
+        </div>
+        <span class="badge badge-neutral">Max 1 MB · 2,000 rows</span>
+      </div>
       {{if .Errors}}
-      <div class="alert alert-soft alert-error import-errors" role="alert">
-        <span class="alert-icon">{{icon "alert-circle"}}</span>
+      <div class="alert alert-error mb-4" role="alert">
+        <span>{{icon "alert-circle"}}</span>
         <div>
           <strong>Nothing was imported.</strong>
-          <ul class="import-error-list">
+          <ul class="list-disc list-inside mt-2 space-y-1">
             {{range .Errors}}<li>{{.}}</li>{{end}}
           </ul>
         </div>
       </div>
       {{end}}
 
-      <form class="import-form" method="post" action="{{.ActionURL}}" enctype="multipart/form-data">
+      <form method="post" action="{{.ActionURL}}" enctype="multipart/form-data" class="space-y-4">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-        <label class="import-drop" for="csv-file">
-          <span class="import-drop-icon">{{icon "upload"}}</span>
-          <strong>Choose a CSV file to import</strong>
-          <span>Drag a file here or browse. Accepted format: <code>.csv</code></span>
+        <label class="file-input file-input-bordered w-full cursor-pointer" for="csv-file">
+          <span class="file-input-button btn btn-secondary">{{icon "upload"}} Choose a CSV file</span>
           <input class="file-input w-full" id="csv-file" name="file" type="file" accept=".csv,text/csv" required>
         </label>
-        <div class="import-actions">
+        <div class="flex gap-2">
           <a class="btn btn-ghost" href="{{.BackURL}}">Cancel</a>
           <button class="btn btn-primary" type="submit">{{icon "upload"}} Import <span class="capitalize">{{.Plural}}</span></button>
         </div>
       </form>
 
-      <p class="field-hint import-note">Imports are additive. Existing records are not updated. Custom fields are not part of CSV import yet.</p>
+      <p class="text-sm text-base-content/50 mt-4">Imports are additive. Existing records are not updated. Custom fields are not part of CSV import yet.</p>
     </div>
   </section>
 
-  <aside class="import-side">
+  <aside class="space-y-6">
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head">
-        <div>
-          <h2>Expected columns</h2>
-          <p>Required columns must be present in the header row.</p>
-        </div>
-      </header>
       <div class="card-body">
-        <ul class="import-columns">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Expected columns</h2>
+            <p class="text-sm text-base-content/50">Required columns must be present in the header row.</p>
+          </div>
+        </div>
+        <ul class="space-y-4">
           {{range .Columns}}
           <li>
-            <div class="import-column-head">
-              <code>{{.Name}}</code>
+            <div class="flex items-center gap-2 mb-1">
+              <code class="text-sm bg-base-100 px-1.5 py-0.5 rounded">{{.Name}}</code>
               {{if .Required}}<span class="badge badge-primary badge-sm">Required</span>{{else}}<span class="badge badge-ghost badge-sm">Optional</span>{{end}}
             </div>
-            <p>{{.Note}}</p>
+            <p class="text-sm text-base-content/50">{{.Note}}</p>
           </li>
           {{end}}
         </ul>
       </div>
     </section>
-    <div class="side-note">
-      <span class="side-note-icon">{{icon "sparkle"}}</span>
-      <p><strong>Start from the sample.</strong> Download the example CSV, replace the row with your data, then upload it here. Dates use <code>YYYY-MM-DD</code>.</p>
+    <div class="card bg-base-200 p-4">
+      <div class="flex items-start gap-3">
+        <span class="text-primary shrink-0">{{icon "sparkle"}}</span>
+        <div>
+          <p class="text-sm text-base-content/70"><strong>Start from the sample.</strong> Download the example CSV, replace the row with your data, then upload it here. Dates use <code>YYYY-MM-DD</code>.</p>
+        </div>
+      </div>
     </div>
   </aside>
 </div>

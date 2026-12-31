@@ -1,125 +1,127 @@
 {{define "content"}}
-<div class="page-head">
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
   <div>
-    <p class="eyebrow">Execution</p>
-    <h1>Tasks</h1>
-    <p class="page-sub">Small, clear next steps that keep every deal moving.</p>
+    <p class="text-sm font-medium text-primary">Execution</p>
+    <h1 class="text-2xl font-bold text-base-content">Tasks</h1>
+    <p class="text-base-content/50 mt-1">Small, clear next steps that keep every deal moving.</p>
   </div>
-  <div class="page-actions">
+  <div class="flex flex-wrap gap-2">
     <a class="btn btn-secondary" href="#new-task">{{icon "plus"}} Add a task</a>
   </div>
 </div>
 
-<div class="task-layout">
-  <div class="task-main">
-    <nav class="task-tabs" aria-label="Task filters">
-      <a class="task-tab{{if eq .Status "open"}} active{{end}}" href="/tasks?status=open">Open <span>{{.Counts.Open}}</span></a>
-      <a class="task-tab{{if eq .Status "done"}} active{{end}}" href="/tasks?status=done">Completed <span>{{.Counts.Done}}</span></a>
-      <a class="task-tab{{if eq .Status "all"}} active{{end}}" href="/tasks?status=all">All <span>{{add .Counts.Open .Counts.Done}}</span></a>
-      {{if gt .Counts.Overdue 0}}<span class="task-overdue-note">{{icon "alert-circle"}} {{.Counts.Overdue}} overdue</span>{{end}}
+<div class="grid gap-6 lg:grid-cols-4">
+  <div class="lg:col-span-3 space-y-6">
+    <nav class="tabs tabs-bordered" aria-label="Task filters">
+      <a class="tab {{if eq .Status "open"}}tab-active{{end}}" href="/tasks?status=open">Open <span class="badge badge-sm">{{.Counts.Open}}</span></a>
+      <a class="tab {{if eq .Status "done"}}tab-active{{end}}" href="/tasks?status=done">Completed <span class="badge badge-sm">{{.Counts.Done}}</span></a>
+      <a class="tab {{if eq .Status "all"}}tab-active{{end}}" href="/tasks?status=all">All <span class="badge badge-sm">{{add .Counts.Open .Counts.Done}}</span></a>
+      {{if gt .Counts.Overdue 0}}<span class="badge badge-warning badge-sm ml-auto">{{icon "alert-circle"}} {{.Counts.Overdue}} overdue</span>{{end}}
     </nav>
 
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head task-list-head">
-        <div>
-          <h2>{{if eq .Status "open"}}Open tasks{{else if eq .Status "done"}}Completed tasks{{else}}All tasks{{end}}</h2>
-          <p>{{if .Search}}Results for “{{.Search}}”{{else if eq .Status "open"}}Sorted by due date, then newest{{else if eq .Status "done"}}Most recently completed first{{else}}Everything on your list{{end}}</p>
-        </div>
-        <form class="task-search" method="get" action="/tasks">
-          <input type="hidden" name="status" value="{{.Status}}">
-          <label class="search-box search-box-sm" for="task-search">
-            {{icon "search"}}
-            <input id="task-search" name="search" type="search" value="{{.Search}}" placeholder="Search tasks…" aria-label="Search tasks">
-          </label>
-          {{if .Search}}<a class="btn btn-ghost btn-sm" href="/tasks?status={{.Status}}">Clear</a>{{end}}
-        </form>
-      </header>
-
-      {{if .Tasks}}
-      <ul class="task-list">
-        {{range .Tasks}}
-        <li class="task-item{{if eq .Status "done"}} is-done{{end}}">
-          <form class="task-toggle-form" method="post" action="/tasks/{{.ID}}/toggle">
-            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-            <button class="task-check" type="submit" aria-label="{{if eq .Status "done"}}Reopen{{else}}Complete{{end}} {{.Title}}" title="{{if eq .Status "done"}}Reopen task{{else}}Mark complete{{end}}">
-              {{if eq .Status "done"}}{{icon "check"}}{{end}}
-            </button>
-          </form>
-          <div class="task-content">
-            <p class="task-title">{{.Title}}</p>
-            {{if .Description}}<p class="task-desc">{{.Description}}</p>{{end}}
-            <div class="task-meta">
-              <span class="due-pill {{dueClass .DueDate (eq .Status "done")}}">{{icon "calendar"}}{{dueLabel .DueDate (eq .Status "done")}}</span>
-              {{if .RelatedName}}
-              <a class="task-related" href="{{if eq .RelatedType "company"}}/companies/{{.RelatedID}}{{else if eq .RelatedType "person"}}/people/{{.RelatedID}}{{else}}/opportunities/{{.RelatedID}}{{end}}">{{icon "link"}}{{.RelatedName}}</a>
-              {{end}}
-              {{if .AssigneeName}}<span class="task-assignee"><span class="avatar avatar-xs">{{initials .AssigneeName}}</span>{{.AssigneeName}}</span>{{end}}
-            </div>
+      <div class="card-body">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
+          <div>
+            <h2 class="card-title">{{if eq .Status "open"}}Open tasks{{else if eq .Status "done"}}Completed tasks{{else}}All tasks{{end}}</h2>
+            <p class="text-sm text-base-content/50">{{if .Search}}Results for “{{.Search}}”{{else if eq .Status "open"}}Sorted by due date, then newest{{else if eq .Status "done"}}Most recently completed first{{else}}Everything on your list{{end}}</p>
           </div>
-          <form class="task-delete-form" method="post" action="/tasks/{{.ID}}/delete" data-confirm="Delete “{{.Title}}”? This cannot be undone.">
-            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-            <button class="icon-btn ghost task-delete" type="submit" aria-label="Delete {{.Title}}" title="Delete task">{{icon "trash"}}</button>
+          <form class="flex items-center gap-2" method="get" action="/tasks">
+            <input type="hidden" name="status" value="{{.Status}}">
+            <label class="flex items-center gap-2" for="task-search">
+              {{icon "search"}}
+              <input id="task-search" name="search" type="search" value="{{.Search}}" placeholder="Search tasks…" aria-label="Search tasks" class="input input-bordered input-sm">
+            </label>
+            {{if .Search}}<a class="btn btn-ghost btn-sm" href="/tasks?status={{.Status}}">Clear</a>{{end}}
           </form>
-        </li>
-        {{end}}
-      </ul>
-      {{else}}
-      <div class="empty-state empty-state-compact">
-        <span class="empty-icon">{{if .Search}}{{icon "search"}}{{else}}{{icon "check-square"}}{{end}}</span>
-        {{if .Search}}
-        <h2>No tasks match “{{.Search}}”</h2>
-        <p>Try a different word or clear the search.</p>
-        <a class="btn btn-secondary" href="/tasks?status={{.Status}}">Clear search</a>
-        {{else if eq .Status "open"}}
-        <h2>All clear</h2>
-        <p>Nothing is waiting on you. Add a follow-up when something needs a nudge.</p>
-        <a class="btn btn-primary" href="#new-task">{{icon "plus"}} Add a task</a>
-        {{else if eq .Status "done"}}
-        <h2>Nothing completed yet</h2>
-        <p>Check off a task from your open list and it will show up here.</p>
-        <a class="btn btn-secondary" href="/tasks?status=open">View open tasks</a>
+        </div>
+
+        {{if .Tasks}}
+        <ul class="space-y-2">
+          {{range .Tasks}}
+          <li class="card bg-base-100 p-4 {{if eq .Status "done"}}opacity-60{{end}}">
+            <form class="flex items-start gap-3" method="post" action="/tasks/{{.ID}}/toggle">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <button class="btn btn-ghost btn-sm shrink-0 mt-1" type="submit" aria-label="{{if eq .Status "done"}}Reopen{{else}}Complete{{end}} {{.Title}}" title="{{if eq .Status "done"}}Reopen task{{else}}Mark complete{{end}}">
+                {{if eq .Status "done"}}{{icon "check"}}{{else}}{{icon "circle"}}{{end}}
+              </button>
+              <div class="flex-1 min-w-0">
+                <p class="font-medium text-base-content {{if eq .Status "done"}}line-through{{end}}">{{.Title}}</p>
+                {{if .Description}}<p class="text-sm text-base-content/50 mt-1">{{.Description}}</p>{{end}}
+                <div class="flex flex-wrap items-center gap-2 mt-2 text-sm text-base-content/50">
+                  <span class="badge badge-xs {{dueBadgeClass .DueDate (eq .Status "done")}}">{{icon "calendar"}}{{dueLabel .DueDate (eq .Status "done")}}</span>
+                  {{if .RelatedName}}
+                  <a class="link link-hover flex items-center gap-1" href="{{if eq .RelatedType "company"}}/companies/{{.RelatedID}}{{else if eq .RelatedType "person"}}/people/{{.RelatedID}}{{else}}/opportunities/{{.RelatedID}}{{end}}">{{icon "link"}}{{.RelatedName}}</a>
+                  {{end}}
+                  {{if .AssigneeName}}<span class="flex items-center gap-1"><span class="avatar avatar-xs">{{initials .AssigneeName}}</span>{{.AssigneeName}}</span>{{end}}
+                </div>
+              </div>
+              <form method="post" action="/tasks/{{.ID}}/delete" data-confirm="Delete “{{.Title}}”? This cannot be undone.">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <button class="btn btn-ghost btn-sm text-error" type="submit" aria-label="Delete {{.Title}}" title="Delete task">{{icon "trash"}}</button>
+              </form>
+            </form>
+          </li>
+          {{end}}
+        </ul>
         {{else}}
-        <h2>No tasks yet</h2>
-        <p>Add your first task to keep the next step visible.</p>
-        <a class="btn btn-primary" href="#new-task">{{icon "plus"}} Add a task</a>
+        <div class="text-center py-8">
+          <span class="text-base-content/30 text-4xl mb-3 block">{{if .Search}}{{icon "search"}}{{else}}{{icon "check-square"}}{{end}}</span>
+          {{if .Search}}
+          <h2 class="text-xl font-bold text-base-content mb-2">No tasks match “{{.Search}}”</h2>
+          <p class="text-base-content/50 mb-4">Try a different word or clear the search.</p>
+          <a class="btn btn-secondary" href="/tasks?status={{.Status}}">Clear search</a>
+          {{else if eq .Status "open"}}
+          <h2 class="text-xl font-bold text-base-content mb-2">All clear</h2>
+          <p class="text-base-content/50 mb-4">Nothing is waiting on you. Add a follow-up when something needs a nudge.</p>
+          <a class="btn btn-primary" href="#new-task">{{icon "plus"}} Add a task</a>
+          {{else if eq .Status "done"}}
+          <h2 class="text-xl font-bold text-base-content mb-2">Nothing completed yet</h2>
+          <p class="text-base-content/50 mb-4">Check off a task from your open list and it will show up here.</p>
+          <a class="btn btn-secondary" href="/tasks?status=open">View open tasks</a>
+          {{else}}
+          <h2 class="text-xl font-bold text-base-content mb-2">No tasks yet</h2>
+          <p class="text-base-content/50 mb-4">Add your first task to keep the next step visible.</p>
+          <a class="btn btn-primary" href="#new-task">{{icon "plus"}} Add a task</a>
+          {{end}}
+        </div>
         {{end}}
       </div>
-      {{end}}
     </section>
   </div>
 
-  <aside class="task-side">
-    <section class="card bg-base-100 shadow-sm task-form-card" id="new-task">
-      <header class="card-head">
-        <div>
-          <h2>Add a task</h2>
-          <p>Capture the follow-up while it is fresh</p>
-        </div>
-        <span class="task-form-icon">{{icon "plus"}}</span>
-      </header>
+  <aside class="space-y-6">
+    <section class="card bg-base-100 shadow-sm" id="new-task">
       <div class="card-body">
-        <form class="stack-form" method="post" action="/tasks" novalidate>
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Add a task</h2>
+            <p class="text-sm text-base-content/50">Capture the follow-up while it is fresh</p>
+          </div>
+          <span class="text-primary">{{icon "plus"}}</span>
+        </div>
+        <form class="space-y-4" method="post" action="/tasks" novalidate>
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <input type="hidden" name="status_filter" value="{{.Status}}">
           <div class="field{{if .Errors.title}} has-error{{end}}">
-            <label for="task-title">Task title <span class="required">*</span></label>
-            <input class="input w-full" id="task-title" name="title" type="text" value="{{.Form.Title}}" placeholder="Follow up with Maya on the proposal" maxlength="200" required>
-            {{if .Errors.title}}<span class="field-error">{{.Errors.title}}</span>{{end}}
+            <label class="label" for="task-title">Task title <span class="text-error">*</span></label>
+            <input class="input input-bordered w-full" id="task-title" name="title" type="text" value="{{.Form.Title}}" placeholder="Follow up with Maya on the proposal" maxlength="200" required>
+            {{if .Errors.title}}<span class="field-error text-error text-sm">{{.Errors.title}}</span>{{end}}
           </div>
           <div class="field{{if .Errors.description}} has-error{{end}}">
-            <label for="task-description">Details</label>
-            <textarea class="textarea w-full" id="task-description" name="description" rows="3" maxlength="2000" placeholder="Optional context or talking points">{{.Form.Description}}</textarea>
-            {{if .Errors.description}}<span class="field-error">{{.Errors.description}}</span>{{end}}
+            <label class="label" for="task-description">Details</label>
+            <textarea class="textarea textarea-bordered w-full" id="task-description" name="description" rows="3" maxlength="2000" placeholder="Optional context or talking points">{{.Form.Description}}</textarea>
+            {{if .Errors.description}}<span class="field-error text-error text-sm">{{.Errors.description}}</span>{{end}}
           </div>
-          <div class="form-grid form-grid-tight">
+          <div class="grid gap-4 sm:grid-cols-2">
             <div class="field{{if .Errors.due_date}} has-error{{end}}">
-              <label for="task-due">Due date</label>
-              <input class="input w-full" id="task-due" name="due_date" type="date" value="{{.Form.DueDate}}" min="{{.Today}}">
-              {{if .Errors.due_date}}<span class="field-error">{{.Errors.due_date}}</span>{{end}}
+              <label class="label" for="task-due">Due date</label>
+              <input class="input input-bordered w-full" id="task-due" name="due_date" type="date" value="{{.Form.DueDate}}" min="{{.Today}}">
+              {{if .Errors.due_date}}<span class="field-error text-error text-sm">{{.Errors.due_date}}</span>{{end}}
             </div>
             <div class="field">
-              <label for="task-related">Related to</label>
-              <select id="task-related" name="related_to" class="select w-full{{if .Errors.related_to}} has-error{{end}}">
+              <label class="label" for="task-related">Related to</label>
+              <select id="task-related" name="related_to" class="select select-bordered w-full{{if .Errors.related_to}} has-error{{end}}">
                 <option value="">No related record</option>
                 {{$related := .Form.RelatedTo}}
                 {{if .Companies}}
@@ -138,16 +140,20 @@
                 </optgroup>
                 {{end}}
               </select>
-              {{if .Errors.related_to}}<span class="field-error">{{.Errors.related_to}}</span>{{end}}
+              {{if .Errors.related_to}}<span class="field-error text-error text-sm">{{.Errors.related_to}}</span>{{end}}
             </div>
           </div>
           <button class="btn btn-primary btn-block" type="submit">{{icon "plus"}} Add task</button>
         </form>
       </div>
     </section>
-    <div class="side-note">
-      <span class="side-note-icon">{{icon "sparkle"}}</span>
-      <p><strong>A good task has one outcome.</strong> Start with a verb, attach it to the deal or person, and give it a date.</p>
+    <div class="card bg-base-200 p-4">
+      <div class="flex items-start gap-3">
+        <span class="text-primary shrink-0">{{icon "sparkle"}}</span>
+        <div>
+          <p class="text-sm text-base-content/70"><strong>A good task has one outcome.</strong> Start with a verb, attach it to the deal or person, and give it a date.</p>
+        </div>
+      </div>
     </div>
   </aside>
 </div>

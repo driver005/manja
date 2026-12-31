@@ -6,19 +6,18 @@
   <title>{{.Title}} · Manja CRM</title>
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/daisy.css">
-  <link rel="stylesheet" href="/static/app.css">
 </head>
-<body class="error-body">
-  <main class="error-card">
-    <a class="brand" href="/dashboard">
-      <span class="brand-mark" aria-hidden="true">
+<body class="min-h-screen bg-base-100 flex items-center justify-center p-4">
+  <main class="card bg-base-100 shadow-sm w-full max-w-md text-center p-8">
+    <a class="flex items-center gap-3 justify-center mb-6" href="/dashboard">
+      <span class="text-primary" aria-hidden="true">
         <svg viewBox="0 0 28 28" fill="none"><path d="M6 21V8.5L14 15l8-6.5V21" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="14" cy="20.5" r="1.8" fill="currentColor"/></svg>
       </span>
-      <span class="brand-word">Manja<span class="brand-tag">CRM</span></span>
+      <span class="text-2xl font-bold text-base-content">Manja<span class="text-primary">CRM</span></span>
     </a>
-    <p class="error-code">{{.Code}}</p>
-    <h1>{{.Title}}</h1>
-    <p class="error-message">{{.Message}}</p>
+    <p class="badge badge-lg badge-neutral mb-4">{{.Code}}</p>
+    <h1 class="text-2xl font-bold text-base-content mb-2">{{.Title}}</h1>
+    <p class="text-base-content/70 mb-6">{{.Message}}</p>
     <a class="btn btn-primary" href="/dashboard">Back to dashboard</a>
   </main>
 </body>

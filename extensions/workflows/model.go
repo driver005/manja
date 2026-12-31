@@ -160,6 +160,8 @@ type Execution struct {
 	EventID      int64
 	EventName    string
 	Status       string
+	Attempt      int
+	DurationMs   int
 	ErrorMessage string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time

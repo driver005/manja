@@ -1,103 +1,107 @@
 {{define "content"}}
-<nav class="breadcrumb" aria-label="Breadcrumb">
-  <a href="/opportunities">{{icon "arrow-left"}} Opportunities</a>
-  <span class="breadcrumb-sep">{{icon "chevron-right"}}</span>
-  <span>{{.Opportunity.Name}}</span>
+<nav class="breadcrumb mb-6" aria-label="Breadcrumb">
+  <ol class="flex items-center gap-2">
+    <li><a href="/opportunities" class="link link-hover flex items-center gap-1">{{icon "arrow-left"}} Opportunities</a></li>
+    <li>{{icon "chevron-right"}}</li>
+    <li><span class="text-base-content/50">{{.Opportunity.Name}}</span></li>
+  </ol>
 </nav>
 
-<section class="record-hero card">
-  <div class="record-hero-top">
-    <div class="record-identity">
-      <span class="record-avatar mark-amber">{{icon "target"}}</span>
-      <div>
-        <p class="eyebrow">Opportunity</p>
-        <h1>{{.Opportunity.Name}}</h1>
-        <div class="record-subline">
-          {{if .Opportunity.CompanyID}}<a href="/companies/{{.Opportunity.CompanyID}}">{{icon "building"}} {{.Opportunity.CompanyName}}</a>{{else}}<span>No company linked</span>{{end}}
-          {{if .Opportunity.ContactID}}<span class="dot-sep">·</span><a href="/people/{{.Opportunity.ContactID}}">{{icon "users"}} {{.Opportunity.ContactName}}</a>{{end}}
+<section class="card bg-base-100 shadow-sm mb-6">
+  <div class="card-body">
+    <div class="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+      <div class="flex items-center gap-4">
+        <span class="avatar avatar-xl bg-warning text-warning-content">{{icon "target"}}</span>
+        <div>
+          <p class="text-sm font-medium text-primary">Opportunity</p>
+          <h1 class="text-2xl font-bold text-base-content">{{.Opportunity.Name}}</h1>
+          <div class="flex flex-wrap items-center gap-2 mt-1 text-sm text-base-content/50">
+            {{if .Opportunity.CompanyID}}<a class="link link-hover flex items-center gap-1" href="/companies/{{.Opportunity.CompanyID}}">{{icon "building"}} {{.Opportunity.CompanyName}}</a>{{else}}<span>No company linked</span>{{end}}
+            {{if .Opportunity.ContactID}}<span>{{icon "circle"}}</span><a class="link link-hover flex items-center gap-1" href="/people/{{.Opportunity.ContactID}}">{{icon "users"}} {{.Opportunity.ContactName}}</a>{{end}}
+          </div>
         </div>
       </div>
+      <div class="flex flex-wrap gap-2">
+        <a class="btn btn-secondary" href="/opportunities/{{.Opportunity.ID}}/edit">{{icon "pencil"}} Edit</a>
+        <form method="post" action="/opportunities/{{.Opportunity.ID}}/archive" data-confirm="Archive {{.Opportunity.Name}}? It will leave the pipeline, and its notes and activity history will stay in the workspace.">
+          <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+          <button class="btn btn-error btn-soft" type="submit">{{icon "archive"}} Archive</button>
+        </form>
+      </div>
     </div>
-    <div class="record-actions">
-      <a class="btn btn-secondary" href="/opportunities/{{.Opportunity.ID}}/edit">{{icon "pencil"}} Edit</a>
-      <form method="post" action="/opportunities/{{.Opportunity.ID}}/archive" data-confirm="Archive {{.Opportunity.Name}}? It will leave the pipeline, and its notes and activity history will stay in the workspace.">
+    <div class="grid gap-4 md:grid-cols-4 mt-6 pt-6 border-t border-base-300">
+      <div class="text-center">
+        <span class="text-base-content/50 text-sm">Deal value</span>
+        <strong class="text-2xl font-bold text-base-content block">{{formatMoney .Opportunity.Amount .Opportunity.Currency}}</strong>
+      </div>
+      <div class="text-center">
+        <span class="text-base-content/50 text-sm">Current stage</span>
+        <strong class="text-base-content block"><span class="badge {{stageBadgeClass .Opportunity.StageColor}}">{{.Opportunity.StageName}}</span></strong>
+      </div>
+      <div class="text-center">
+        <span class="text-base-content/50 text-sm">Expected close</span>
+        <strong class="text-2xl font-bold text-base-content block">{{formatDate .Opportunity.CloseDate}}</strong>
+      </div>
+      <div class="text-center">
+        <span class="text-base-content/50 text-sm">Owner</span>
+        <strong class="text-2xl font-bold text-base-content block">{{if .Opportunity.OwnerName}}{{.Opportunity.OwnerName}}{{else}}Unassigned{{end}}</strong>
+      </div>
+    </div>
+    <div class="mt-6 pt-4 border-t border-base-300">
+      <form class="flex flex-wrap items-end gap-2" method="post" action="/opportunities/{{.Opportunity.ID}}/stage">
         <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-        <button class="btn btn-error btn-soft" type="submit">{{icon "archive"}} Archive</button>
+        <label class="label" for="stage-move">Move to stage</label>
+        <select class="select select-bordered select-sm" id="stage-move" name="stage_id">
+          {{$currentStage := .Opportunity.StageID}}
+          {{range .Stages}}<option value="{{.ID}}"{{if eq .ID $currentStage}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+        <button class="btn btn-secondary btn-sm" type="submit">Update stage</button>
       </form>
+      {{if .StageError}}<span class="field-error text-error text-sm">{{.StageError}}</span>{{end}}
     </div>
-  </div>
-  <div class="record-metrics record-metrics-deal">
-    <div class="record-metric">
-      <span>Deal value</span>
-      <strong class="metric-amount">{{formatMoney .Opportunity.Amount .Opportunity.Currency}}</strong>
-    </div>
-    <div class="record-metric">
-      <span>Current stage</span>
-      <strong><span class="status-pill {{stageClass .Opportunity.StageColor}}"><i></i>{{.Opportunity.StageName}}</span></strong>
-    </div>
-    <div class="record-metric">
-      <span>Expected close</span>
-      <strong>{{formatDate .Opportunity.CloseDate}}</strong>
-    </div>
-    <div class="record-metric">
-      <span>Owner</span>
-      <strong>{{if .Opportunity.OwnerName}}{{.Opportunity.OwnerName}}{{else}}Unassigned{{end}}</strong>
-    </div>
-  </div>
-  <div class="stage-move-bar">
-    <form class="stage-move-form" method="post" action="/opportunities/{{.Opportunity.ID}}/stage">
-      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-      <label for="stage-move">Move to stage</label>
-      <select class="select select-sm" id="stage-move" name="stage_id">
-        {{$currentStage := .Opportunity.StageID}}
-        {{range .Stages}}<option value="{{.ID}}"{{if eq .ID $currentStage}} selected{{end}}>{{.Name}}</option>{{end}}
-      </select>
-      <button class="btn btn-secondary btn-sm" type="submit">Update stage</button>
-    </form>
-    {{if .StageError}}<span class="field-error stage-error">{{.StageError}}</span>{{end}}
   </div>
 </section>
 
-<div class="detail-grid">
-  <div class="detail-main">
+<div class="grid gap-6 lg:grid-cols-4">
+  <div class="lg:col-span-3 space-y-6">
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head">
-        <div>
-          <h2>Overview</h2>
-          <p>The shape of this deal</p>
-        </div>
-      </header>
       <div class="card-body">
-        <dl class="property-grid">
-          <div class="property">
-            <dt>{{icon "building"}} Company</dt>
-            <dd>{{if .Opportunity.CompanyID}}<a href="/companies/{{.Opportunity.CompanyID}}">{{.Opportunity.CompanyName}}</a>{{else}}<span class="muted">Not linked</span>{{end}}</dd>
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Overview</h2>
+            <p class="text-sm text-base-content/50">The shape of this deal</p>
           </div>
-          <div class="property">
-            <dt>{{icon "users"}} Primary contact</dt>
-            <dd>{{if .Opportunity.ContactID}}<a href="/people/{{.Opportunity.ContactID}}">{{.Opportunity.ContactName}}</a>{{else}}<span class="muted">Not linked</span>{{end}}</dd>
+        </div>
+        <dl class="grid gap-4 md:grid-cols-2">
+          <div>
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "building"}} Company</dt>
+            <dd class="mt-1">{{if .Opportunity.CompanyID}}<a class="link link-hover" href="/companies/{{.Opportunity.CompanyID}}">{{.Opportunity.CompanyName}}</a>{{else}}<span class="text-base-content/50">Not linked</span>{{end}}</dd>
           </div>
-          <div class="property">
-            <dt>{{icon "calendar"}} Expected close</dt>
-            <dd>{{formatDate .Opportunity.CloseDate}}</dd>
+          <div>
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "users"}} Primary contact</dt>
+            <dd class="mt-1">{{if .Opportunity.ContactID}}<a class="link link-hover" href="/people/{{.Opportunity.ContactID}}">{{.Opportunity.ContactName}}</a>{{else}}<span class="text-base-content/50">Not linked</span>{{end}}</dd>
           </div>
-          <div class="property">
-            <dt>{{icon "clock"}} Last updated</dt>
-            <dd>{{formatDateTime .Opportunity.UpdatedAt}}</dd>
+          <div>
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "calendar"}} Expected close</dt>
+            <dd class="mt-1">{{formatDate .Opportunity.CloseDate}}</dd>
+          </div>
+          <div>
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "clock"}} Last updated</dt>
+            <dd class="mt-1">{{formatDateTime .Opportunity.UpdatedAt}}</dd>
           </div>
           {{if .Opportunity.ClosedAt}}
-          <div class="property">
-            <dt>{{icon "check-square"}} Closed</dt>
-            <dd>{{formatDate .Opportunity.ClosedAt}}</dd>
+          <div>
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "check-square"}} Closed</dt>
+            <dd class="mt-1">{{formatDate .Opportunity.ClosedAt}}</dd>
           </div>
           {{end}}
-          <div class="property">
-            <dt>{{icon "briefcase"}} Owner</dt>
-            <dd>{{if .Opportunity.OwnerName}}{{.Opportunity.OwnerName}}{{else}}<span class="muted">Unassigned</span>{{end}}</dd>
+          <div>
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "briefcase"}} Owner</dt>
+            <dd class="mt-1">{{if .Opportunity.OwnerName}}{{.Opportunity.OwnerName}}{{else}}<span class="text-base-content/50">Unassigned</span>{{end}}</dd>
           </div>
-          <div class="property property-wide">
-            <dt>{{icon "note"}} Description</dt>
-            <dd class="prose">{{if .Opportunity.Description}}{{.Opportunity.Description}}{{else}}<span class="muted">No description yet. Use Edit to add scope, next steps, or buying-process notes.</span>{{end}}</dd>
+          <div class="md:col-span-2">
+            <dt class="text-sm font-medium text-base-content/50 flex items-center gap-1">{{icon "note"}} Description</dt>
+            <dd class="mt-1 prose">{{if .Opportunity.Description}}{{.Opportunity.Description}}{{else}}<span class="text-base-content/50">No description yet. Use Edit to add scope, next steps, or buying-process notes.</span>{{end}}</dd>
           </div>
           {{template "custom-fields-properties" .CustomFields}}
         </dl>
@@ -105,22 +109,22 @@
     </section>
 
     <section class="card bg-base-100 shadow-sm">
-      <header class="card-head">
-        <div>
-          <h2>Notes <span class="count-badge">{{len .Notes}}</span></h2>
-          <p>Context shared by your team</p>
-        </div>
-      </header>
       <div class="card-body">
-        {{if .NoteError}}<div class="alert alert-soft alert-error" role="alert"><span class="alert-icon">{{icon "alert-circle"}}</span><span>{{.NoteError}}</span></div>{{end}}
-        <form class="note-form" method="post" action="/notes">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Notes <span class="badge badge-neutral badge-sm">{{len .Notes}}</span></h2>
+            <p class="text-sm text-base-content/50">Context shared by your team</p>
+          </div>
+        </div>
+        {{if .NoteError}}<div class="alert alert-error mb-4" role="alert"><span>{{icon "alert-circle"}}</span><span>{{.NoteError}}</span></div>{{end}}
+        <form method="post" action="/notes" class="space-y-3">
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
           <input type="hidden" name="relation_type" value="opportunity">
           <input type="hidden" name="relation_id" value="{{.Opportunity.ID}}">
           <label class="sr-only" for="opp-note">Add a note</label>
-          <textarea class="textarea w-full" id="opp-note" name="body" rows="3" maxlength="5000" placeholder="Add a note about this deal…" required></textarea>
-          <div class="note-form-actions">
-            <span class="field-hint">Visible to everyone in {{.Auth.Workspace}}.</span>
+          <textarea class="textarea textarea-bordered w-full" id="opp-note" name="body" rows="3" maxlength="5000" placeholder="Add a note about this deal…" required></textarea>
+          <div class="flex items-center justify-between">
+            <span class="text-sm text-base-content/50">Visible to everyone in {{.Auth.Workspace}}.</span>
             <button class="btn btn-primary btn-sm" type="submit">{{icon "plus"}} Add note</button>
           </div>
         </form>
@@ -129,15 +133,15 @@
     </section>
   </div>
 
-  <aside class="detail-side">
-    <section class="card bg-base-100 shadow-sm activity-card">
-      <header class="card-head">
-        <div>
-          <h2>Activity</h2>
-          <p>Recent changes and touchpoints</p>
-        </div>
-      </header>
+  <aside class="space-y-6">
+    <section class="card bg-base-100 shadow-sm">
       <div class="card-body">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <h2 class="card-title">Activity</h2>
+            <p class="text-sm text-base-content/50">Recent changes and touchpoints</p>
+          </div>
+        </div>
         {{template "activity-feed" .Activities}}
       </div>
     </section>
