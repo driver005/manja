@@ -135,6 +135,7 @@ type CompanyPage struct {
 	Notes         []store.Note
 	Activities    []store.Activity
 	Attachments   []store.Attachment
+	Interactions  []store.Interaction
 	NoteError     string
 	CustomFields  []CustomFieldView
 }
@@ -177,6 +178,7 @@ type PersonPage struct {
 	Notes         []store.Note
 	Activities    []store.Activity
 	Attachments   []store.Attachment
+	Interactions  []store.Interaction
 	NoteError     string
 	CustomFields  []CustomFieldView
 }
@@ -213,6 +215,7 @@ type OpportunityPage struct {
 	Notes        []store.Note
 	Activities   []store.Activity
 	Attachments  []store.Attachment
+	Interactions []store.Interaction
 	NoteError    string
 	StageError   string
 	CustomFields []CustomFieldView

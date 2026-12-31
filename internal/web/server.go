@@ -196,6 +196,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /attachments/{id}", s.requireAuth(s.attachmentDownload))
 	mux.HandleFunc("POST /attachments/{id}/delete", s.requireAuth(s.attachmentDelete))
 
+	mux.HandleFunc("POST /companies/{id}/interactions", s.requireAuth(s.companyInteractionCreate))
+	mux.HandleFunc("POST /people/{id}/interactions", s.requireAuth(s.personInteractionCreate))
+	mux.HandleFunc("POST /opportunities/{id}/interactions", s.requireAuth(s.opportunityInteractionCreate))
+	mux.HandleFunc("POST /interactions/{id}/delete", s.requireAuth(s.interactionDelete))
+
 	mux.HandleFunc("GET /team", s.requireAuth(s.teamIndex))
 	mux.HandleFunc("POST /team/invitations", s.requireAuth(s.requireRole("owner", "admin")(s.teamInviteCreate)))
 	mux.HandleFunc("POST /team/invitations/{id}/revoke", s.requireAuth(s.requireRole("owner", "admin")(s.teamInviteRevoke)))

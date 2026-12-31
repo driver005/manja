@@ -199,6 +199,11 @@ func (s *Server) personShow(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	interactions, err := s.store.ListInteractions(r.Context(), ws, "person", id, 50)
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	defs, err := s.customFieldDefs(r, "person")
 	if err != nil {
 		s.handleStoreError(w, r, err)
@@ -211,6 +216,7 @@ func (s *Server) personShow(w http.ResponseWriter, r *http.Request) {
 		Notes:         notes,
 		Activities:    activities,
 		Attachments:   attachments,
+		Interactions:  interactions,
 		NoteError:     noteError(r),
 		CustomFields:  customFieldViews(defs, person.CustomFields),
 	}

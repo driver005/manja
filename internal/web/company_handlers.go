@@ -204,6 +204,11 @@ func (s *Server) companyShow(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
+	interactions, err := s.store.ListInteractions(r.Context(), ws, "company", id, 50)
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
 	defs, err := s.customFieldDefs(r, "company")
 	if err != nil {
 		s.handleStoreError(w, r, err)
@@ -217,6 +222,7 @@ func (s *Server) companyShow(w http.ResponseWriter, r *http.Request) {
 		Notes:         notes,
 		Activities:    activities,
 		Attachments:   attachments,
+		Interactions:  interactions,
 		NoteError:     noteError(r),
 		CustomFields:  customFieldViews(defs, company.CustomFields),
 	}

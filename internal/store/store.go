@@ -168,6 +168,26 @@ type Activity struct {
 	CreatedAt time.Time
 }
 
+type Interaction struct {
+	ID              string
+	WorkspaceID     string
+	EntityType      string
+	EntityID        string
+	InteractionType string
+	Direction       string
+	Subject         string
+	Body            string
+	FromAddress     string
+	ToAddress       string
+	OccurredAt      time.Time
+	DurationMinutes *int
+	Provider        string
+	ExternalID      string
+	CreatedBy       string
+	CreatedByName   string
+	CreatedAt       time.Time
+}
+
 type Attachment struct {
 	ID             string
 	WorkspaceID    string
