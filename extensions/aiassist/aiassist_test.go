@@ -96,6 +96,21 @@ func (f *fakeRepo) GetConversationByID(_ context.Context, workspaceID, id string
 	return c, msgs, nil
 }
 
+func (f *fakeRepo) GetRecentMessages(_ context.Context, workspaceID, conversationID string, limit int) ([]Message, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	msgs := make([]Message, len(f.msgs[conversationID]))
+	copy(msgs, f.msgs[conversationID])
+	if limit > 0 && len(msgs) > limit {
+		msgs = msgs[len(msgs)-limit:]
+	}
+	return msgs, nil
+}
+
+func (f *fakeRepo) LoadConversationContext(_ context.Context, workspaceID, conversationID string, limit int) ([]Message, error) {
+	return f.GetRecentMessages(context.Background(), workspaceID, conversationID, limit)
+}
+
 func (f *fakeRepo) ReplyExists(_ context.Context, workspaceID, userMessageID string) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -228,16 +243,21 @@ func (f *fakeRecords) ListRecordsPaginated(_ context.Context, workspaceID string
 	return records, len(records), nil
 }
 
-func (f *fakeRecords) GetRecord(context.Context, string, extension.RecordKind, string) (extension.Record, error) {
-	return extension.Record{}, errors.New("not implemented")
+func (f *fakeRecords) GetRecord(_ context.Context, _ string, kind extension.RecordKind, id string) (extension.Record, error) {
+	for _, r := range f.byKind[kind] {
+		if r.ID == id {
+			return r, nil
+		}
+	}
+	return extension.Record{}, errors.New("not found")
 }
 
-func (f *fakeRecords) AddRecordNoteOnce(context.Context, string, string, extension.RecordKind, string, string, string) error {
-	return errors.New("not implemented")
+func (f *fakeRecords) AddRecordNoteOnce(_ context.Context, _ string, _ string, _ extension.RecordKind, _ string, _ string, _ string) error {
+	return nil
 }
 
-func (f *fakeRecords) CreateTask(context.Context, string, string, extension.TaskInput) (string, error) {
-	return "", errors.New("not implemented")
+func (f *fakeRecords) CreateTask(_ context.Context, _ string, _ string, _ extension.TaskInput) (string, error) {
+	return "task-1", nil
 }
 
 type stubRow struct{}

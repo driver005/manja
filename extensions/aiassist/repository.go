@@ -78,6 +78,8 @@ type Repository interface {
 	ListConversations(ctx context.Context, workspaceID, userID string) ([]Conversation, error)
 	GetConversation(ctx context.Context, workspaceID, userID, id string) (Conversation, []Message, error)
 	GetConversationByID(ctx context.Context, workspaceID, id string) (Conversation, []Message, error)
+	GetRecentMessages(ctx context.Context, workspaceID, conversationID string, limit int) ([]Message, error)
+	LoadConversationContext(ctx context.Context, workspaceID, conversationID string, limit int) ([]Message, error)
 	CreateConversation(ctx context.Context, workspaceID, userID, title string) (Conversation, error)
 	AddMessage(ctx context.Context, workspaceID, userID, conversationID, role, content string) (Message, error)
 	ReplyExists(ctx context.Context, workspaceID, userMessageID string) (bool, error)
@@ -274,6 +276,23 @@ func (r *SQLRepository) DeleteConversation(ctx context.Context, workspaceID, use
 		return false, err
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+// GetRecentMessages returns the last `limit` messages of a conversation.
+func (r *SQLRepository) GetRecentMessages(ctx context.Context, workspaceID, conversationID string, limit int) ([]Message, error) {
+	msgs, err := r.listMessages(ctx, workspaceID, conversationID)
+	if err != nil {
+		return nil, err
+	}
+	if limit > 0 && len(msgs) > limit {
+		msgs = msgs[len(msgs)-limit:]
+	}
+	return msgs, nil
+}
+
+// LoadConversationContext is an alias for GetRecentMessages.
+func (r *SQLRepository) LoadConversationContext(ctx context.Context, workspaceID, conversationID string, limit int) ([]Message, error) {
+	return r.GetRecentMessages(ctx, workspaceID, conversationID, limit)
 }
 
 func (r *SQLRepository) listMessages(ctx context.Context, workspaceID, conversationID string) ([]Message, error) {

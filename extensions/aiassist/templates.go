@@ -93,7 +93,7 @@ var indexTemplate = template.Must(template.New("aiassist-index").Parse(`
         <div class="card bg-base-100 shadow-sm">
           <div class="card-body">
             <span class="badge badge-neutral">{{.Role}}</span>
-            <p>{{.Content}}</p>
+            <p class="whitespace-pre-wrap">{{.Content}}</p>
           </div>
         </div>
         {{end}}

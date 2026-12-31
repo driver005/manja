@@ -35,7 +35,7 @@ func (h *handler) generateReply(ctx context.Context, job extension.Job) error {
 		return errors.New("aiassist reply job payload is missing conversation_id or user_message_id")
 	}
 
-	_, messages, err := h.repo.GetConversationByID(ctx, job.WorkspaceID, payload.ConversationID)
+	conv, messages, err := h.repo.GetConversationByID(ctx, job.WorkspaceID, payload.ConversationID)
 	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
@@ -70,7 +70,7 @@ func (h *handler) generateReply(ctx context.Context, job extension.Job) error {
 	if exists {
 		return nil
 	}
-	reply, err := h.generateResponse(ctx, job.WorkspaceID, content)
+	reply, err := h.generateResponse(ctx, job.WorkspaceID, conv, messages, content, payload.UserMessageID)
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func (h *handler) generateReply(ctx context.Context, job extension.Job) error {
 	return nil
 }
 
-func (h *handler) generateResponse(ctx context.Context, workspaceID, content string) (string, error) {
+func (h *handler) generateResponse(ctx context.Context, workspaceID string, conv Conversation, messages []Message, content, userMessageID string) (string, error) {
 	cfg, err := loadSettings(ctx, h.settings, workspaceID)
 	if err != nil {
 		return "", err
@@ -92,5 +92,55 @@ func (h *handler) generateResponse(ctx context.Context, workspaceID, content str
 	if !ok {
 		return h.replyFor(ctx, workspaceID, content)
 	}
-	return generateProviderReply(ctx, h.httpClient, cfg, key, content)
+	// Build recent conversation history (last 20 messages).
+	recent := messages
+	if len(recent) > 20 {
+		recent = recent[len(recent)-20:]
+	}
+	chatMessages := make([]chatMessage, 0, len(recent)+1)
+	systemPrompt := strings.TrimSpace(cfg.SystemPrompt)
+	if systemPrompt == "" {
+		systemPrompt = defaultSystemPrompt
+	}
+	chatMessages = append(chatMessages, chatMessage{Role: "system", Content: systemPrompt})
+	for _, m := range recent {
+		chatMessages = append(chatMessages, chatMessage{Role: m.Role, Content: m.Content})
+	}
+	executor := &ToolExecutor{Records: h.records, WorkspaceID: workspaceID, ActorID: conv.OwnerID}
+
+	// Tool-calling loop.
+	for round := 0; round < 5; round++ {
+		assistantMsg, err := callProvider(ctx, h.httpClient, cfg, key, chatMessages, ToolDefinitions())
+		if err != nil {
+			return "", err
+		}
+		if len(assistantMsg.ToolCalls) == 0 {
+			reply := strings.TrimSpace(assistantMsg.Content)
+			if reply == "" {
+				return "", errors.New("AI provider returned an empty reply")
+			}
+			return reply, nil
+		}
+		// Store tool call as message.
+		callDesc := "Tool calls: "
+		for _, tc := range assistantMsg.ToolCalls {
+			callDesc += tc.Function.Name + " " + tc.Function.Arguments + "; "
+		}
+		_, _ = h.repo.AddMessage(ctx, workspaceID, conv.OwnerID, conv.ID, "assistant", callDesc)
+		chatMessages = append(chatMessages, assistantMsg)
+		for _, tc := range assistantMsg.ToolCalls {
+			result, err := executor.Execute(ctx, tc.Function.Name, tc.Function.Arguments)
+			if err != nil {
+				result = `{"error":"` + err.Error() + `"}`
+			}
+			_, _ = h.repo.AddMessage(ctx, workspaceID, conv.OwnerID, conv.ID, "assistant", "Tool result: "+result)
+			chatMessages = append(chatMessages, chatMessage{
+				Role:       "tool",
+				Content:    result,
+				ToolCallID: tc.ID,
+				Name:       tc.Function.Name,
+			})
+		}
+	}
+	return "", errors.New("too many tool call rounds")
 }
