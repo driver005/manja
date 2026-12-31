@@ -208,3 +208,24 @@ func (s *Server) providerSyncStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 var _ = store.SyncProvider{}
+
+func (s *Server) providerSyncStatusOne(w http.ResponseWriter, r *http.Request) {
+	auth, _ := authFrom(r)
+	id := r.PathValue("id")
+	p, err := s.store.GetSyncProvider(r.Context(), auth.Identity.Workspace.ID, id)
+	if err != nil {
+		s.handleStoreError(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"id":               p.ID,
+		"name":             p.Name,
+		"provider_type":    p.ProviderType,
+		"enabled":          p.Enabled,
+		"last_sync_at":     p.LastSyncAt,
+		"last_sync_status": p.LastSyncStatus,
+		"last_sync_error":  p.LastSyncError,
+		"sync_cursor":      p.SyncCursor,
+	})
+}

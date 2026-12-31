@@ -2,11 +2,16 @@ package sync
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
 	"github.com/driver005/manja/internal/store"
 )
+
+type SyncProviderJobPayload struct {
+	ProviderID string `json:"provider_id"`
+}
 
 func SyncProvider(ctx context.Context, provider store.SyncProvider, st *store.Store) error {
 	now := time.Now()
@@ -16,13 +21,42 @@ func SyncProvider(ctx context.Context, provider store.SyncProvider, st *store.St
 	case "caldav":
 		return syncCalDAV(ctx, provider, st, now)
 	case "smtp":
-		// outbound only; mark success
 		return st.UpdateSyncProviderStatus(ctx, provider.ID, now, "success", "", provider.SyncCursor)
 	default:
 		err := fmt.Errorf("unsupported provider type %q", provider.ProviderType)
 		_ = st.UpdateSyncProviderStatus(ctx, provider.ID, now, "error", err.Error(), provider.SyncCursor)
 		return err
 	}
+}
+
+func HandleSyncProviderJob(ctx context.Context, st *store.Store, job store.ExtensionJob) error {
+	var payload SyncProviderJobPayload
+	if len(job.Payload) > 0 {
+		if err := json.Unmarshal(job.Payload, &payload); err != nil {
+			return fmt.Errorf("decode sync provider job: %w", err)
+		}
+	}
+	if payload.ProviderID == "" {
+		return fmt.Errorf("sync provider job missing provider_id")
+	}
+	p, err := st.GetSyncProvider(ctx, job.WorkspaceID, payload.ProviderID)
+	if err != nil {
+		return err
+	}
+	if !p.Enabled {
+		return nil
+	}
+	return SyncProvider(ctx, p, st)
+}
+
+type SyncJobRegistrar interface {
+	RegisterSyncProviderHandler(name string, fn func(context.Context, store.ExtensionJob) error)
+}
+
+func RegisterSyncProviderJobHandler(r SyncJobRegistrar, st *store.Store) {
+	r.RegisterSyncProviderHandler("sync_provider", func(ctx context.Context, job store.ExtensionJob) error {
+		return HandleSyncProviderJob(ctx, st, job)
+	})
 }
 
 func syncIMAP(ctx context.Context, provider store.SyncProvider, st *store.Store, now time.Time) error {
@@ -59,16 +93,8 @@ func syncIMAP(ctx context.Context, provider store.SyncProvider, st *store.Store,
 			OccurredAt:  m.Date,
 		}
 		_, _ = st.CreateSyncedMessage(ctx, sm)
-		if m.UID > cursor || cursor == "" {
+		if m.UID != "" {
 			cursor = m.UID
-		}
-	}
-	// numeric cursor comparison fallback: keep max numeric
-	// (string comparison may be wrong; but store cursor is string)
-	if len(msgs) > 0 {
-		last := msgs[len(msgs)-1].UID
-		if last != "" {
-			cursor = last
 		}
 	}
 	if err := st.UpdateSyncProviderStatus(ctx, provider.ID, now, "success", "", cursor); err != nil {
@@ -81,9 +107,10 @@ func syncCalDAV(ctx context.Context, provider store.SyncProvider, st *store.Stor
 	end := now.Add(30 * 24 * time.Hour)
 	start := now.Add(-30 * 24 * time.Hour)
 	client := NewCalDAVClient(CalDAVConfig{
-		BaseURL:  provider.CalendarURL,
-		Username: provider.Username,
-		Password: provider.Password,
+		BaseURL:   provider.CalendarURL,
+		Username:  provider.Username,
+		Password:  provider.Password,
+		SyncToken: provider.SyncCursor,
 	})
 	if provider.CalendarURL == "" {
 		scheme := "http"
@@ -92,12 +119,14 @@ func syncCalDAV(ctx context.Context, provider store.SyncProvider, st *store.Stor
 		}
 		client.cfg.BaseURL = fmt.Sprintf("%s://%s:%d/", scheme, provider.Host, provider.Port)
 	}
-	events, err := client.FetchEvents(ctx, start, end)
+	events, token, err := client.FetchEventsWithToken(ctx, start, end)
 	if err != nil {
 		_ = st.UpdateSyncProviderStatus(ctx, provider.ID, now, "error", err.Error(), provider.SyncCursor)
 		return err
 	}
-	cursor := provider.SyncCursor
+	if token == "" {
+		token = provider.SyncCursor
+	}
 	for _, e := range events {
 		uid := e.UID
 		if uid == "" {
@@ -120,7 +149,7 @@ func syncCalDAV(ctx context.Context, provider store.SyncProvider, st *store.Stor
 		}
 		_, _ = st.CreateSyncedEvent(ctx, se)
 	}
-	if err := st.UpdateSyncProviderStatus(ctx, provider.ID, now, "success", "", cursor); err != nil {
+	if err := st.UpdateSyncProviderStatus(ctx, provider.ID, now, "success", "", token); err != nil {
 		return err
 	}
 	return nil

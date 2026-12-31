@@ -18,7 +18,9 @@ type IMAPConfig struct {
 	Username string
 	Password string
 	UseTLS   bool
+	StartTLS bool
 	Mailbox  string
+	Timeout  time.Duration
 }
 
 type EmailMessage struct {
@@ -41,30 +43,50 @@ func NewIMAPClient(cfg IMAPConfig) *IMAPClient {
 	if cfg.Mailbox == "" {
 		cfg.Mailbox = "INBOX"
 	}
+	if cfg.Timeout == 0 {
+		cfg.Timeout = 30 * time.Second
+	}
 	return &IMAPClient{cfg: cfg}
 }
 
 func (c *IMAPClient) Connect(ctx context.Context) error {
+	return c.connect(ctx)
+}
+
+func (c *IMAPClient) connect(ctx context.Context) error {
 	addr := net.JoinHostPort(c.cfg.Host, strconv.Itoa(c.cfg.Port))
 	var conn net.Conn
 	var err error
 	if c.cfg.UseTLS {
-		conn, err = tls.Dial("tcp", addr, &tls.Config{ServerName: c.cfg.Host})
+		conn, err = tls.DialWithDialer(&net.Dialer{Timeout: c.cfg.Timeout}, "tcp", addr, &tls.Config{ServerName: c.cfg.Host})
 	} else {
-		conn, err = net.Dial("tcp", addr)
+		conn, err = net.DialTimeout("tcp", addr, c.cfg.Timeout)
 	}
 	if err != nil {
 		return fmt.Errorf("imap connect: %w", err)
 	}
 	c.conn = conn
 	c.reader = bufio.NewReader(conn)
-	// greeting
 	if err := c.readGreeting(); err != nil {
 		conn.Close()
+		c.conn = nil
 		return err
 	}
-	// login
+	if !c.cfg.UseTLS && c.cfg.StartTLS {
+		if _, err := c.command(ctx, "STARTTLS"); err != nil {
+			c.Close()
+			return fmt.Errorf("imap starttls: %w", err)
+		}
+		tlsConn := tls.Client(conn, &tls.Config{ServerName: c.cfg.Host})
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			c.Close()
+			return fmt.Errorf("imap starttls handshake: %w", err)
+		}
+		c.conn = tlsConn
+		c.reader = bufio.NewReader(tlsConn)
+	}
 	if _, err := c.command(ctx, fmt.Sprintf("LOGIN %s %s", quote(c.cfg.Username), quote(c.cfg.Password))); err != nil {
+		c.Close()
 		return fmt.Errorf("imap login: %w", err)
 	}
 	return nil
@@ -75,60 +97,95 @@ func (c *IMAPClient) Close() {
 		_, _ = c.command(context.Background(), "LOGOUT")
 		c.conn.Close()
 		c.conn = nil
+		c.reader = nil
 	}
 }
 
-func (c *IMAPClient) ListMailboxes(ctx context.Context) ([]string, error) {
-	resp, err := c.command(ctx, "LIST \"\" \"*\"")
-	if err != nil {
-		return nil, err
+func (c *IMAPClient) ensureConnected(ctx context.Context) error {
+	if c.conn == nil {
+		return c.connect(ctx)
 	}
-	out := []string{}
-	for _, line := range strings.Split(resp, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "* LIST") {
+	return nil
+}
+
+func (c *IMAPClient) withRetry(ctx context.Context, fn func() error) error {
+	var last error
+	for attempt := 0; attempt < 3; attempt++ {
+		if err := c.ensureConnected(ctx); err != nil {
+			last = err
+			time.Sleep(time.Duration(attempt+1) * 100 * time.Millisecond)
 			continue
 		}
-		// parse last quoted token
-		idx := strings.LastIndex(line, "\"")
-		if idx > 0 {
-			start := strings.LastIndex(line[:idx], "\"")
-			if start >= 0 {
-				out = append(out, line[start+1:idx])
+		if err := fn(); err != nil {
+			last = err
+			c.Close()
+			time.Sleep(time.Duration(attempt+1) * 100 * time.Millisecond)
+			continue
+		}
+		return nil
+	}
+	return last
+}
+
+func (c *IMAPClient) ListMailboxes(ctx context.Context) ([]string, error) {
+	var out []string
+	err := c.withRetry(ctx, func() error {
+		resp, err := c.command(ctx, "LIST \"\" \"*\"")
+		if err != nil {
+			return err
+		}
+		out = []string{}
+		for _, line := range strings.Split(resp, "\n") {
+			line = strings.TrimSpace(line)
+			if !strings.HasPrefix(line, "* LIST") {
+				continue
+			}
+			idx := strings.LastIndex(line, "\"")
+			if idx > 0 {
+				start := strings.LastIndex(line[:idx], "\"")
+				if start >= 0 {
+					out = append(out, line[start+1:idx])
+				}
 			}
 		}
-	}
-	return out, nil
+		return nil
+	})
+	return out, err
 }
 
 func (c *IMAPClient) FetchMessages(ctx context.Context, mailbox, sinceUID string) ([]EmailMessage, error) {
 	if mailbox == "" {
 		mailbox = c.cfg.Mailbox
 	}
-	if _, err := c.command(ctx, fmt.Sprintf("SELECT %s", quote(mailbox))); err != nil {
-		return nil, fmt.Errorf("imap select: %w", err)
-	}
-	// determine UID set
-	uidSet := "1:*"
-	if sinceUID != "" {
-		// fetch UIDs greater than sinceUID
-		n, err := strconv.Atoi(sinceUID)
-		if err == nil {
-			uidSet = fmt.Sprintf("%d:*", n+1)
+	var msgs []EmailMessage
+	err := c.withRetry(ctx, func() error {
+		if _, err := c.command(ctx, fmt.Sprintf("SELECT %s", quote(mailbox))); err != nil {
+			return fmt.Errorf("imap select: %w", err)
 		}
-	}
-	resp, err := c.command(ctx, fmt.Sprintf("UID FETCH %s (UID RFC822)", uidSet))
-	if err != nil {
-		return nil, fmt.Errorf("imap fetch: %w", err)
-	}
-	return parseFetch(resp)
+		uidSet := "1:*"
+		if sinceUID != "" {
+			n, err := strconv.Atoi(sinceUID)
+			if err == nil && n > 0 {
+				uidSet = fmt.Sprintf("%d:*", n+1)
+			}
+		}
+		resp, err := c.command(ctx, fmt.Sprintf("UID FETCH %s (UID RFC822)", uidSet))
+		if err != nil {
+			return fmt.Errorf("imap fetch: %w", err)
+		}
+		parsed, err := parseFetch(resp)
+		if err != nil {
+			return err
+		}
+		msgs = parsed
+		return nil
+	})
+	return msgs, err
 }
 
 func parseFetch(resp string) ([]EmailMessage, error) {
 	out := []EmailMessage{}
-	// Split by "* " lines starting fetch
 	lines := strings.Split(resp, "\r\n")
-	// Reassemble: find "* ... FETCH" then literal until next
 	i := 0
 	for i < len(lines) {
 		line := lines[i]
@@ -136,7 +193,6 @@ func parseFetch(resp string) ([]EmailMessage, error) {
 			i++
 			continue
 		}
-		// extract uid from line: "* 1 FETCH (UID 123 RFC822 {size}"
 		uid := ""
 		if idx := strings.Index(line, "UID "); idx >= 0 {
 			rest := line[idx+4:]
@@ -145,7 +201,6 @@ func parseFetch(resp string) ([]EmailMessage, error) {
 				uid = fields[0]
 			}
 		}
-		// find literal size
 		size := 0
 		if idx := strings.Index(line, "{"); idx >= 0 {
 			end := strings.Index(line[idx:], "}")
@@ -154,19 +209,15 @@ func parseFetch(resp string) ([]EmailMessage, error) {
 				size = n
 			}
 		}
-		// collect literal bytes
 		i++
-		// skip empty
 		var raw strings.Builder
 		collected := 0
 		for collected < size && i < len(lines) {
-			// account for CRLF
 			if collected > 0 {
 				raw.WriteString("\r\n")
 				collected += 2
 			}
 			chunk := lines[i]
-			// if line longer? lines split by CRLF, each line is chunk
 			if collected+len(chunk) > size {
 				chunk = chunk[:size-collected]
 			}
@@ -185,13 +236,11 @@ func parseFetch(resp string) ([]EmailMessage, error) {
 			} else {
 				em.Date = time.Now()
 			}
-			// preview first 500 chars of body
 			buf := make([]byte, 500)
 			n, _ := msg.Body.Read(buf)
 			em.BodyPreview = string(buf[:n])
 			out = append(out, em)
 		}
-		// skip to next
 	}
 	return out, nil
 }
