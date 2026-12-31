@@ -399,3 +399,13 @@ type ProviderSyncPage struct {
 	Enabled             bool
 	Error               string
 }
+
+type BillingPage struct {
+	Page
+	Subscription    store.WorkspaceSubscription
+	HasSubscription bool
+	Plans           []store.BillingPlan
+	UsageUsers      int
+	UsageCompanies  int
+	UsageOpps       int
+}

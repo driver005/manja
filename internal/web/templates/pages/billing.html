@@ -1,0 +1,70 @@
+{{define "content"}}
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-2xl font-bold text-base-content">Billing & Subscription</h1>
+    <p class="text-base-content/50 mt-1">Manage your plan and usage.</p>
+  </div>
+</div>
+
+{{if .HasSubscription}}
+<div class="card bg-base-100 shadow-sm mb-6">
+  <div class="card-body">
+    <h2 class="card-title">Current plan: {{.Subscription.Plan.Name}}</h2>
+    <p>Status: <span class="badge badge-primary">{{.Subscription.Status}}</span></p>
+    <p class="text-sm text-base-content/60">Period: {{.Subscription.CurrentPeriodStart.Format "Jan 2, 2006"}} - {{.Subscription.CurrentPeriodEnd.Format "Jan 2, 2006"}}</p>
+    <form method="post" action="/billing/cancel" class="mt-4">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      <button class="btn btn-error btn-sm" type="submit">Cancel subscription</button>
+    </form>
+  </div>
+</div>
+{{else}}
+<div class="alert alert-info mb-6">No active subscription. Choose a plan below.</div>
+{{end}}
+
+<div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+  {{range .Plans}}
+  <div class="card bg-base-100 shadow-sm">
+    <div class="card-body">
+      <h2 class="card-title">{{.Name}}</h2>
+      <p class="text-2xl font-bold">{{if eq .PriceCents 0}}Free{{else}}${{.PriceCents}}{{end}}<span class="text-sm font-normal">/mo</span></p>
+      <ul class="text-sm space-y-1 mt-2">
+        <li>Users: {{if lt .MaxUsers 0}}Unlimited{{else}}{{.MaxUsers}}{{end}}</li>
+        <li>Companies: {{if lt .MaxCompanies 0}}Unlimited{{else}}{{.MaxCompanies}}{{end}}</li>
+        <li>Opportunities: {{if lt .MaxOpportunities 0}}Unlimited{{else}}{{.MaxOpportunities}}{{end}}</li>
+      </ul>
+      <form method="post" action="/billing/subscribe" class="mt-4">
+        <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+        <input type="hidden" name="plan_id" value="{{.ID}}">
+        <button class="btn btn-primary btn-sm" type="submit">Select</button>
+      </form>
+      <form method="post" action="/billing/upgrade" class="mt-2">
+        <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+        <input type="hidden" name="plan_id" value="{{.ID}}">
+        <button class="btn btn-outline btn-sm" type="submit">Upgrade to this</button>
+      </form>
+    </div>
+  </div>
+  {{end}}
+</div>
+
+<div class="card bg-base-100 shadow-sm">
+  <div class="card-body">
+    <h2 class="card-title">Usage</h2>
+    <div class="space-y-3">
+      <div>
+        <div class="flex justify-between text-sm"><span>Users</span><span>{{.UsageUsers}}</span></div>
+        <progress class="progress progress-primary w-full" value="{{.UsageUsers}}" max="100"></progress>
+      </div>
+      <div>
+        <div class="flex justify-between text-sm"><span>Companies</span><span>{{.UsageCompanies}}</span></div>
+        <progress class="progress progress-primary w-full" value="{{.UsageCompanies}}" max="100"></progress>
+      </div>
+      <div>
+        <div class="flex justify-between text-sm"><span>Opportunities</span><span>{{.UsageOpps}}</span></div>
+        <progress class="progress progress-primary w-full" value="{{.UsageOpps}}" max="100"></progress>
+      </div>
+    </div>
+  </div>
+</div>
+{{end}}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -25,6 +26,10 @@ type handler struct {
 	secrets    extension.SecretStore
 	httpClient *http.Client
 	now        func() time.Time
+
+	mu     sync.Mutex
+	agents map[string]map[string]Agent
+	runs   map[string]map[string][]AgentRun
 }
 
 type indexData struct {
@@ -271,18 +276,18 @@ func (h *handler) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 
 // replyFor inspects the user message and produces a deterministic assistant
 // reply from the workspace record counts.
-func (h *handler) replyFor(ctx context.Context, workspaceID, content string) (string, error) {
+func replyForText(ctx context.Context, records extension.RecordService, workspaceID, content string) (string, error) {
 	lower := strings.ToLower(content)
 
 	// Tool-like: search companies named X
 	if strings.Contains(lower, "search companies named ") {
 		q := strings.TrimSpace(content[strings.Index(lower, "search companies named ")+len("search companies named "):])
-		records, err := h.records.ListRecords(ctx, workspaceID, extension.RecordCompany, extension.RecordFilter{Search: q})
+		recs, err := records.ListRecords(ctx, workspaceID, extension.RecordCompany, extension.RecordFilter{Search: q})
 		if err != nil {
 			return "", err
 		}
-		names := make([]string, 0, len(records))
-		for _, r := range records {
+		names := make([]string, 0, len(recs))
+		for _, r := range recs {
 			names = append(names, r.Title)
 		}
 		if len(names) == 0 {
@@ -293,14 +298,14 @@ func (h *handler) replyFor(ctx context.Context, workspaceID, content string) (st
 	// Tool-like: show opportunity details for X
 	if strings.Contains(lower, "show opportunity details for ") {
 		q := strings.TrimSpace(content[strings.Index(lower, "show opportunity details for ")+len("show opportunity details for "):])
-		records, err := h.records.ListRecords(ctx, workspaceID, extension.RecordOpportunity, extension.RecordFilter{Search: q})
+		recs, err := records.ListRecords(ctx, workspaceID, extension.RecordOpportunity, extension.RecordFilter{Search: q})
 		if err != nil {
 			return "", err
 		}
-		if len(records) == 0 {
+		if len(recs) == 0 {
 			return "No opportunity found.", nil
 		}
-		r := records[0]
+		r := recs[0]
 		return fmt.Sprintf("Opportunity: %s (%v)", r.Title, r.Fields), nil
 	}
 	// Tool-like: create note on X: Y
@@ -311,19 +316,19 @@ func (h *handler) replyFor(ctx context.Context, workspaceID, content string) (st
 		name := strings.TrimSpace(strings.TrimPrefix(strings.ToLower(left), "create note on "))
 		_ = name
 		// search across companies
-		records, _ := h.records.ListRecords(ctx, workspaceID, extension.RecordCompany, extension.RecordFilter{Search: name})
+		recs, _ := records.ListRecords(ctx, workspaceID, extension.RecordCompany, extension.RecordFilter{Search: name})
 		var kind extension.RecordKind
 		var id string
-		if len(records) > 0 {
+		if len(recs) > 0 {
 			kind = extension.RecordCompany
-			id = records[0].ID
+			id = recs[0].ID
 		} else {
-			precs, _ := h.records.ListRecords(ctx, workspaceID, extension.RecordPerson, extension.RecordFilter{Search: name})
+			precs, _ := records.ListRecords(ctx, workspaceID, extension.RecordPerson, extension.RecordFilter{Search: name})
 			if len(precs) > 0 {
 				kind = extension.RecordPerson
 				id = precs[0].ID
 			} else {
-				orecs, _ := h.records.ListRecords(ctx, workspaceID, extension.RecordOpportunity, extension.RecordFilter{Search: name})
+				orecs, _ := records.ListRecords(ctx, workspaceID, extension.RecordOpportunity, extension.RecordFilter{Search: name})
 				if len(orecs) > 0 {
 					kind = extension.RecordOpportunity
 					id = orecs[0].ID
@@ -333,7 +338,7 @@ func (h *handler) replyFor(ctx context.Context, workspaceID, content string) (st
 		if id == "" {
 			return "Record not found.", nil
 		}
-		if err := h.records.AddRecordNoteOnce(ctx, workspaceID, "", kind, id, body, "aiassist:note:"+id+":"+body); err != nil {
+		if err := records.AddRecordNoteOnce(ctx, workspaceID, "", kind, id, body, "aiassist:note:"+id+":"+body); err != nil {
 			return "", err
 		}
 		return "Note created.", nil
@@ -341,7 +346,7 @@ func (h *handler) replyFor(ctx context.Context, workspaceID, content string) (st
 	// Tool-like: create task: X
 	if strings.HasPrefix(lower, "create task:") {
 		title := strings.TrimSpace(content[len("create task:"):])
-		id, err := h.records.CreateTask(ctx, workspaceID, "", extension.TaskInput{Title: title})
+		id, err := records.CreateTask(ctx, workspaceID, "", extension.TaskInput{Title: title})
 		if err != nil {
 			return "", err
 		}
@@ -350,26 +355,30 @@ func (h *handler) replyFor(ctx context.Context, workspaceID, content string) (st
 
 	switch {
 	case containsAny(lower, "company", "companies"):
-		records, err := h.records.ListRecords(ctx, workspaceID, extension.RecordCompany, extension.RecordFilter{})
+		recs, err := records.ListRecords(ctx, workspaceID, extension.RecordCompany, extension.RecordFilter{})
 		if err != nil {
 			return "", err
 		}
-		return countReply(len(records), "companies", "company"), nil
+		return countReply(len(recs), "companies", "company"), nil
 	case containsAny(lower, "person", "people"):
-		records, err := h.records.ListRecords(ctx, workspaceID, extension.RecordPerson, extension.RecordFilter{})
+		recs, err := records.ListRecords(ctx, workspaceID, extension.RecordPerson, extension.RecordFilter{})
 		if err != nil {
 			return "", err
 		}
-		return countReply(len(records), "people", "person"), nil
+		return countReply(len(recs), "people", "person"), nil
 	case containsAny(lower, "opportunity", "opportunities"):
-		records, err := h.records.ListRecords(ctx, workspaceID, extension.RecordOpportunity, extension.RecordFilter{})
+		recs, err := records.ListRecords(ctx, workspaceID, extension.RecordOpportunity, extension.RecordFilter{})
 		if err != nil {
 			return "", err
 		}
-		return countReply(len(records), "opportunities", "opportunity"), nil
+		return countReply(len(recs), "opportunities", "opportunity"), nil
 	default:
 		return "I can answer questions about companies, people, and opportunities in this workspace.", nil
 	}
+}
+
+func (h *handler) replyFor(ctx context.Context, workspaceID, content string) (string, error) {
+	return replyForText(ctx, h.records, workspaceID, content)
 }
 
 func containsAny(haystack string, needles ...string) bool {
@@ -398,4 +407,216 @@ func executeTemplate(tmpl *template.Template, name string, data any) (template.H
 
 func redirectFlash(w http.ResponseWriter, r *http.Request, message string) {
 	http.Redirect(w, r, "/ext/aiassist?flash="+url.QueryEscape(message), http.StatusSeeOther)
+}
+
+func (h *handler) nowTime() time.Time {
+	if h.now != nil {
+		return h.now()
+	}
+	return time.Now().UTC()
+}
+
+func (h *handler) listAgents(w http.ResponseWriter, r *http.Request) {
+	info, ok := h.requestInfo(w, r)
+	if !ok {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.agents == nil {
+		h.agents = map[string]map[string]Agent{}
+	}
+	ws := h.agents[info.WorkspaceID]
+	out := make([]Agent, 0, len(ws))
+	for _, a := range ws {
+		out = append(out, a)
+	}
+	body, _ := executeTemplate(indexTemplate, "index", indexData{CSRF: info.CSRFToken})
+	_ = body
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte("agents"))
+}
+
+func (h *handler) createAgent(w http.ResponseWriter, r *http.Request) {
+	info, ok := h.requestInfo(w, r)
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	name := strings.TrimSpace(r.PostFormValue("name"))
+	if name == "" {
+		http.Error(w, "name required", http.StatusBadRequest)
+		return
+	}
+	now := h.nowTime()
+	agent := Agent{
+		ID:           fmt.Sprintf("agent-%d", now.UnixNano()),
+		WorkspaceID:  info.WorkspaceID,
+		Name:         name,
+		Description:  strings.TrimSpace(r.PostFormValue("description")),
+		SystemPrompt: strings.TrimSpace(r.PostFormValue("system_prompt")),
+		MaxSteps:     5,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+	if ms := strings.TrimSpace(r.PostFormValue("max_steps")); ms != "" {
+		fmt.Sscan(ms, &agent.MaxSteps)
+		if agent.MaxSteps <= 0 || agent.MaxSteps > maxAgentSteps {
+			agent.MaxSteps = 5
+		}
+	}
+	h.mu.Lock()
+	if h.agents == nil {
+		h.agents = map[string]map[string]Agent{}
+	}
+	if h.agents[info.WorkspaceID] == nil {
+		h.agents[info.WorkspaceID] = map[string]Agent{}
+	}
+	h.agents[info.WorkspaceID][agent.ID] = agent
+	h.mu.Unlock()
+	w.WriteHeader(http.StatusCreated)
+	_, _ = w.Write([]byte(agent.ID))
+}
+
+func (h *handler) viewAgent(w http.ResponseWriter, r *http.Request) {
+	info, ok := h.requestInfo(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.agents == nil || h.agents[info.WorkspaceID] == nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	a, ok := h.agents[info.WorkspaceID][id]
+	if !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(a.Name))
+}
+
+func (h *handler) runAgent(w http.ResponseWriter, r *http.Request) {
+	info, ok := h.requestInfo(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad form", http.StatusBadRequest)
+		return
+	}
+	input := strings.TrimSpace(r.PostFormValue("input"))
+	h.mu.Lock()
+	if h.agents == nil || h.agents[info.WorkspaceID] == nil {
+		h.mu.Unlock()
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	agent, ok := h.agents[info.WorkspaceID][id]
+	h.mu.Unlock()
+	if !ok {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	deps := AIDeps{
+		Records:    h.records,
+		Settings:   h.settings,
+		Secrets:    h.secrets,
+		HTTPClient: h.httpClient,
+		ActorID:    info.UserID,
+		Now:        h.now,
+	}
+	run, err := RunAgent(r.Context(), agent, input, deps)
+	if err != nil {
+		http.Error(w, "agent failed: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	h.mu.Lock()
+	if h.runs == nil {
+		h.runs = map[string]map[string][]AgentRun{}
+	}
+	if h.runs[info.WorkspaceID] == nil {
+		h.runs[info.WorkspaceID] = map[string][]AgentRun{}
+	}
+	h.runs[info.WorkspaceID][id] = append(h.runs[info.WorkspaceID][id], run)
+	h.mu.Unlock()
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(run.Output))
+}
+
+func (h *handler) listAgentRuns(w http.ResponseWriter, r *http.Request) {
+	info, ok := h.requestInfo(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.runs == nil || h.runs[info.WorkspaceID] == nil {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	runs := h.runs[info.WorkspaceID][id]
+	_ = runs
+	w.WriteHeader(http.StatusOK)
+}
+
+func (h *handler) viewAgentRun(w http.ResponseWriter, r *http.Request) {
+	info, ok := h.requestInfo(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	runID := strings.TrimSpace(r.PathValue("runID"))
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.runs == nil || h.runs[info.WorkspaceID] == nil {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+	for _, run := range h.runs[info.WorkspaceID][id] {
+		if run.ID == runID {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(run.Output))
+			return
+		}
+	}
+	http.Error(w, "not found", http.StatusNotFound)
+}
+
+func (h *handler) enrichCompany(w http.ResponseWriter, r *http.Request) {
+	info, ok := h.requestInfo(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	writer, _ := h.records.(extension.RecordWriter)
+	deps := EnrichDeps{Records: h.records, RecordWriter: writer, HTTPClient: h.httpClient, Now: h.now}
+	if err := EnrichCompany(r.Context(), id, info.WorkspaceID, deps); err != nil {
+		http.Error(w, err.Error(), http.StatusTooManyRequests)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *handler) enrichPerson(w http.ResponseWriter, r *http.Request) {
+	info, ok := h.requestInfo(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	writer, _ := h.records.(extension.RecordWriter)
+	deps := EnrichDeps{Records: h.records, RecordWriter: writer, HTTPClient: h.httpClient, Now: h.now}
+	if err := EnrichPerson(r.Context(), id, info.WorkspaceID, deps); err != nil {
+		http.Error(w, err.Error(), http.StatusTooManyRequests)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

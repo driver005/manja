@@ -520,3 +520,41 @@ type SyncedEvent struct {
 	InteractionID string
 	CreatedAt     time.Time
 }
+
+type BillingPlan struct {
+	ID               string
+	Name             string
+	Slug             string
+	PriceCents       int
+	BillingInterval  string
+	MaxUsers         int
+	MaxCompanies     int
+	MaxOpportunities int
+	Features         []string
+	IsActive         bool
+	CreatedAt        time.Time
+}
+
+type WorkspaceSubscription struct {
+	ID                            string
+	WorkspaceID                   string
+	PlanID                        string
+	Plan                          BillingPlan
+	Status                        string
+	TrialEndsAt                   *time.Time
+	CurrentPeriodStart            time.Time
+	CurrentPeriodEnd              time.Time
+	CanceledAt                    *time.Time
+	PaymentProvider               string
+	PaymentProviderSubscriptionID string
+	CreatedAt                     time.Time
+	UpdatedAt                     time.Time
+}
+
+type UsageRecord struct {
+	ID          string
+	WorkspaceID string
+	Metric      string
+	Value       int
+	RecordedAt  time.Time
+}

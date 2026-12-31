@@ -71,6 +71,14 @@ func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 		{Method: http.MethodPost, Path: "/settings", Handler: h.saveSettings},
 		{Method: http.MethodPost, Path: "/settings/key", Handler: h.saveAPIKey},
 		{Method: http.MethodPost, Path: "/settings/key/delete", Handler: h.deleteAPIKey},
+		{Method: http.MethodGet, Path: "/agents", Handler: h.listAgents},
+		{Method: http.MethodPost, Path: "/agents", Handler: h.createAgent},
+		{Method: http.MethodGet, Path: "/agents/{id}", Handler: h.viewAgent},
+		{Method: http.MethodPost, Path: "/agents/{id}/run", Handler: h.runAgent},
+		{Method: http.MethodGet, Path: "/agents/{id}/runs", Handler: h.listAgentRuns},
+		{Method: http.MethodGet, Path: "/agents/{id}/runs/{runID}", Handler: h.viewAgentRun},
+		{Method: http.MethodPost, Path: "/enrich/company/{id}", Handler: h.enrichCompany},
+		{Method: http.MethodPost, Path: "/enrich/person/{id}", Handler: h.enrichPerson},
 	}
 	for _, route := range routes {
 		if err := reg.AddRoute(route); err != nil {

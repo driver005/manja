@@ -370,6 +370,14 @@ func TestDescriptorAndRegistration(t *testing.T) {
 		"POST /settings":                    false,
 		"POST /settings/key":                false,
 		"POST /settings/key/delete":         false,
+		"GET /agents":                       false,
+		"POST /agents":                      false,
+		"GET /agents/{id}":                  false,
+		"POST /agents/{id}/run":             false,
+		"GET /agents/{id}/runs":             false,
+		"GET /agents/{id}/runs/{runID}":     false,
+		"POST /enrich/company/{id}":         false,
+		"POST /enrich/person/{id}":          false,
 	}
 	for _, route := range registry.Routes() {
 		key := route.Method + " " + route.Path
