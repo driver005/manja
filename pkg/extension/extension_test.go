@@ -95,9 +95,13 @@ func TestRegistryRejectsConflicts(t *testing.T) {
 			}
 			return reg.AddWidget(widget)
 		}}}},
-		{"duplicate route across extensions", []extension.Extension{
-			fakeExtension{descriptor: desc("alpha", true), setup: func(reg *extension.Registrar, _ extension.Deps) error { return reg.AddRoute(route) }},
-			fakeExtension{descriptor: desc("beta", true), setup: func(reg *extension.Registrar, _ extension.Deps) error { return reg.AddRoute(route) }},
+		{"duplicate route within extension", []extension.Extension{
+			fakeExtension{descriptor: desc("alpha", true), setup: func(reg *extension.Registrar, _ extension.Deps) error {
+				if err := reg.AddRoute(route); err != nil {
+					return err
+				}
+				return reg.AddRoute(route)
+			}},
 		}},
 		{"bad event name", []extension.Extension{fakeExtension{descriptor: desc("alpha", true), setup: func(reg *extension.Registrar, _ extension.Deps) error {
 			return reg.HandleEvent("created", noop)
@@ -113,6 +117,81 @@ func TestRegistryRejectsConflicts(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			if _, err := extension.NewRegistry(tc.exts, extension.Deps{}); !errors.Is(err, extension.ErrInvalid) {
+				t.Fatalf("NewRegistry error = %v, want ErrInvalid", err)
+			}
+		})
+	}
+}
+
+func TestRegistryAcceptsPlatformContributions(t *testing.T) {
+	var kept *extension.Registrar
+	ext := fakeExtension{descriptor: desc("platform", true), keep: &kept, setup: func(reg *extension.Registrar, _ extension.Deps) error {
+		if err := reg.AddMigration("001_init", "CREATE TABLE t (id int)"); err != nil {
+			return err
+		}
+		if err := reg.AddJob("deliver", func(context.Context, extension.Job) error { return nil }); err != nil {
+			return err
+		}
+		return reg.AddPublicRoute(extension.PublicRoute{
+			Method: "post", Path: "/hook", Handler: func(http.ResponseWriter, *http.Request) {},
+		})
+	}}
+	registry, err := extension.NewRegistry([]extension.Extension{ext}, extension.Deps{})
+	if err != nil {
+		t.Fatalf("NewRegistry: %v", err)
+	}
+	if got := len(registry.Migrations()); got != 1 || registry.Migrations()[0].ExtensionID != "platform" {
+		t.Fatalf("migrations = %+v", registry.Migrations())
+	}
+	if got := len(registry.Jobs()); got != 1 {
+		t.Fatalf("jobs = %+v", registry.Jobs())
+	}
+	if _, ok := registry.JobHandler("platform", "deliver"); !ok {
+		t.Fatal("job handler not indexed")
+	}
+	if got := registry.PublicRoutes(); len(got) != 1 || got[0].Method != "POST" {
+		t.Fatalf("public routes = %+v", got)
+	}
+	if got := extension.SchemaName("saved-views"); got != "ext_saved_views" {
+		t.Fatalf("schema name = %q", got)
+	}
+	if err := kept.AddJob("late", func(context.Context, extension.Job) error { return nil }); !errors.Is(err, extension.ErrRegistryFrozen) {
+		t.Fatalf("AddJob after freeze = %v", err)
+	}
+}
+
+func TestRegistryRejectsInvalidPlatformContributions(t *testing.T) {
+	noopJob := func(context.Context, extension.Job) error { return nil }
+	cases := []struct {
+		name  string
+		setup func(*extension.Registrar) error
+	}{
+		{"empty migration", func(reg *extension.Registrar) error { return reg.AddMigration("001_init", " ") }},
+		{"bad migration name", func(reg *extension.Registrar) error { return reg.AddMigration("../bad", "select 1") }},
+		{"duplicate migration", func(reg *extension.Registrar) error {
+			if err := reg.AddMigration("001_init", "select 1"); err != nil {
+				return err
+			}
+			return reg.AddMigration("001_init", "select 2")
+		}},
+		{"nil job handler", func(reg *extension.Registrar) error { return reg.AddJob("deliver", nil) }},
+		{"duplicate job", func(reg *extension.Registrar) error {
+			if err := reg.AddJob("deliver", noopJob); err != nil {
+				return err
+			}
+			return reg.AddJob("deliver", noopJob)
+		}},
+		{"public route conflicts with app route", func(reg *extension.Registrar) error {
+			if err := reg.AddRoute(extension.Route{Method: "GET", Path: "/same", Handler: func(http.ResponseWriter, *http.Request) {}}); err != nil {
+				return err
+			}
+			return reg.AddPublicRoute(extension.PublicRoute{Method: "GET", Path: "/same", Handler: func(http.ResponseWriter, *http.Request) {}})
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ext := fakeExtension{descriptor: desc("alpha", true), setup: func(reg *extension.Registrar, _ extension.Deps) error { return tc.setup(reg) }}
+			if _, err := extension.NewRegistry([]extension.Extension{ext}, extension.Deps{}); !errors.Is(err, extension.ErrInvalid) {
 				t.Fatalf("NewRegistry error = %v, want ErrInvalid", err)
 			}
 		})

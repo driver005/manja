@@ -14,6 +14,7 @@ type Config struct {
 	CookieSecure bool
 	SessionTTL   time.Duration
 	SeedDemo     bool
+	SecretKey    string
 }
 
 // Load reads configuration with safe local-development defaults.
@@ -26,6 +27,7 @@ func Load() Config {
 		CookieSecure: envBool("COOKIE_SECURE", false),
 		SessionTTL:   time.Duration(ttlHours) * time.Hour,
 		SeedDemo:     envBool("SEED_DEMO", false),
+		SecretKey:    env("MANJA_SECRET_KEY", ""),
 	}
 }
 

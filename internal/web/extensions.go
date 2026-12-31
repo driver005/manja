@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"html/template"
 	"net/http"
 	"time"
 
@@ -138,9 +139,36 @@ func (s *Server) extensionRoute(route extension.Route) http.HandlerFunc {
 			UserID: auth.Identity.User.ID, UserName: auth.Identity.User.Name,
 			CSRFToken: auth.Session.CSRFToken, Path: r.URL.Path,
 		}
-		next := r.WithContext(extension.WithRequestInfo(r.Context(), info))
+		ctx := extension.WithRequestInfo(r.Context(), info)
+		ctx = extension.WithPageRenderer(ctx, s)
+		next := r.WithContext(ctx)
 		route.Handler(w, next)
 	})
+}
+
+// extensionPublicRoute mounts a provider callback, inbound webhook, or API
+// endpoint. It receives no session or CSRF privileges; the extension authenticates it.
+func (s *Server) extensionPublicRoute(route extension.PublicRoute) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		route.Handler(w, r)
+	}
+}
+
+type extensionPageView struct {
+	Page
+	Subtitle string
+	Body     template.HTML
+	Actions  template.HTML
+}
+
+// RenderExtensionPage implements extension.PageRenderer using Manja's shell.
+func (s *Server) RenderExtensionPage(w http.ResponseWriter, r *http.Request, page extension.Page) error {
+	data := extensionPageView{
+		Page: s.page(r, page.Title, page.Active), Subtitle: page.Subtitle,
+		Body: page.Body, Actions: page.Actions,
+	}
+	s.render(w, r, http.StatusOK, "extension_page", data)
+	return nil
 }
 
 func (s *Server) extensionSettings(r *http.Request) []ExtensionSetting {

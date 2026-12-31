@@ -83,7 +83,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		"dashboard", "companies", "company_form", "company_show",
 		"people", "person_form", "person_show",
 		"opportunities", "opportunity_form", "opportunity_show",
-		"tasks", "settings", "import",
+		"tasks", "settings", "import", "extension_page",
 	}
 	for _, name := range pageNames {
 		tmpl, err := template.New("base").Funcs(funcs).ParseFS(webFiles,
@@ -191,6 +191,10 @@ func (s *Server) Handler() http.Handler {
 	for _, route := range s.extensions.Routes() {
 		pattern := route.Method + " /ext/" + route.ExtensionID + route.Path
 		mux.HandleFunc(pattern, s.extensionRoute(route))
+	}
+	for _, route := range s.extensions.PublicRoutes() {
+		pattern := route.Method + " /ext/" + route.ExtensionID + route.Path
+		mux.HandleFunc(pattern, s.extensionPublicRoute(route))
 	}
 
 	return s.recoverer(s.securityHeaders(s.logging(s.withSession(s.withExtensions(mux)))))

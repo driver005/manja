@@ -1,0 +1,116 @@
+// Package apitokens is a built-in Manja extension that manages scoped personal
+// access tokens and exposes a workspace-scoped JSON API protected by them.
+package apitokens
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/driver005/manja/pkg/extension"
+)
+
+const createTokensMigration = `
+CREATE TABLE api_tokens (
+    id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    workspace_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    name text NOT NULL,
+    prefix text NOT NULL,
+    token_hash text NOT NULL UNIQUE,
+    scopes text[] NOT NULL DEFAULT '{read}',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz,
+    revoked_at timestamptz
+);
+
+CREATE INDEX api_tokens_workspace_idx ON api_tokens (workspace_id, created_at DESC);
+`
+
+// Extension implements extension.Extension for API tokens.
+type Extension struct{}
+
+// New returns the built-in API tokens extension.
+func New() extension.Extension { return Extension{} }
+
+// Descriptor describes the API tokens extension.
+func (Extension) Descriptor() extension.Descriptor {
+	return extension.Descriptor{
+		ID:             extensionID,
+		Name:           "API tokens",
+		Description:    "Adds scoped personal access tokens and a JSON API for companies, people, opportunities, notes, and tasks.",
+		Version:        "1.0.0",
+		DefaultEnabled: false,
+	}
+}
+
+// Register wires migrations, navigation, UI routes, and bearer-token API routes.
+func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
+	if deps.Storage == nil {
+		return errors.New("api requires the extension storage service")
+	}
+	if deps.Records == nil {
+		return errors.New("api requires the record service")
+	}
+	if deps.Enablement == nil {
+		return errors.New("api requires the extension enablement service")
+	}
+	if deps.Now == nil {
+		deps.Now = time.Now
+	}
+
+	if err := reg.AddMigration("create_api_tokens", createTokensMigration); err != nil {
+		return err
+	}
+	if err := reg.AddNavItem(extension.NavItem{
+		ID:    "api-tokens",
+		Label: "API tokens",
+		Href:  "/ext/api",
+		Icon:  "lock",
+	}); err != nil {
+		return err
+	}
+
+	plugin := &plugin{
+		deps:  deps,
+		store: newSQLTokenStore(deps.Storage),
+		now:   deps.Now,
+	}
+
+	if err := reg.AddRoute(extension.Route{
+		Method:  http.MethodGet,
+		Path:    "/",
+		Handler: plugin.handleIndex,
+	}); err != nil {
+		return err
+	}
+	if err := reg.AddRoute(extension.Route{
+		Method:  http.MethodPost,
+		Path:    "/tokens",
+		Handler: plugin.handleCreate,
+	}); err != nil {
+		return err
+	}
+	if err := reg.AddRoute(extension.Route{
+		Method:  http.MethodPost,
+		Path:    "/tokens/{id}/revoke",
+		Handler: plugin.handleRevoke,
+	}); err != nil {
+		return err
+	}
+
+	publicRoutes := []extension.PublicRoute{
+		{Method: http.MethodGet, Path: "/v1/companies", Handler: plugin.handleList(extension.RecordCompany, http.MethodGet)},
+		{Method: http.MethodGet, Path: "/v1/people", Handler: plugin.handleList(extension.RecordPerson, http.MethodGet)},
+		{Method: http.MethodGet, Path: "/v1/opportunities", Handler: plugin.handleList(extension.RecordOpportunity, http.MethodGet)},
+		{Method: http.MethodGet, Path: "/v1/{kind}/{id}", Handler: plugin.handleGetRecord(http.MethodGet)},
+		{Method: http.MethodPost, Path: "/v1/notes", Handler: plugin.handleCreateNote(http.MethodPost)},
+		{Method: http.MethodPost, Path: "/v1/tasks", Handler: plugin.handleCreateTask(http.MethodPost)},
+	}
+	for _, route := range publicRoutes {
+		if err := reg.AddPublicRoute(route); err != nil {
+			return err
+		}
+	}
+	return nil
+}

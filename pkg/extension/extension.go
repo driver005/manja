@@ -18,7 +18,7 @@ import (
 
 // HostAPIVersion is the compatibility contract between the host and extensions.
 // Breaking API changes must increment it.
-const HostAPIVersion = 1
+const HostAPIVersion = 2
 
 var (
 	ErrRegistryFrozen = errors.New("extension registry is frozen")
@@ -52,6 +52,12 @@ type Extension interface {
 type Deps struct {
 	Opportunities OpportunityReader
 	Notes         NoteWriter
+	Records       RecordService
+	Jobs          JobQueue
+	Settings      SettingStore
+	Secrets       SecretStore
+	Enablement    Enablement
+	Storage       Storage
 	Now           func() time.Time
 }
 
@@ -211,13 +217,87 @@ func (r *Registrar) AddRoute(route Route) error {
 	if !routePathPatt.MatchString(route.Path) || strings.Contains(route.Path, "..") || route.Handler == nil {
 		return fmt.Errorf("%w: route needs a valid path and handler", ErrInvalid)
 	}
-	for _, existing := range r.registry.routes {
-		if existing.Method == route.Method && existing.Path == route.Path {
+	for _, existing := range append(append([]Route(nil), r.registry.routes...), publicAsRoutes(r.registry.publicRoutes)...) {
+		if existing.ExtensionID == route.ExtensionID && existing.Method == route.Method && existing.Path == route.Path {
 			return fmt.Errorf("%w: duplicate route %s %s", ErrInvalid, route.Method, route.Path)
 		}
 	}
 	r.registry.routes = append(r.registry.routes, route)
 	return nil
+}
+
+// AddMigration registers a forward-only SQL migration for the extension's
+// isolated schema. Migrations run in registration order.
+func (r *Registrar) AddMigration(name, sql string) error {
+	if r.registry.frozen {
+		return ErrRegistryFrozen
+	}
+	name = strings.TrimSpace(name)
+	if !migrationNamePattern.MatchString(name) || strings.TrimSpace(sql) == "" {
+		return fmt.Errorf("%w: migration requires a valid name and SQL", ErrInvalid)
+	}
+	for _, existing := range r.registry.migrations {
+		if existing.ExtensionID == r.extensionID && existing.Name == name {
+			return fmt.Errorf("%w: duplicate migration %q", ErrInvalid, name)
+		}
+	}
+	r.registry.migrations = append(r.registry.migrations, Migration{
+		ExtensionID: r.extensionID, Name: name, SQL: sql,
+	})
+	return nil
+}
+
+// AddJob registers a durable background job handler for this extension.
+func (r *Registrar) AddJob(name string, handler JobHandler) error {
+	if r.registry.frozen {
+		return ErrRegistryFrozen
+	}
+	name = strings.TrimSpace(name)
+	if !migrationNamePattern.MatchString(name) || handler == nil {
+		return fmt.Errorf("%w: job requires a valid name and handler", ErrInvalid)
+	}
+	for _, existing := range r.registry.jobs {
+		if existing.ExtensionID == r.extensionID && existing.Name == name {
+			return fmt.Errorf("%w: duplicate job %q", ErrInvalid, name)
+		}
+	}
+	r.registry.jobs = append(r.registry.jobs, RegisteredJob{
+		ExtensionID: r.extensionID, Name: name, Handler: handler,
+	})
+	return nil
+}
+
+// AddPublicRoute adds an unauthenticated HTTP route under the extension
+// namespace. The extension must verify its own token, signature, or OAuth state.
+func (r *Registrar) AddPublicRoute(route PublicRoute) error {
+	if r.registry.frozen {
+		return ErrRegistryFrozen
+	}
+	route.ExtensionID = r.extensionID
+	route.Method = strings.ToUpper(strings.TrimSpace(route.Method))
+	switch route.Method {
+	case "GET", "POST", "PUT", "PATCH", "DELETE":
+	default:
+		return fmt.Errorf("%w: unsupported public route method %q", ErrInvalid, route.Method)
+	}
+	if !routePathPatt.MatchString(route.Path) || strings.Contains(route.Path, "..") || route.Handler == nil {
+		return fmt.Errorf("%w: public route needs a valid path and handler", ErrInvalid)
+	}
+	for _, existing := range append(append([]Route(nil), r.registry.routes...), publicAsRoutes(r.registry.publicRoutes)...) {
+		if existing.ExtensionID == route.ExtensionID && existing.Method == route.Method && existing.Path == route.Path {
+			return fmt.Errorf("%w: duplicate route %s %s", ErrInvalid, route.Method, route.Path)
+		}
+	}
+	r.registry.publicRoutes = append(r.registry.publicRoutes, route)
+	return nil
+}
+
+func publicAsRoutes(routes []PublicRoute) []Route {
+	result := make([]Route, 0, len(routes))
+	for _, route := range routes {
+		result = append(result, Route{ExtensionID: route.ExtensionID, Method: route.Method, Path: route.Path})
+	}
+	return result
 }
 
 func (r *Registrar) HandleEvent(name string, handler EventHandler) error {
@@ -239,13 +319,16 @@ func (r *Registrar) HandleEvent(name string, handler EventHandler) error {
 
 // Registry is the immutable compiled result of registering extensions.
 type Registry struct {
-	frozen      bool
-	descriptors []Descriptor
-	byID        map[string]Descriptor
-	widgets     []Widget
-	navItems    []NavItem
-	routes      []Route
-	handlers    []RegisteredHandler
+	frozen       bool
+	descriptors  []Descriptor
+	byID         map[string]Descriptor
+	widgets      []Widget
+	navItems     []NavItem
+	routes       []Route
+	publicRoutes []PublicRoute
+	migrations   []Migration
+	jobs         []RegisteredJob
+	handlers     []RegisteredHandler
 }
 
 // NewRegistry validates descriptors, registers each extension, and freezes the result.
@@ -326,6 +409,43 @@ func (r *Registry) Routes() []Route {
 		return nil
 	}
 	return append([]Route(nil), r.routes...)
+}
+
+// PublicRoutes returns all unauthenticated extension routes.
+func (r *Registry) PublicRoutes() []PublicRoute {
+	if r == nil {
+		return nil
+	}
+	return append([]PublicRoute(nil), r.publicRoutes...)
+}
+
+// Migrations returns all registered extension migrations in registration order.
+func (r *Registry) Migrations() []Migration {
+	if r == nil {
+		return nil
+	}
+	return append([]Migration(nil), r.migrations...)
+}
+
+// Jobs returns all registered extension jobs.
+func (r *Registry) Jobs() []RegisteredJob {
+	if r == nil {
+		return nil
+	}
+	return append([]RegisteredJob(nil), r.jobs...)
+}
+
+// JobHandler returns the handler registered for an extension job.
+func (r *Registry) JobHandler(extensionID, name string) (JobHandler, bool) {
+	if r == nil {
+		return nil, false
+	}
+	for _, job := range r.jobs {
+		if job.ExtensionID == extensionID && job.Name == name {
+			return job.Handler, true
+		}
+	}
+	return nil, false
 }
 
 // HandlersFor returns handlers subscribed to an exact event name plus wildcard handlers.

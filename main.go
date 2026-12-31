@@ -14,8 +14,14 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/driver005/manja/extensions/aiassist"
+	"github.com/driver005/manja/extensions/apitokens"
+	"github.com/driver005/manja/extensions/customobjects"
+	"github.com/driver005/manja/extensions/savedviews"
 	"github.com/driver005/manja/extensions/staledeals"
+	"github.com/driver005/manja/extensions/webhooks"
 	"github.com/driver005/manja/extensions/wonkickoff"
+	"github.com/driver005/manja/extensions/workflows"
 	"github.com/driver005/manja/internal/auth"
 	"github.com/driver005/manja/internal/config"
 	"github.com/driver005/manja/internal/db"
@@ -55,6 +61,16 @@ func run() int {
 		defer pool.Close()
 		if err := db.Migrate(ctx, pool); err != nil {
 			logger.Error("migration failed", "error", err)
+			return 1
+		}
+		st := store.New(pool)
+		registry, err := buildRegistry(st, cfg.SecretKey)
+		if err != nil {
+			logger.Error("register extensions", "error", err)
+			return 1
+		}
+		if err := extensionhost.Migrate(ctx, pool, registry); err != nil {
+			logger.Error("extension migration failed", "error", err)
 			return 1
 		}
 		logger.Info("migrations applied")
@@ -121,13 +137,13 @@ func serve(ctx context.Context, cfg config.Config, args []string, logger *slog.L
 	}
 
 	st := store.New(pool)
-	extHost := extensionhost.NewHost(st)
-	registry, err := extension.NewRegistry([]extension.Extension{
-		staledeals.New(),
-		wonkickoff.New(),
-	}, extHost.Deps())
+	registry, err := buildRegistry(st, cfg.SecretKey)
 	if err != nil {
 		logger.Error("register extensions", "error", err)
+		return 1
+	}
+	if err := extensionhost.Migrate(ctx, pool, registry); err != nil {
+		logger.Error("extension migration failed", "error", err)
 		return 1
 	}
 	handler, err := web.New(st, web.Options{
@@ -153,6 +169,8 @@ func serve(ctx context.Context, cfg config.Config, args []string, logger *slog.L
 	go cleanupSessions(ctx, st, logger)
 	dispatcher := extensionhost.NewDispatcher(st, registry, logger)
 	go dispatcher.Run(ctx)
+	jobDispatcher := extensionhost.NewJobDispatcher(st, registry, logger)
+	go jobDispatcher.Run(ctx)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -179,6 +197,22 @@ func serve(ctx context.Context, cfg config.Config, args []string, logger *slog.L
 		logger.Info("server stopped")
 	}
 	return 0
+}
+
+// buildRegistry composes the compiled extensions linked into this binary.
+func buildRegistry(st *store.Store, secretKey string) (*extension.Registry, error) {
+	extHost := extensionhost.NewHost(st)
+	extHost.SetSecretKey(secretKey)
+	return extension.NewRegistry([]extension.Extension{
+		aiassist.New(),
+		apitokens.New(),
+		customobjects.New(),
+		savedviews.New(),
+		staledeals.New(),
+		webhooks.New(),
+		wonkickoff.New(),
+		workflows.New(),
+	}, extHost.Deps())
 }
 
 func openWithRetry(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {

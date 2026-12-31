@@ -20,8 +20,8 @@ A focused, working CRM written in Go. Manage companies, people, opportunities, n
 - **Calendar view** — see opportunities on their expected close date in a Monday-first month grid alongside board and table views.
 - **CSV import and export** — export the active list, download sample CSVs, and import companies, people, or opportunities with lookup resolution and all-or-nothing validation.
 - **Global command palette** — press `Ctrl/Cmd+K` to search companies, people, and opportunities through an HTMX-powered live search inside a daisyUI modal.
-- **Extensions** — compile-time Go extension API (`pkg/extension`) with dashboard widgets, nav items, gated routes, workspace toggles, and a durable at-least-once event outbox. Built-ins: **Stale deals** widget (enabled by default) and **Won kickoff note** automation (disabled by default). See [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
-- **UI component system** — daisyUI 5 used as an **unstyled component skeleton** (`themes: false`, no daisyUI colors, radius, or shadows). Tailwind CSS 4 compiles the skeletons from `web/styles/daisy.css`; every visual decision lives in Manja's own design tokens and component skin in `internal/web/static/app.css`. The compiled CSS is committed, so Go builds do not require Node.
+- **Extensions** — compile-time Go extension API v2 (`pkg/extension`, `HostAPIVersion = 2`) with isolated `ext_<id>` schemas, forward-only migrations, durable jobs, workspace settings, encrypted write-only secrets, host-rendered pages, a record service, enablement checks, and public routes. Built-ins: **Stale deals** widget (enabled by default), **Won kickoff note** automation, **Saved views**, **Workflows**, **Custom objects**, **Webhooks**, **API tokens**, and **AI Assistant** (disabled by default unless enabled per workspace). See [docs/EXTENSIONS.md](docs/EXTENSIONS.md).
+- **UI component system** — daisyUI 5 default light theme (`themes: light --default`) with stock daisyUI components (buttons, cards, inputs, alerts, badges, modals, menus, toggles). Manja keeps its page layout, brand typography, and navigation shell. Tailwind CSS 4 compiles from `web/styles/daisy.css`; the compiled CSS is committed, so Go builds do not require Node.
 - **Responsive UI** — server-rendered HTML, daisyUI/Tailwind styling, a small amount of vanilla JavaScript, HTMX for search fragments, self-hosted Geist + Instrument Serif typography.
 - **Operations** — single Go binary with embedded templates/assets/migrations, health endpoint, Docker Compose, graceful shutdown, structured request logs.
 
@@ -108,6 +108,7 @@ The binary commands are:
 | `APP_NAME` | `Manja CRM` | Display name passed to the web server |
 | `SEED_DEMO` | `false` | Default for `serve -seed-demo`; Compose sets `true` |
 | `SESSION_TTL_HOURS` | `168` | Session lifetime in hours (7 days) |
+| `MANJA_SECRET_KEY` | *(unset)* | Encryption key for extension secret storage (AES-GCM); required only when an extension stores secrets, such as Webhooks. Without it those writes fail. |
 | `COOKIE_SECURE` | `false` | Set to `true` when serving over HTTPS |
 | `APP_PORT` | `8080` | Compose host port for the app |
 | `POSTGRES_PORT` | `5432` | Compose host port for PostgreSQL |

@@ -1,0 +1,298 @@
+package web_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/driver005/manja/internal/extensionhost"
+	"github.com/driver005/manja/internal/store"
+	webapp "github.com/driver005/manja/internal/web"
+	"github.com/driver005/manja/pkg/extension"
+)
+
+type platformDemoExtension struct{}
+
+func (platformDemoExtension) Descriptor() extension.Descriptor {
+	return extension.Descriptor{
+		ID: "platform-demo", Name: "Platform demo", Description: "Exercises extension platform v2.",
+		Version: "1.0.0", DefaultEnabled: true,
+	}
+}
+
+func (platformDemoExtension) Register(reg *extension.Registrar, deps extension.Deps) error {
+	if err := reg.AddMigration("001_items", `CREATE TABLE items (id bigserial PRIMARY KEY, workspace_id uuid NOT NULL, value text NOT NULL)`); err != nil {
+		return err
+	}
+	if err := reg.AddNavItem(extension.NavItem{ID: "home", Label: "Platform demo", Href: "/ext/platform-demo/page", Icon: "sparkle"}); err != nil {
+		return err
+	}
+	if err := reg.AddRoute(extension.Route{Method: http.MethodGet, Path: "/page", Handler: func(w http.ResponseWriter, r *http.Request) {
+		if err := extension.RenderPage(w, r, extension.Page{Title: "Platform demo", Subtitle: "Rendered inside the Manja shell", Body: template.HTML(`<section class="card bg-base-100 shadow-sm"><div class="card-body" id="platform-body">Plugin page body</div></section>`)}); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		}
+	}}); err != nil {
+		return err
+	}
+	if err := reg.AddPublicRoute(extension.PublicRoute{Method: http.MethodGet, Path: "/hook", Handler: func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "public-hook")
+	}}); err != nil {
+		return err
+	}
+	if err := reg.AddJob("echo", func(ctx context.Context, job extension.Job) error {
+		return deps.Settings.SetSetting(ctx, job.WorkspaceID, "platform-demo", "job-ran", "yes")
+	}); err != nil {
+		return err
+	}
+	if err := reg.AddJob("fail", func(ctx context.Context, job extension.Job) error {
+		return errors.New("intentional job failure")
+	}); err != nil {
+		return err
+	}
+	if err := reg.AddJob("mark", func(ctx context.Context, job extension.Job) error {
+		return deps.Settings.SetSetting(ctx, job.WorkspaceID, "platform-demo", "should-not-run", "yes")
+	}); err != nil {
+		return err
+	}
+	if err := reg.HandleEvent("note.added", func(ctx context.Context, event extension.Event) error {
+		return nil
+	}); err != nil {
+		return err
+	}
+	return nil
+}
+
+func TestExtensionPlatformV2(t *testing.T) {
+	pool := testPool(t)
+	st := store.New(pool)
+	host := extensionhost.NewHost(st)
+	host.SetSecretKey("platform-test-key")
+	registry, err := extension.NewRegistry([]extension.Extension{platformDemoExtension{}}, host.Deps())
+	if err != nil {
+		t.Fatalf("build registry: %v", err)
+	}
+	if err := extensionhost.Migrate(context.Background(), pool, registry); err != nil {
+		t.Fatalf("migrate extensions: %v", err)
+	}
+	// Migrations are idempotent.
+	if err := extensionhost.Migrate(context.Background(), pool, registry); err != nil {
+		t.Fatalf("repeat extension migration: %v", err)
+	}
+
+	handler, err := webapp.New(st, webapp.Options{Extensions: registry})
+	if err != nil {
+		t.Fatalf("build web server: %v", err)
+	}
+	server := httptest.NewServer(handler.Handler())
+	defer server.Close()
+
+	client := newHTTPClient(t)
+	identity := signup(t, server.URL, client, st, "Platform Owner",
+		fmt.Sprintf("platform-%d@manja.test", time.Now().UnixNano()), "Platform Co", "test-password")
+
+	// Extension page renders inside the authenticated host shell.
+	resp, body := getPage(t, client, server.URL+"/ext/platform-demo/page")
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("extension page status = %d", resp.StatusCode)
+	}
+	for _, want := range []string{"Platform demo", "Rendered inside the Manja shell", `id="platform-body"`, "Platform Co"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("extension page missing %q", want)
+		}
+	}
+	// Public route is reachable without a session or CSRF token.
+	anonymous := newHTTPClient(t)
+	resp, body = getPage(t, anonymous, server.URL+"/ext/platform-demo/hook")
+	if resp.StatusCode != http.StatusOK || body != "public-hook" {
+		t.Fatalf("public route = %d %q", resp.StatusCode, body)
+	}
+	// Host did not redirect the anonymous callback to login.
+	if resp.Request.URL.Path != "/ext/platform-demo/hook" {
+		t.Fatalf("public route redirected to %s", resp.Request.URL.Path)
+	}
+
+	// Isolated schema is usable through storage and is workspace-scoped by caller.
+	ctx := context.Background()
+	if _, err := host.Exec(ctx, `INSERT INTO ext_platform_demo.items (workspace_id, value) VALUES ($1, $2)`, identity.Workspace.ID, "item one"); err != nil {
+		t.Fatalf("insert extension row: %v", err)
+	}
+	var count int
+	if err := host.QueryRow(ctx, `SELECT count(*) FROM ext_platform_demo.items WHERE workspace_id = $1`, identity.Workspace.ID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("extension row count = %d, err=%v", count, err)
+	}
+
+	// JSON settings are workspace-scoped and overwrite cleanly.
+	if err := host.SetSetting(ctx, identity.Workspace.ID, "platform-demo", "config", map[string]any{"enabled": true}); err != nil {
+		t.Fatalf("set setting: %v", err)
+	}
+	raw, found, err := host.GetSetting(ctx, identity.Workspace.ID, "platform-demo", "config")
+	if err != nil || !found || !strings.Contains(string(raw), `"enabled"`) || !strings.Contains(string(raw), "true") {
+		t.Fatalf("get setting = %s found=%v err=%v", raw, found, err)
+	}
+
+	// Secrets round-trip encrypted; plaintext never appears in the database.
+	secret := []byte("super-secret-token")
+	if err := host.PutSecret(ctx, identity.Workspace.ID, "platform-demo", "api-key", secret); err != nil {
+		t.Fatalf("put secret: %v", err)
+	}
+	plain, found, err := host.GetSecret(ctx, identity.Workspace.ID, "platform-demo", "api-key")
+	if err != nil || !found || string(plain) != string(secret) {
+		t.Fatalf("get secret = %q found=%v err=%v", plain, found, err)
+	}
+	var stored string
+	if err := pool.QueryRow(ctx, `SELECT encode(ciphertext, 'escape') FROM extension_secrets WHERE workspace_id = $1 AND extension_id = 'platform-demo' AND key = 'api-key'`, identity.Workspace.ID).Scan(&stored); err != nil {
+		t.Fatalf("read stored secret: %v", err)
+	}
+	if strings.Contains(stored, "super-secret-token") {
+		t.Fatalf("secret stored in plaintext")
+	}
+	noKeyHost := extensionhost.NewHost(st)
+	if _, _, err := noKeyHost.GetSecret(ctx, identity.Workspace.ID, "platform-demo", "api-key"); !errors.Is(err, extensionhost.ErrSecretStoreUnavailable) {
+		t.Fatalf("secret without key err = %v", err)
+	}
+
+	// Durable job is enqueued, deduplicated by idempotency key, claimed, and
+	// its handler writes a setting.
+	jobRequest := extension.JobRequest{
+		WorkspaceID: identity.Workspace.ID, ExtensionID: "platform-demo", Name: "echo",
+		Payload: map[string]any{"n": 1}, IdempotencyKey: "echo-once",
+	}
+	if err := host.Enqueue(ctx, jobRequest); err != nil {
+		t.Fatalf("enqueue job: %v", err)
+	}
+	if err := host.Enqueue(ctx, jobRequest); err != nil {
+		t.Fatalf("enqueue duplicate job: %v", err)
+	}
+	dispatcher := extensionhost.NewJobDispatcher(st, registry, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if processed, err := dispatcher.RunOnce(ctx); err != nil || processed != 1 {
+		t.Fatalf("job run processed=%d err=%v", processed, err)
+	}
+	raw, found, err = host.GetSetting(ctx, identity.Workspace.ID, "platform-demo", "job-ran")
+	if err != nil || !found || string(raw) != `"yes"` {
+		t.Fatalf("job result = %s found=%v err=%v", raw, found, err)
+	}
+
+	// Record services are workspace-scoped and idempotent.
+	companyID, err := st.CreateCompany(ctx, identity.Workspace.ID, identity.User.ID, store.CompanyInput{
+		Name: "Isolation Labs", Domain: "isolation.test",
+	})
+	if err != nil {
+		t.Fatalf("create company: %v", err)
+	}
+	record, err := host.GetRecord(ctx, identity.Workspace.ID, extension.RecordCompany, companyID)
+	if err != nil || record.Title != "Isolation Labs" || record.Fields["domain"] != "isolation.test" {
+		t.Fatalf("get record = %+v err=%v", record, err)
+	}
+	records, err := host.ListRecords(ctx, identity.Workspace.ID, extension.RecordCompany, extension.RecordFilter{Search: "Isolation"})
+	if err != nil || len(records) != 1 || records[0].ID != companyID {
+		t.Fatalf("list records = %+v err=%v", records, err)
+	}
+	if err := host.AddRecordNoteOnce(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordCompany, companyID, "first note", "platform-note-1"); err != nil {
+		t.Fatalf("add record note: %v", err)
+	}
+	if err := host.AddRecordNoteOnce(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordCompany, companyID, "duplicate note", "platform-note-1"); err != nil {
+		t.Fatalf("repeat record note: %v", err)
+	}
+	if err := host.AddRecordNoteOnce(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordCompany, companyID, "no key", ""); err != nil {
+		t.Fatalf("add keyless note: %v", err)
+	}
+	if err := host.AddRecordNoteOnce(ctx, identity.Workspace.ID, identity.User.ID, extension.RecordCompany, companyID, "another keyless note", ""); err != nil {
+		t.Fatalf("add second keyless note: %v", err)
+	}
+	notes, err := st.ListNotes(ctx, identity.Workspace.ID, "company", companyID)
+	if err != nil || len(notes) != 3 {
+		t.Fatalf("record notes = %d err=%v", len(notes), err)
+	}
+	if _, err := host.CreateTask(ctx, identity.Workspace.ID, identity.User.ID, extension.TaskInput{Title: "Unlinked follow-up"}); err != nil {
+		t.Fatalf("create unlinked task: %v", err)
+	}
+	if _, err := host.CreateTask(ctx, identity.Workspace.ID, identity.User.ID, extension.TaskInput{
+		Title: "Linked follow-up", RelatedType: "company", RelatedID: companyID,
+	}); err != nil {
+		t.Fatalf("create linked task: %v", err)
+	}
+
+	// A second workspace cannot reach the first workspace's records, settings,
+	// secrets, or public enablement overrides.
+	otherClient := newHTTPClient(t)
+	other := signup(t, server.URL, otherClient, st, "Other Owner",
+		fmt.Sprintf("platform-other-%d@manja.test", time.Now().UnixNano()), "Other Co", "test-password")
+	if _, err := host.GetRecord(ctx, other.Workspace.ID, extension.RecordCompany, companyID); err == nil {
+		t.Fatal("cross-workspace record read succeeded")
+	}
+	if err := host.AddRecordNoteOnce(ctx, other.Workspace.ID, other.User.ID, extension.RecordCompany, companyID, "intrusion", "cross-note"); err == nil {
+		t.Fatal("cross-workspace note write succeeded")
+	}
+	if _, found, err := host.GetSetting(ctx, other.Workspace.ID, "platform-demo", "config"); err != nil || found {
+		t.Fatalf("other workspace setting found=%v err=%v", found, err)
+	}
+	if _, found, err := host.GetSecret(ctx, other.Workspace.ID, "platform-demo", "api-key"); err != nil || found {
+		t.Fatalf("other workspace secret found=%v err=%v", found, err)
+	}
+
+	// Enablement can be checked without a session (used by public API routes).
+	enabled, err := host.ExtensionEnabled(ctx, identity.Workspace.ID, "platform-demo", true)
+	if err != nil || !enabled {
+		t.Fatalf("default enablement = %v err=%v", enabled, err)
+	}
+	if err := st.SetExtensionEnabled(ctx, identity.Workspace.ID, "platform-demo", false); err != nil {
+		t.Fatalf("disable extension: %v", err)
+	}
+	enabled, err = host.ExtensionEnabled(ctx, identity.Workspace.ID, "platform-demo", true)
+	if err != nil || enabled {
+		t.Fatalf("overridden enablement = %v err=%v", enabled, err)
+	}
+	if err := st.SetExtensionEnabled(ctx, identity.Workspace.ID, "platform-demo", true); err != nil {
+		t.Fatalf("re-enable extension: %v", err)
+	}
+
+	// Failed jobs record the error and stop after the configured attempt limit.
+	if err := host.Enqueue(ctx, extension.JobRequest{
+		WorkspaceID: identity.Workspace.ID, ExtensionID: "platform-demo", Name: "fail", IdempotencyKey: "fail-once",
+	}); err != nil {
+		t.Fatalf("enqueue failing job: %v", err)
+	}
+	failing := extensionhost.NewJobDispatcher(st, registry, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	failing.MaxAttempts = 1
+	if processed, err := failing.RunOnce(ctx); err != nil || processed != 1 {
+		t.Fatalf("failing job run processed=%d err=%v", processed, err)
+	}
+	var failed bool
+	var lastError string
+	if err := pool.QueryRow(ctx, `
+		SELECT failed_at IS NOT NULL, last_error FROM extension_jobs
+		WHERE workspace_id = $1 AND extension_id = 'platform-demo' AND name = 'fail'`,
+		identity.Workspace.ID).Scan(&failed, &lastError); err != nil {
+		t.Fatalf("read failed job: %v", err)
+	}
+	if !failed || !strings.Contains(lastError, "intentional job failure") {
+		t.Fatalf("failed job state failed=%v error=%q", failed, lastError)
+	}
+	if processed, err := failing.RunOnce(ctx); err != nil || processed != 0 {
+		t.Fatalf("failed job retried processed=%d err=%v", processed, err)
+	}
+
+	// Jobs for a disabled extension are consumed without invoking handlers.
+	if err := st.SetExtensionEnabled(ctx, identity.Workspace.ID, "platform-demo", false); err != nil {
+		t.Fatalf("disable extension for job: %v", err)
+	}
+	if err := host.Enqueue(ctx, extension.JobRequest{
+		WorkspaceID: identity.Workspace.ID, ExtensionID: "platform-demo", Name: "mark", IdempotencyKey: "mark-disabled",
+	}); err != nil {
+		t.Fatalf("enqueue disabled job: %v", err)
+	}
+	if processed, err := failing.RunOnce(ctx); err != nil || processed != 1 {
+		t.Fatalf("disabled job run processed=%d err=%v", processed, err)
+	}
+	if _, found, err := host.GetSetting(ctx, identity.Workspace.ID, "platform-demo", "should-not-run"); err != nil || found {
+		t.Fatalf("disabled job ran setting found=%v err=%v", found, err)
+	}
+}

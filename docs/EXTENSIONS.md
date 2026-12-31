@@ -13,17 +13,28 @@ For untrusted third-party automation, the planned boundary is out-of-process web
 ## Package layout
 
 ```text
-pkg/extension/                 Public API (HostAPIVersion = 1)
+pkg/extension/                 Public API (HostAPIVersion = 2)
   extension.go                 Descriptor, Extension, Registry, Registrar, contributions
+  platform.go                  v2 platform contracts (storage, secrets, jobs, records, enablement)
   request.go                   Trusted route request metadata in context
 extensions/staledeals/         Built-in: stale deals dashboard widget
 extensions/wonkickoff/         Built-in: kickoff note on won-stage event
-internal/extensionhost/        Host adapter + outbox dispatcher
-  host.go                      Implements OpportunityReader and NoteWriter
-  dispatcher.go                Durable event delivery
-internal/store/extension_store.go   Enablement, outbox, idempotent notes
+extensions/savedviews/         Built-in: saved record filters
+extensions/workflows/          Built-in: workflow rules reacting to domain events
+extensions/customobjects/      Built-in: custom objects, fields, and record data
+extensions/webhooks/           Built-in: signed outbound webhook delivery
+extensions/apitokens/          Built-in: scoped personal access tokens and a token-authenticated JSON API
+extensions/aiassist/           Built-in: workspace record Q&A assistant
+internal/extensionhost/        Host adapter + outbox dispatcher + job dispatcher
+  host.go                      Implements OpportunityReader, NoteWriter, and the v2 host services
+  platform.go                  Extension migration runner (isolated ext_<id> schemas)
+  secrets.go                   Scoped AES-GCM secret storage
+internal/store/extension_platform.go   Settings, secrets, jobs, records, enablement stores
 internal/web/extensions.go     Route gating, widgets, nav items, settings toggle
-internal/db/migrations/0003_extensions.sql
+internal/db/migrations/0003_extensions.sql,
+  0004_extension_platform.sql,
+  0005_extension_secrets.sql,
+  0006_extension_job_scope.sql
 ```
 
 ## Authoring an extension
@@ -53,6 +64,9 @@ Register with `NewRegistry` in `main.go` (or a dedicated composition helper), pa
 | `AddWidget(Widget)` | Dashboard card. `Render(ctx, ViewContext)` returns trusted `template.HTML`; errors/panics hide only that widget. Timeout: 3 seconds. |
 | `AddNavItem(NavItem)` | Sidebar entry for enabled extensions. |
 | `AddRoute(Route)` | HTTP route mounted at `/ext/{extensionID}{Path}`. |
+| `AddPublicRoute(PublicRoute)` | Unauthenticated route mounted at `/ext/{extensionID}{Path}`; the extension authenticates the request itself. |
+| `AddMigration(name, sql)` | Forward-only migration for the extension's isolated `ext_<id>` schema. |
+| `AddJob(name, handler)` | Durable job handler; runs through the job dispatcher with enablement checks and retries. |
 | `HandleEvent(name, handler)` | Subscribe to a domain event or `"*"`. |
 
 `Route` accepts GET, POST, PUT, PATCH, DELETE. The host wraps routes with:
@@ -62,12 +76,32 @@ Register with `NewRegistry` in `main.go` (or a dedicated composition helper), pa
 3. CSRF verification for every non-GET/HEAD request;
 4. `extension.RequestInfo` in the request context with trusted workspace, user, and CSRF data.
 
+Public routes receive no session or CSRF enforcement from the host; the extension verifies its own token, signature, or provider state before acting.
+
 Extensions do not receive a database pool or internal packages. Host capabilities are narrow interfaces in `pkg/extension`:
 
 - `OpportunityReader.ListOpen(ctx, workspaceID, updatedBefore, limit)` — read-only open opportunity summaries.
 - `NoteWriter.AddOnce(ctx, workspaceID, actorID, opportunityID, body, idempotencyKey)` — idempotent note creation.
+- `RecordService` — list/get records by kind, add note, and create task, all scoped by workspace.
+- `JobQueue` — enqueue durable, idempotent background jobs.
+- `SettingStore` — read/write workspace settings.
+- `SecretStore` — scoped encrypted write-only secrets (AES-GCM with workspace/extension/key AAD).
+- `Enablement` — check the workspace enablement override for an extension.
+- `Storage` — run extension SQL against its isolated schema; all plugin SQL must use fully qualified `ext_<id>.table` names.
 
-Add new host capabilities by defining the smallest consumer-side interface and implementing it in `internal/extensionhost`.
+Add new host capabilities by defining the smallest consumer-side interface and implementing them in `internal/extensionhost`.
+
+### Isolated schemas and migrations
+
+Each extension ID gets its own PostgreSQL schema named `ext_<id>`. Migrations run once per extension in registration order, under an advisory lock, with the schema's search path scoped to `ext_<id>`. Migrations are forward-only: the recorded migration list is checked before running new SQL, so re-running an already applied migration is a no-op.
+
+### Durable jobs
+
+`AddJob(name, handler)` registers a job. Jobs are stored durably in `extension_jobs` with workspace scope and an idempotency key, so retries never duplicate a job. The job dispatcher:
+
+- checks the extension's workspace enablement; jobs for a disabled extension are completed without invoking the handler;
+- recovers panics and records the error, retrying up to the configured attempt limit;
+- succeeds only when the handler returns nil.
 
 ## Domain events and outbox
 
@@ -105,6 +139,12 @@ The Settings page lists compiled extensions and uses daisyUI toggle controls. To
 
 - **`stale-deals`** (`extensions/staledeals`, enabled by default) adds a dashboard widget listing up to five open opportunities not updated in 14 days. It registers no routes or event handlers.
 - **`won-kickoff`** (`extensions/wonkickoff`, disabled by default) subscribes to `opportunity.stage_changed`; when `is_won` is true, it adds a kickoff checklist note exactly once per event.
+- **`saved-views`** (`extensions/savedviews`, disabled by default) lets a workspace user save and share record filters for companies, people, and opportunities. Routes: `/ext/saved-views/`, `/ext/saved-views/run/{id}`.
+- **`workflows`** (`extensions/workflows`, disabled by default) defines workspace rules that react to core domain events, for example `add_note` on a won opportunity or `create_task` with a due date. Routes: `/ext/workflows/`.
+- **`custom-objects`** (`extensions/customobjects`, disabled by default) defines custom objects with typed fields and stored record data. Routes: `/ext/custom-objects/`.
+- **`webhooks`** (`extensions/webhooks`, disabled by default) registers workspace webhook endpoints, delivers signed outbound HTTP requests for matching domain events through durable jobs, and stores each endpoint's signing secret encrypted (write-only). Routes: `/ext/webhooks/`.
+- **`api`** (`extensions/apitokens`, disabled by default) manages scoped personal access tokens and exposes a bearer-token-authenticated JSON API for records, notes, and tasks. Public routes: `/ext/api/v1/...`.
+- **`aiassist`** (`extensions/aiassist`, disabled by default) answers workspace questions about companies, people, and opportunities through a host-rendered chat UI. Routes: `/ext/aiassist/`.
 
 ## Testing
 
@@ -114,7 +154,7 @@ TEST_DATABASE_URL='postgres://manja:manja@localhost:5432/manja_test?sslmode=disa
   go test ./... -count=1
 ```
 
-Coverage includes registry validation/freezing, duplicate detection, route/method normalization, wildcard handlers, host service idempotency, workspace toggles, CSRF on toggles, widget visibility, event delivery through the real outbox, and route gating (authentication, trusted request metadata, CSRF on mutations, disable → 404, and sidebar nav visibility). The Playwright workflow toggles `stale-deals`, enables `won-kickoff`, moves an opportunity to Closed Won, and waits for the dispatcher-created note.
+Coverage includes registry validation/freezing, duplicate detection, route/method normalization, wildcard handlers, host service idempotency, workspace toggles, CSRF on toggles, widget visibility, event delivery through the real outbox, route gating (authentication, trusted request metadata, CSRF on mutations, disable → 404, and sidebar nav visibility), v2 migrations, settings, secrets, jobs, records, notes, tasks, cross-workspace denial, and enablement.
 
 ## Current limits
 
@@ -122,4 +162,3 @@ Coverage includes registry validation/freezing, duplicate detection, route/metho
 - No marketplace or runtime installation.
 - Extension settings beyond enable/disable are stored in `workspace_extensions.settings` but no schema/UI exists yet.
 - No record action buttons, settings panels, custom field types, or background job registration yet.
-- No external webhook delivery yet.

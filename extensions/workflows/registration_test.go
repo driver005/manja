@@ -1,0 +1,85 @@
+package workflows
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/driver005/manja/pkg/extension"
+)
+
+type noopStorage struct{}
+
+func (noopStorage) Exec(context.Context, string, ...any) (pgconn.CommandTag, error) {
+	return pgconn.CommandTag{}, nil
+}
+
+func (noopStorage) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return nil, nil
+}
+
+func (noopStorage) QueryRow(context.Context, string, ...any) pgx.Row {
+	return nil
+}
+
+func TestRegistrationContract(t *testing.T) {
+	registry, err := extension.NewRegistry(
+		[]extension.Extension{New()},
+		extension.Deps{Storage: noopStorage{}, Records: &fakeRecords{}},
+	)
+	if err != nil {
+		t.Fatalf("NewRegistry() error: %v", err)
+	}
+	descriptor, ok := registry.Descriptor("workflows")
+	if !ok {
+		t.Fatal("workflows descriptor missing")
+	}
+	if descriptor.Name != "Workflows" || descriptor.Version != "1.0.0" || descriptor.DefaultEnabled {
+		t.Fatalf("descriptor = %+v", descriptor)
+	}
+	nav := registry.NavItems()
+	if len(nav) != 1 || nav[0].Label != "Workflows" || nav[0].Href != "/ext/workflows" || nav[0].Icon != "sparkle" {
+		t.Fatalf("nav items = %+v", nav)
+	}
+	routes := registry.Routes()
+	wantRoutes := map[string]bool{
+		"GET /":        true,
+		"POST /create": true,
+		"POST /toggle": true,
+		"POST /delete": true,
+	}
+	if len(routes) != len(wantRoutes) {
+		t.Fatalf("routes = %+v", routes)
+	}
+	for _, route := range routes {
+		key := route.Method + " " + route.Path
+		if !wantRoutes[key] || route.ExtensionID != "workflows" || route.Handler == nil {
+			t.Fatalf("unexpected route %+v", route)
+		}
+	}
+	migrations := registry.Migrations()
+	if len(migrations) != 1 || migrations[0].Name != "initial_schema" {
+		t.Fatalf("migrations = %+v", migrations)
+	}
+	for _, table := range []string{"workflow_rules", "workflow_executions"} {
+		if !strings.Contains(migrations[0].SQL, table) {
+			t.Fatalf("migration missing table %s", table)
+		}
+	}
+	handlers := registry.HandlersFor("opportunity.created")
+	if len(handlers) != 1 || handlers[0].ExtensionID != "workflows" || handlers[0].Handler == nil {
+		t.Fatalf("wildcard handlers = %+v", handlers)
+	}
+}
+
+func TestRegistrationRequiresServices(t *testing.T) {
+	if _, err := extension.NewRegistry([]extension.Extension{New()}, extension.Deps{Records: &fakeRecords{}}); err == nil {
+		t.Fatal("registration without storage succeeded")
+	}
+	if _, err := extension.NewRegistry([]extension.Extension{New()}, extension.Deps{Storage: noopStorage{}}); err == nil {
+		t.Fatal("registration without records succeeded")
+	}
+}

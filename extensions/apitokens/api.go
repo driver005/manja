@@ -1,0 +1,411 @@
+package apitokens
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"mime"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/driver005/manja/pkg/extension"
+)
+
+const (
+	maxBodyBytes    = 1 << 20
+	defaultListSize = 50
+	maxNoteBodyLen  = 10000
+	maxKeyLen       = 200
+)
+
+type noteRequest struct {
+	Kind           string `json:"kind"`
+	ID             string `json:"id"`
+	Body           string `json:"body"`
+	IdempotencyKey string `json:"idempotency_key"`
+}
+
+type noteInput struct {
+	Kind           extension.RecordKind
+	ID             string
+	Body           string
+	IdempotencyKey string
+	ExplicitKey    bool
+}
+
+type taskRequest struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	DueDate     string `json:"due_date"`
+	RelatedType string `json:"related_type"`
+	RelatedID   string `json:"related_id"`
+}
+
+func parseRecordKind(raw string) (extension.RecordKind, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "company", "companies":
+		return extension.RecordCompany, true
+	case "person", "people":
+		return extension.RecordPerson, true
+	case "opportunity", "opportunities":
+		return extension.RecordOpportunity, true
+	default:
+		return "", false
+	}
+}
+
+func validateNoteRequest(req noteRequest, headerKey string) (noteInput, error) {
+	kind, ok := parseRecordKind(req.Kind)
+	if !ok {
+		return noteInput{}, errors.New("kind must be company, person, or opportunity")
+	}
+	id := strings.TrimSpace(req.ID)
+	if id == "" {
+		return noteInput{}, errors.New("id is required")
+	}
+	if len([]rune(id)) > 200 {
+		return noteInput{}, errors.New("id is too long")
+	}
+	body := strings.TrimSpace(req.Body)
+	if body == "" {
+		return noteInput{}, errors.New("body is required")
+	}
+	if len([]rune(body)) > maxNoteBodyLen {
+		return noteInput{}, errors.New("body is too long")
+	}
+	key := strings.TrimSpace(req.IdempotencyKey)
+	if key == "" {
+		key = strings.TrimSpace(headerKey)
+	}
+	explicit := key != ""
+	if len([]rune(key)) > maxKeyLen {
+		return noteInput{}, errors.New("idempotency_key is too long")
+	}
+	return noteInput{
+		Kind:           kind,
+		ID:             id,
+		Body:           body,
+		IdempotencyKey: key,
+		ExplicitKey:    explicit,
+	}, nil
+}
+
+func parseDueDate(raw string) (*time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse("2006-01-02", raw)
+	if err != nil {
+		return nil, errors.New("due_date must be formatted YYYY-MM-DD")
+	}
+	date := time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 0, 0, 0, 0, time.UTC)
+	return &date, nil
+}
+
+func validateTaskRequest(req taskRequest) (extension.TaskInput, error) {
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		return extension.TaskInput{}, errors.New("title is required")
+	}
+	if len([]rune(title)) > 200 {
+		return extension.TaskInput{}, errors.New("title is too long")
+	}
+	description := strings.TrimSpace(req.Description)
+	if len([]rune(description)) > 2000 {
+		return extension.TaskInput{}, errors.New("description is too long")
+	}
+	dueDate, err := parseDueDate(req.DueDate)
+	if err != nil {
+		return extension.TaskInput{}, err
+	}
+	relatedType := strings.ToLower(strings.TrimSpace(req.RelatedType))
+	relatedID := strings.TrimSpace(req.RelatedID)
+	if relatedType != "" || relatedID != "" {
+		if relatedType == "" {
+			return extension.TaskInput{}, errors.New("related_type is required when related_id is set")
+		}
+		if relatedID == "" {
+			return extension.TaskInput{}, errors.New("related_id is required when related_type is set")
+		}
+		if _, ok := parseRecordKind(relatedType); !ok {
+			return extension.TaskInput{}, errors.New("related_type must be company, person, or opportunity")
+		}
+		if len([]rune(relatedID)) > 200 {
+			return extension.TaskInput{}, errors.New("related_id is too long")
+		}
+	}
+	return extension.TaskInput{
+		Title:       title,
+		Description: description,
+		DueDate:     dueDate,
+		RelatedType: relatedType,
+		RelatedID:   relatedID,
+	}, nil
+}
+
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) error {
+	contentType := r.Header.Get("Content-Type")
+	mediaType, _, err := mime.ParseMediaType(contentType)
+	if err != nil || !strings.EqualFold(mediaType, "application/json") {
+		return errors.New("content-type must be application/json")
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(dst); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return errors.New("request body too large")
+		}
+		return errors.New("invalid JSON body")
+	}
+	if err := decoder.Decode(&struct{}{}); err != io.EOF {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			return errors.New("request body too large")
+		}
+		return errors.New("invalid JSON body")
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}
+
+func writeAPIError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+
+func (p *plugin) publicRoute(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		next(w, r)
+	}
+}
+
+func requireMethod(w http.ResponseWriter, r *http.Request, method string) bool {
+	if r.Method == method {
+		return true
+	}
+	w.Header().Set("Allow", method)
+	writeAPIError(w, http.StatusMethodNotAllowed, "method not allowed")
+	return false
+}
+
+func bearerToken(r *http.Request) (string, bool) {
+	parts := strings.Fields(r.Header.Get("Authorization"))
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") || parts[1] == "" {
+		return "", false
+	}
+	return parts[1], true
+}
+
+func isNotFound(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "not found")
+}
+
+// authenticate resolves a bearer token, touches its last-used timestamp, checks
+// workspace enablement, and verifies the required scope. It writes the error
+// response itself when authentication or authorization fails.
+func (p *plugin) authenticate(w http.ResponseWriter, r *http.Request, requiredScope string) (Token, bool) {
+	raw, ok := bearerToken(r)
+	if !ok {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="manja"`)
+		writeAPIError(w, http.StatusUnauthorized, "missing or invalid bearer token")
+		return Token{}, false
+	}
+	token, err := p.store.LookupActiveToken(r.Context(), HashToken(raw))
+	if errors.Is(err, ErrTokenNotFound) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="manja"`)
+		writeAPIError(w, http.StatusUnauthorized, "invalid or revoked bearer token")
+		return Token{}, false
+	}
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "could not verify token")
+		return Token{}, false
+	}
+	if token.RevokedAt != nil {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="manja"`)
+		writeAPIError(w, http.StatusUnauthorized, "invalid or revoked bearer token")
+		return Token{}, false
+	}
+	if err := p.store.TouchToken(r.Context(), token.ID, p.now().UTC()); err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "could not update token usage")
+		return Token{}, false
+	}
+	enabled, err := p.deps.Enablement.ExtensionEnabled(r.Context(), token.WorkspaceID, extensionID, false)
+	if err != nil {
+		writeAPIError(w, http.StatusInternalServerError, "could not verify workspace access")
+		return Token{}, false
+	}
+	if !enabled {
+		writeAPIError(w, http.StatusNotFound, "not found")
+		return Token{}, false
+	}
+	if !HasScope(token.Scopes, requiredScope) {
+		writeAPIError(w, http.StatusForbidden, "token lacks the required "+requiredScope+" scope")
+		return Token{}, false
+	}
+	return token, true
+}
+
+func (p *plugin) handleList(kind extension.RecordKind, method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "read")
+		if !ok {
+			return
+		}
+		query := r.URL.Query()
+		search := strings.TrimSpace(query.Get("search"))
+		limit := defaultListSize
+		if values, present := query["limit"]; present {
+			raw := ""
+			if len(values) > 0 {
+				raw = strings.TrimSpace(values[0])
+			}
+			parsed, err := strconv.Atoi(raw)
+			if err != nil || parsed <= 0 {
+				writeAPIError(w, http.StatusBadRequest, "limit must be a positive integer")
+				return
+			}
+			limit = parsed
+		}
+		records, err := p.deps.Records.ListRecords(r.Context(), token.WorkspaceID, kind, extension.RecordFilter{
+			Search: search,
+			Limit:  limit,
+		})
+		if err != nil {
+			writeAPIError(w, http.StatusInternalServerError, "could not list records")
+			return
+		}
+		if records == nil {
+			records = []extension.Record{}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"data": records})
+	})
+}
+
+func detailPathParams(r *http.Request) (string, string) {
+	kind, id := r.PathValue("kind"), r.PathValue("id")
+	if kind != "" && id != "" {
+		return kind, id
+	}
+	segments := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	for i := 0; i+2 < len(segments); i++ {
+		if segments[i] == "v1" {
+			return segments[i+1], segments[i+2]
+		}
+	}
+	return kind, id
+}
+
+func (p *plugin) handleGetRecord(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "read")
+		if !ok {
+			return
+		}
+		rawKind, rawID := detailPathParams(r)
+		kind, ok := parseRecordKind(rawKind)
+		if !ok {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		id := strings.TrimSpace(rawID)
+		if id == "" {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		record, err := p.deps.Records.GetRecord(r.Context(), token.WorkspaceID, kind, id)
+		if err != nil {
+			writeAPIError(w, http.StatusNotFound, "not found")
+			return
+		}
+		writeJSON(w, http.StatusOK, record)
+	})
+}
+
+func (p *plugin) handleCreateNote(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "write")
+		if !ok {
+			return
+		}
+		var req noteRequest
+		if err := decodeJSONBody(w, r, &req); err != nil {
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		input, err := validateNoteRequest(req, r.Header.Get("Idempotency-Key"))
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		key := input.IdempotencyKey
+		if key == "" {
+			key = "api:" + token.ID + ":" + strconv.FormatInt(p.now().UnixNano(), 10)
+		}
+		if err := p.deps.Records.AddRecordNoteOnce(
+			r.Context(), token.WorkspaceID, token.UserID, input.Kind, input.ID, input.Body, key,
+		); err != nil {
+			if isNotFound(err) {
+				writeAPIError(w, http.StatusNotFound, "record not found")
+				return
+			}
+			writeAPIError(w, http.StatusInternalServerError, "could not add note")
+			return
+		}
+		status := http.StatusCreated
+		if input.ExplicitKey {
+			status = http.StatusOK
+		}
+		writeJSON(w, status, map[string]string{"status": "ok"})
+	})
+}
+
+func (p *plugin) handleCreateTask(method string) http.HandlerFunc {
+	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
+		if !requireMethod(w, r, method) {
+			return
+		}
+		token, ok := p.authenticate(w, r, "write")
+		if !ok {
+			return
+		}
+		var req taskRequest
+		if err := decodeJSONBody(w, r, &req); err != nil {
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		input, err := validateTaskRequest(req)
+		if err != nil {
+			writeAPIError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		id, err := p.deps.Records.CreateTask(r.Context(), token.WorkspaceID, token.UserID, input)
+		if err != nil {
+			if isNotFound(err) {
+				writeAPIError(w, http.StatusNotFound, "related record not found")
+				return
+			}
+			writeAPIError(w, http.StatusInternalServerError, "could not create task")
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]string{"id": id})
+	})
+}

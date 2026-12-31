@@ -23,6 +23,7 @@ services:
       APP_ADDR: ":8080"
       DATABASE_URL: "postgres://manja:manja@db:5432/manja?sslmode=disable"
       SEED_DEMO: "true"
+      MANJA_SECRET_KEY: "${MANJA_SECRET_KEY:-manja-dev-secret-key-0123456789abcdef}"
       COOKIE_SECURE: "false"
       SESSION_TTL_HOURS: "168"
     ports:
