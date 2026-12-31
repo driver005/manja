@@ -1,0 +1,117 @@
+{{define "content"}}
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-2xl font-bold text-base-content">Reporting</h1>
+    <p class="text-base-content/50 mt-1">Build, schedule, and export reports.</p>
+  </div>
+</div>
+
+<div class="card bg-base-100 shadow-sm mb-6">
+  <div class="card-body">
+    <h2 class="card-title">New report</h2>
+    <form method="post" action="/reports" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      <div class="form-control">
+        <label class="label"><span class="label-text">Name</span></label>
+        <input name="name" class="input input-bordered input-sm" required>
+      </div>
+      <div class="form-control">
+        <label class="label"><span class="label-text">Type</span></label>
+        <select name="report_type" class="select select-bordered select-sm">
+          <option value="pipeline_summary">Pipeline summary</option>
+          <option value="revenue_by_month">Revenue by month</option>
+          <option value="conversion_funnel">Conversion funnel</option>
+          <option value="top_companies">Top companies</option>
+          <option value="top_performers">Top performers</option>
+          <option value="activity_summary">Activity summary</option>
+          <option value="custom">Custom</option>
+        </select>
+      </div>
+      <div class="form-control">
+        <label class="label"><span class="label-text">Schedule (cron)</span></label>
+        <input name="schedule" class="input input-bordered input-sm" placeholder="0 9 * * 1">
+      </div>
+      <div class="form-control">
+        <label class="label"><span class="label-text">Enabled</span></label>
+        <input type="checkbox" name="enabled" class="checkbox checkbox-sm" checked>
+      </div>
+      <div class="sm:col-span-2 lg:col-span-4">
+        <button class="btn btn-primary btn-sm" type="submit">Create report</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card bg-base-100 shadow-sm mb-6">
+  <div class="card-body">
+    <h2 class="card-title">Reports</h2>
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead>
+          <tr><th>Name</th><th>Type</th><th>Schedule</th><th>Status</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {{range .Reports}}
+          <tr>
+            <td>{{.Name}}</td>
+            <td>{{.ReportType}}</td>
+            <td>{{if .Schedule}}{{.Schedule}}{{else}}—{{end}}</td>
+            <td>
+              {{if .Enabled}}<span class="badge badge-success badge-sm">Enabled</span>{{else}}<span class="badge badge-ghost badge-sm">Disabled</span>{{end}}
+            </td>
+            <td class="flex flex-wrap gap-1">
+              <form method="post" action="/reports/{{.ID}}/run" class="inline">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <button class="btn btn-xs btn-primary" type="submit">Run</button>
+              </form>
+              <form method="post" action="/reports/{{.ID}}/toggle" class="inline">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <button class="btn btn-xs btn-outline" type="submit">Toggle</button>
+              </form>
+              <a class="btn btn-xs btn-outline" href="/reports/{{.ID}}/runs">Runs</a>
+              <form method="post" action="/reports/{{.ID}}/delete" class="inline" onsubmit="return confirm('Delete?')">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <button class="btn btn-xs btn-error" type="submit">Delete</button>
+              </form>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="card bg-base-100 shadow-sm">
+  <div class="card-body">
+    <h2 class="card-title">Recent runs</h2>
+    <div class="overflow-x-auto">
+      <table class="table table-sm">
+        <thead>
+          <tr><th>Run</th><th>Status</th><th>Created</th><th>Actions</th></tr>
+        </thead>
+        <tbody>
+          {{range .RecentRuns}}
+          <tr>
+            <td>{{.ID}}</td>
+            <td>
+              {{if eq .Status "completed"}}<span class="badge badge-success badge-sm">Completed</span>
+              {{else if eq .Status "failed"}}<span class="badge badge-error badge-sm">Failed</span>
+              {{else if eq .Status "running"}}<span class="badge badge-info badge-sm">Running</span>
+              {{else}}<span class="badge badge-ghost badge-sm">{{.Status}}</span>{{end}}
+            </td>
+            <td>{{.CreatedAt}}</td>
+            <td class="flex flex-wrap gap-1">
+              <a class="btn btn-xs btn-outline" href="/reports/runs/{{.ID}}">View</a>
+              <a class="btn btn-xs btn-outline" href="/reports/runs/{{.ID}}/export.csv">CSV</a>
+              <a class="btn btn-xs btn-outline" href="/reports/runs/{{.ID}}/export.pdf">PDF</a>
+            </td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{{end}}

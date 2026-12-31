@@ -591,3 +591,36 @@ type SlackTeamsMessage struct {
 	ErrorMessage      string
 	CreatedAt         time.Time
 }
+
+type ReportDefinition struct {
+	ID            string
+	WorkspaceID   string
+	Name          string
+	Description   string
+	ReportType    string
+	Config        map[string]any
+	Schedule      string
+	Enabled       bool
+	CreatedBy     string
+	CreatedByName string
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
+}
+
+type ReportRun struct {
+	ID           string
+	WorkspaceID  string
+	ReportID     string
+	ReportName   string
+	Status       string
+	Result       map[string]any
+	ErrorMessage string
+	StartedAt    *time.Time
+	CompletedAt  *time.Time
+	CreatedAt    time.Time
+}
+
+type ReportFilter struct {
+	ReportType string
+	CreatedBy  string
+}

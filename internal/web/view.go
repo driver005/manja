@@ -103,6 +103,20 @@ type AuditPage struct {
 	PageSize    int
 }
 
+type ReportingPage struct {
+	Page
+	Reports    []store.ReportDefinition
+	RecentRuns []store.ReportRun
+}
+
+type ReportRunPage struct {
+	Page
+	Run          store.ReportRun
+	Definition   store.ReportDefinition
+	Reports      []store.ReportDefinition
+	RecentRuns   []store.ReportRun
+}
+
 type CompaniesPage struct {
 	Page
 	Companies []store.Company
