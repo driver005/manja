@@ -469,3 +469,54 @@ type SSOIdentity struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
+
+type SyncProvider struct {
+	ID                  string
+	WorkspaceID         string
+	ProviderType        string
+	Name                string
+	Enabled             bool
+	Host                string
+	Port                int
+	Username            string
+	Password            string
+	UseTLS              bool
+	Mailbox             string
+	CalendarURL         string
+	SyncIntervalMinutes int
+	LastSyncAt          time.Time
+	LastSyncStatus      string
+	LastSyncError       string
+	SyncCursor          string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+}
+
+type SyncedMessage struct {
+	ID            string
+	WorkspaceID   string
+	ProviderID    string
+	ExternalID    string
+	Subject       string
+	FromAddress   string
+	ToAddress     string
+	BodyPreview   string
+	OccurredAt    time.Time
+	InteractionID string
+	CreatedAt     time.Time
+}
+
+type SyncedEvent struct {
+	ID            string
+	WorkspaceID   string
+	ProviderID    string
+	ExternalID    string
+	Title         string
+	Description   string
+	StartTime     time.Time
+	EndTime       time.Time
+	Location      string
+	Attendees     string
+	InteractionID string
+	CreatedAt     time.Time
+}

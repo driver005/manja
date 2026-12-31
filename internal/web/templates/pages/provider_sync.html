@@ -1,0 +1,126 @@
+{{define "content"}}
+<section class="max-w-5xl mx-auto space-y-6">
+  <div class="flex items-center justify-between">
+    <h1 class="text-2xl font-bold">Provider Sync</h1>
+  </div>
+  {{if .Flash}}<div class="alert alert-success">{{.Flash}}</div>{{end}}
+
+  <div class="card bg-base-100 shadow-sm">
+    <div class="card-body">
+      <h2 class="card-title">Configured providers</h2>
+      <div class="space-y-4">
+        {{range .Providers}}
+        <div class="border rounded-box p-4 space-y-2">
+          <div class="flex items-center justify-between">
+            <div class="font-semibold">{{.Name}} <span class="badge badge-neutral">{{.ProviderType}}</span></div>
+            <div>
+              {{if .Enabled}}<span class="badge badge-success">Enabled</span>{{else}}<span class="badge badge-ghost">Disabled</span>{{end}}
+              {{if .LastSyncStatus}}<span class="badge">{{.LastSyncStatus}}</span>{{end}}
+            </div>
+          </div>
+          <div class="text-sm opacity-70">Host: {{.Host}}:{{.Port}} · Interval: {{.SyncIntervalMinutes}}m</div>
+          {{if not .LastSyncAt.IsZero}}<div class="text-sm">Last sync: {{.LastSyncAt.Format "Jan 2, 2006 · 3:04 PM"}}</div>{{end}}
+          {{if .LastSyncError}}<div class="text-sm text-error">{{.LastSyncError}}</div>{{end}}
+          <div class="flex gap-2">
+            <form method="post" action="/settings/sync/{{.ID}}/sync-now" class="inline">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <button class="btn btn-xs btn-primary">Sync now</button>
+            </form>
+            <form method="post" action="/settings/sync/{{.ID}}/toggle" class="inline">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <button class="btn btn-xs">{{if .Enabled}}Disable{{else}}Enable{{end}}</button>
+            </form>
+            <form method="post" action="/settings/sync/{{.ID}}/delete" class="inline" onsubmit="return confirm('Delete this provider?')">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <button class="btn btn-xs btn-error">Delete</button>
+            </form>
+          </div>
+          <form method="post" action="/settings/sync/{{.ID}}/update" class="space-y-2 mt-2">
+            <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+            <div class="grid grid-cols-2 gap-2">
+              <input name="name" value="{{.Name}}" class="input input-bordered input-sm" placeholder="Name">
+              <select name="provider_type" class="select select-bordered select-sm">
+                <option value="imap" {{if eq .ProviderType "imap"}}selected{{end}}>IMAP</option>
+                <option value="smtp" {{if eq .ProviderType "smtp"}}selected{{end}}>SMTP</option>
+                <option value="caldav" {{if eq .ProviderType "caldav"}}selected{{end}}>CalDAV</option>
+                <option value="google" {{if eq .ProviderType "google"}}selected{{end}}>Google</option>
+                <option value="microsoft" {{if eq .ProviderType "microsoft"}}selected{{end}}>Microsoft</option>
+              </select>
+              <input name="host" value="{{.Host}}" class="input input-bordered input-sm" placeholder="Host">
+              <input name="port" value="{{.Port}}" class="input input-bordered input-sm" placeholder="Port">
+              <input name="username" value="{{.Username}}" class="input input-bordered input-sm" placeholder="Username">
+              <input name="password" type="password" class="input input-bordered input-sm" placeholder="Password (leave blank to keep)">
+              <input name="mailbox" value="{{.Mailbox}}" class="input input-bordered input-sm" placeholder="Mailbox">
+              <input name="calendar_url" value="{{.CalendarURL}}" class="input input-bordered input-sm" placeholder="Calendar URL">
+              <input name="sync_interval_minutes" value="{{.SyncIntervalMinutes}}" class="input input-bordered input-sm" placeholder="Interval (min)">
+            </div>
+            <label class="label cursor-pointer justify-start gap-2"><input type="checkbox" name="use_tls" class="checkbox checkbox-sm" {{if .UseTLS}}checked{{end}}> TLS</label>
+            <label class="label cursor-pointer justify-start gap-2"><input type="checkbox" name="enabled" class="checkbox checkbox-sm" {{if .Enabled}}checked{{end}}> Enabled</label>
+            <button class="btn btn-sm btn-outline">Update</button>
+          </form>
+        </div>
+        {{end}}
+        {{if not .Providers}}<div class="opacity-60">No providers configured.</div>{{end}}
+      </div>
+    </div>
+  </div>
+
+  <div class="card bg-base-100 shadow-sm">
+    <div class="card-body">
+      <h2 class="card-title">Add provider</h2>
+      <form method="post" action="/settings/sync" class="space-y-4">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <div class="form-control">
+          <label class="label">Type</label>
+          <select name="provider_type" class="select select-bordered">
+            <option value="imap">IMAP</option>
+            <option value="smtp">SMTP</option>
+            <option value="caldav">CalDAV</option>
+            <option value="google">Google</option>
+            <option value="microsoft">Microsoft</option>
+          </select>
+        </div>
+        <div class="form-control">
+          <label class="label">Name</label>
+          <input name="name" class="input input-bordered">
+        </div>
+        <div class="form-control">
+          <label class="label">Host</label>
+          <input name="host" class="input input-bordered" required>
+        </div>
+        <div class="form-control">
+          <label class="label">Port</label>
+          <input name="port" value="993" class="input input-bordered">
+        </div>
+        <div class="form-control">
+          <label class="label">Username</label>
+          <input name="username" class="input input-bordered" required>
+        </div>
+        <div class="form-control">
+          <label class="label">Password</label>
+          <input name="password" type="password" class="input input-bordered" required>
+        </div>
+        <div class="form-control">
+          <label class="label"><input type="checkbox" name="use_tls" class="checkbox" checked> Use TLS</label>
+        </div>
+        <div class="form-control">
+          <label class="label">Mailbox</label>
+          <input name="mailbox" class="input input-bordered">
+        </div>
+        <div class="form-control">
+          <label class="label">Calendar URL</label>
+          <input name="calendar_url" class="input input-bordered">
+        </div>
+        <div class="form-control">
+          <label class="label">Sync interval (minutes)</label>
+          <input name="sync_interval_minutes" value="15" class="input input-bordered">
+        </div>
+        <div class="form-control">
+          <label class="label"><input type="checkbox" name="enabled" class="checkbox"> Enabled</label>
+        </div>
+        <button class="btn btn-primary">Create</button>
+      </form>
+    </div>
+  </div>
+</section>
+{{end}}

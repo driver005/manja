@@ -382,3 +382,20 @@ type SSOPage struct {
 	EditID        string
 	Error         string
 }
+
+type ProviderSyncPage struct {
+	Page
+	Providers           []store.SyncProvider
+	ProviderType        string
+	Name                string
+	Host                string
+	Port                string
+	Username            string
+	Password            string
+	UseTLS              bool
+	Mailbox             string
+	CalendarURL         string
+	SyncIntervalMinutes string
+	Enabled             bool
+	Error               string
+}
