@@ -83,7 +83,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		"dashboard", "companies", "company_form", "company_show",
 		"people", "person_form", "person_show",
 		"opportunities", "opportunity_form", "opportunity_show",
-		"tasks", "settings", "import", "extension_page", "team", "notifications",
+		"tasks", "settings", "import", "extension_page", "team", "notifications", "analytics",
 	}
 	for _, name := range pageNames {
 		tmpl, err := template.New("base").Funcs(funcs).ParseFS(webFiles,
@@ -138,6 +138,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.requireAuth(s.root))
 	mux.HandleFunc("POST /logout", s.requireAuth(s.logoutPost))
 	mux.HandleFunc("GET /dashboard", s.requireAuth(s.dashboard))
+	mux.HandleFunc("GET /analytics", s.requireAuth(s.analytics))
 	mux.HandleFunc("GET /search", s.requireAuth(s.searchResults))
 
 	mux.HandleFunc("GET /companies", s.requireAuth(s.companiesIndex))

@@ -75,6 +75,17 @@ type DashboardPage struct {
 	Widgets   []RenderedWidget
 }
 
+type AnalyticsPage struct {
+	Page
+	Pipeline            store.PipelineAnalytics
+	Revenue             store.RevenueAnalytics
+	Funnel              []store.ConversionFunnel
+	TopCompanies        []store.TopCompany
+	TopPerformers       []store.TopPerformer
+	RecentActivityCount int
+	OverdueTasks        int
+}
+
 type CompaniesPage struct {
 	Page
 	Companies []store.Company

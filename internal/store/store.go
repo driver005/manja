@@ -219,6 +219,80 @@ type Dashboard struct {
 	UpcomingTasks  []Task
 }
 
+type PipelineStageStats struct {
+	StageID    string
+	StageName  string
+	StageColor string
+	IsWon      bool
+	IsLost     bool
+	Count      int
+	TotalValue float64
+	AvgValue   float64
+}
+
+type PipelineAnalytics struct {
+	Stages      []PipelineStageStats
+	TotalOpen   int
+	TotalWon    int
+	TotalLost   int
+	TotalValue  float64
+	AvgDealSize float64
+	WinRate     float64
+	LossRate    float64
+}
+
+type RevenueByMonth struct {
+	Month     string
+	WonCount  int
+	WonValue  float64
+	LostCount int
+	LostValue float64
+}
+
+type RevenueAnalytics struct {
+	Months            []RevenueByMonth
+	TotalWonValue     float64
+	TotalLostValue    float64
+	AvgMonthlyRevenue float64
+}
+
+type ConversionFunnel struct {
+	Stage          string
+	Count          int
+	ConversionRate float64
+}
+
+type ActivityStats struct {
+	Type  string
+	Count int
+}
+
+type TopCompany struct {
+	CompanyID   string
+	CompanyName string
+	OpenDeals   int
+	TotalValue  float64
+	WonDeals    int
+}
+
+type TopPerformer struct {
+	OwnerID    string
+	OwnerName  string
+	OpenDeals  int
+	WonDeals   int
+	TotalValue float64
+	WinRate    float64
+}
+
+type AnalyticsSummary struct {
+	Pipeline            PipelineAnalytics
+	Revenue             RevenueAnalytics
+	Funnel              []ConversionFunnel
+	TopCompanies        []TopCompany
+	TopPerformers       []TopPerformer
+	RecentActivityCount int
+	OverdueTasks        int
+}
 type querier interface {
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)

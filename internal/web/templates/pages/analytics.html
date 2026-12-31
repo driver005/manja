@@ -1,0 +1,208 @@
+{{define "content"}}
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-2xl font-bold text-base-content">Analytics</h1>
+    <p class="text-base-content/50 mt-1">Pipeline, revenue, and team performance for {{.Auth.Workspace}}.</p>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    <a class="btn btn-primary" href="/opportunities/new">{{icon "plus"}} New opportunity</a>
+  </div>
+</div>
+
+<section class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 mb-6" aria-label="Key metrics">
+  <article class="card bg-base-100 shadow-sm p-6">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-sm font-medium text-base-content/70">Total pipeline</span>
+      <span class="text-primary">{{icon "trending-up"}}</span>
+    </div>
+    <p class="text-3xl font-bold text-base-content">{{formatMoney .Pipeline.TotalValue "USD"}}</p>
+    <p class="text-sm text-base-content/50 mt-1">{{.Pipeline.TotalOpen}} open {{if eq .Pipeline.TotalOpen 1}}opportunity{{else}}opportunities{{end}}</p>
+  </article>
+  <article class="card bg-base-100 shadow-sm p-6">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-sm font-medium text-base-content/70">Win rate</span>
+      <span class="text-success">{{icon "target"}}</span>
+    </div>
+    <p class="text-3xl font-bold text-base-content">{{.Pipeline.WinRate}}%</p>
+    <p class="text-sm text-base-content/50 mt-1">{{.Pipeline.TotalWon}} won · {{.Pipeline.TotalLost}} lost</p>
+  </article>
+  <article class="card bg-base-100 shadow-sm p-6">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-sm font-medium text-base-content/70">Avg deal size</span>
+      <span class="text-info">{{icon "dollar"}}</span>
+    </div>
+    <p class="text-3xl font-bold text-base-content">{{formatMoney .Pipeline.AvgDealSize "USD"}}</p>
+    <p class="text-sm text-base-content/50 mt-1">Across open opportunities</p>
+  </article>
+  <article class="card bg-base-100 shadow-sm p-6">
+    <div class="flex items-center justify-between mb-2">
+      <span class="text-sm font-medium text-base-content/70">Recent activity</span>
+      <span class="text-warning">{{icon "list"}}</span>
+    </div>
+    <p class="text-3xl font-bold text-base-content">{{.RecentActivityCount}}</p>
+    <p class="text-sm text-base-content/50 mt-1">{{.OverdueTasks}} overdue {{if eq .OverdueTasks 1}}task{{else}}tasks{{end}}</p>
+  </article>
+</section>
+
+<div class="grid gap-6 lg:grid-cols-2 mb-6">
+  <section class="card bg-base-100 shadow-sm">
+    <div class="card-body">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h2 class="card-title">Pipeline funnel</h2>
+          <p class="text-sm text-base-content/50">Opportunities and value by stage</p>
+        </div>
+      </div>
+      {{$maxStage := 0}}
+      {{range .Pipeline.Stages}}{{if gt .Count $maxStage}}{{$maxStage = .Count}}{{end}}{{end}}
+      <div class="space-y-3">
+        {{range .Pipeline.Stages}}
+        <div class="flex items-center gap-3">
+          <span class="w-28 text-sm font-medium truncate" title="{{.StageName}}">{{.StageName}}</span>
+          <div class="flex-1 bg-base-200 rounded h-6 overflow-hidden">
+            <div class="stage-{{.StageColor}} h-6 rounded flex items-center px-2 text-xs font-semibold text-white"
+                 style="width: {{if gt $maxStage 0}}calc({{.Count}} / {{$maxStage}} * 100%){{else}}0%{{end}}; background: var(--stage-color, #7f8b9b);">
+              {{if gt .Count 0}}{{.Count}}{{end}}
+            </div>
+          </div>
+          <span class="w-24 text-right text-sm text-base-content/70">{{formatMoney .TotalValue "USD"}}</span>
+        </div>
+        {{end}}
+      </div>
+    </div>
+  </section>
+
+  <section class="card bg-base-100 shadow-sm">
+    <div class="card-body">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <h2 class="card-title">Win / loss rate</h2>
+          <p class="text-sm text-base-content/50">Closed opportunities</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-6">
+        <div class="radial-progress text-success" style="--value:{{.Pipeline.WinRate}}; --size:8rem;" role="progressbar">
+          <span class="text-lg font-bold">{{.Pipeline.WinRate}}%</span>
+        </div>
+        <div class="space-y-2 text-sm">
+          <div class="flex items-center gap-2"><span class="badge badge-success"></span> Won {{.Pipeline.TotalWon}}</div>
+          <div class="flex items-center gap-2"><span class="badge badge-error"></span> Lost {{.Pipeline.TotalLost}}</div>
+          <div class="flex items-center gap-2"><span class="badge badge-neutral"></span> Open {{.Pipeline.TotalOpen}}</div>
+          <div class="text-base-content/50">Loss rate {{.Pipeline.LossRate}}%</div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<section class="card bg-base-100 shadow-sm mb-6">
+  <div class="card-body">
+    <div class="flex items-center justify-between mb-4">
+      <div>
+        <h2 class="card-title">Revenue by month</h2>
+        <p class="text-sm text-base-content/50">Won vs lost value over the last 12 months</p>
+      </div>
+      <div class="flex items-center gap-3 text-xs text-base-content/60">
+        <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-success"></span> Won</span>
+        <span class="flex items-center gap-1"><span class="w-3 h-3 rounded bg-error"></span> Lost</span>
+      </div>
+    </div>
+    {{$maxRev := 0.0}}
+    {{range .Revenue.Months}}{{if gt .WonValue $maxRev}}{{$maxRev = .WonValue}}{{end}}{{if gt .LostValue $maxRev}}{{$maxRev = .LostValue}}{{end}}{{end}}
+    <div class="flex items-end gap-2 h-48 border-b border-base-200 pb-2">
+      {{range .Revenue.Months}}
+      <div class="flex-1 flex flex-col items-center gap-1 min-w-0">
+        <div class="flex items-end gap-1 h-40 w-full justify-center">
+          <div class="w-2 rounded-t bg-success" style="height: {{if gt $maxRev 0.0}}{{percent .WonValue $maxRev}}{{else}}0{{end}}%;"></div>
+          <div class="w-2 rounded-t bg-error" style="height: {{if gt $maxRev 0.0}}{{percent .LostValue $maxRev}}{{else}}0{{end}}%;"></div>
+        </div>
+        <span class="text-[10px] text-base-content/50 truncate">{{.Month}}</span>
+      </div>
+      {{end}}
+    </div>
+    <p class="text-sm text-base-content/50 mt-3">Total won {{formatMoney .Revenue.TotalWonValue "USD"}} · Total lost {{formatMoney .Revenue.TotalLostValue "USD"}} · Avg monthly {{formatMoney .Revenue.AvgMonthlyRevenue "USD"}}</p>
+  </section>
+</section>
+
+<div class="grid gap-6 lg:grid-cols-2 mb-6">
+  <section class="card bg-base-100 shadow-sm">
+    <div class="card-body">
+      <h2 class="card-title mb-4">Top companies</h2>
+      <div class="overflow-x-auto">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>Company</th>
+              <th class="text-right">Open deals</th>
+              <th class="text-right">Value</th>
+              <th class="text-right">Won</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .TopCompanies}}
+            <tr>
+              <td>{{.CompanyName}}</td>
+              <td class="text-right">{{.OpenDeals}}</td>
+              <td class="text-right">{{formatMoney .TotalValue "USD"}}</td>
+              <td class="text-right">{{.WonDeals}}</td>
+            </tr>
+            {{else}}
+            <tr><td colspan="4" class="text-center text-base-content/50">No companies yet.</td></tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="card bg-base-100 shadow-sm">
+    <div class="card-body">
+      <h2 class="card-title mb-4">Top performers</h2>
+      <div class="overflow-x-auto">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>Owner</th>
+              <th class="text-right">Open</th>
+              <th class="text-right">Won</th>
+              <th class="text-right">Value</th>
+              <th class="text-right">Win rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .TopPerformers}}
+            <tr>
+              <td>{{.OwnerName}}</td>
+              <td class="text-right">{{.OpenDeals}}</td>
+              <td class="text-right">{{.WonDeals}}</td>
+              <td class="text-right">{{formatMoney .TotalValue "USD"}}</td>
+              <td class="text-right">{{.WinRate}}%</td>
+            </tr>
+            {{else}}
+            <tr><td colspan="5" class="text-center text-base-content/50">No performers yet.</td></tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+
+<section class="card bg-base-100 shadow-sm mb-6">
+  <div class="card-body">
+    <h2 class="card-title mb-4">Conversion funnel</h2>
+    <div class="space-y-2">
+      {{range .Funnel}}
+      <div class="flex items-center gap-3">
+        <span class="w-32 text-sm truncate">{{.Stage}}</span>
+        <div class="flex-1 bg-base-200 rounded h-5 overflow-hidden">
+          <div class="bg-primary h-5 rounded" style="width: {{.ConversionRate}}%;"></div>
+        </div>
+        <span class="w-12 text-right text-sm">{{.Count}}</span>
+        <span class="w-16 text-right text-xs text-base-content/50">{{.ConversionRate}}%</span>
+      </div>
+      {{end}}
+    </div>
+  </div>
+</section>
+{{end}}
