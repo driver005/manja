@@ -101,11 +101,11 @@ func TestSlackTeamsCRUDAndWorkspaceIsolation(t *testing.T) {
 
 	// Message CRUD
 	msgID, err := st.CreateSlackTeamsMessage(ctx, SlackTeamsMessage{
-		WorkspaceID:   ws1,
-		ConfigID:      cfgID,
-		Channel:       "C123",
-		MessageType:   "notification",
-		Content:       "hello",
+		WorkspaceID: ws1,
+		ConfigID:    cfgID,
+		Channel:     "C123",
+		MessageType: "notification",
+		Content:     "hello",
 	})
 	if err != nil {
 		t.Fatalf("create message: %v", err)

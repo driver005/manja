@@ -122,11 +122,13 @@ func validateObjectInput(rawName, rawSlug string) (name, slug, errMsg string) {
 
 // fieldInput is validated metadata for a new field.
 type fieldInput struct {
-	Name     string
-	FieldKey string
-	Type     string
-	Options  []string
-	Required bool
+	Name       string
+	FieldKey   string
+	Type       string
+	Options    []string
+	Required   bool
+	ReadRoles  []string
+	WriteRoles []string
 }
 
 // parseOptions splits comma-separated select options, trimming blanks and
@@ -186,6 +188,23 @@ func validateFieldInput(rawName, rawType, rawOptions string, required bool) (fie
 		Name: name, FieldKey: fieldKey, Type: fieldType,
 		Options: options, Required: required,
 	}, ""
+}
+
+// parseRoleList splits a comma-separated role list, trimming blanks and
+// removing duplicates while preserving order.
+func parseRoleList(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	seen := map[string]bool{}
+	for _, part := range parts {
+		option := strings.TrimSpace(part)
+		if option == "" || seen[option] {
+			continue
+		}
+		seen[option] = true
+		out = append(out, option)
+	}
+	return out
 }
 
 func parseFormBool(values []string) bool {

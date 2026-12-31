@@ -44,6 +44,8 @@ type Field struct {
 	Options     []string
 	Required    bool
 	Position    int
+	ReadRoles   []string
+	WriteRoles  []string
 }
 
 // Record is one stored set of custom field values.
@@ -193,7 +195,7 @@ func (r *postgresRepository) ListFields(ctx context.Context, workspaceID, object
 	}
 	rows, err := r.storage.Query(ctx, `
 		SELECT f.id::text, f.workspace_id::text, f.object_id::text, f.name, f.field_key,
-		       f.field_type, f.options, f.required, f.position
+		       f.field_type, f.options, f.required, f.position, f.read_roles, f.write_roles
 		FROM ext_custom_objects.fields f
 		JOIN ext_custom_objects.objects o
 		  ON o.id = f.object_id AND o.workspace_id = f.workspace_id
@@ -208,8 +210,10 @@ func (r *postgresRepository) ListFields(ctx context.Context, workspaceID, object
 	for rows.Next() {
 		var field Field
 		var rawOptions []byte
+		var rawRead, rawWrite []string
 		if err := rows.Scan(&field.ID, &field.WorkspaceID, &field.ObjectID, &field.Name,
-			&field.FieldKey, &field.FieldType, &rawOptions, &field.Required, &field.Position); err != nil {
+			&field.FieldKey, &field.FieldType, &rawOptions, &field.Required, &field.Position,
+			&rawRead, &rawWrite); err != nil {
 			return nil, fmt.Errorf("scan custom field: %w", err)
 		}
 		field.Options = []string{}
@@ -220,6 +224,14 @@ func (r *postgresRepository) ListFields(ctx context.Context, workspaceID, object
 		}
 		if field.Options == nil {
 			field.Options = []string{}
+		}
+		field.ReadRoles = rawRead
+		if field.ReadRoles == nil {
+			field.ReadRoles = []string{}
+		}
+		field.WriteRoles = rawWrite
+		if field.WriteRoles == nil {
+			field.WriteRoles = []string{}
 		}
 		fields = append(fields, field)
 	}
@@ -238,24 +250,34 @@ func (r *postgresRepository) CreateField(ctx context.Context, workspaceID, objec
 	if err != nil {
 		return Field{}, fmt.Errorf("encode field options: %w", err)
 	}
+	readRoles := input.ReadRoles
+	if readRoles == nil {
+		readRoles = []string{}
+	}
+	writeRoles := input.WriteRoles
+	if writeRoles == nil {
+		writeRoles = []string{}
+	}
 	var field Field
 	var rawOptions []byte
+	var rawRead, rawWrite []string
 	err = r.storage.QueryRow(ctx, `
 		INSERT INTO ext_custom_objects.fields
-			(workspace_id, object_id, name, field_key, field_type, options, required, position)
+			(workspace_id, object_id, name, field_key, field_type, options, required, position, read_roles, write_roles)
 		SELECT $1, o.id, $3, $4, $5, $6::jsonb, $7,
 		       COALESCE((
 		           SELECT MAX(f.position) FROM ext_custom_objects.fields f
 		           WHERE f.workspace_id = $1 AND f.object_id = o.id
-		       ), -1) + 1
+		       ), -1) + 1, $8::text[], $9::text[]
 		FROM ext_custom_objects.objects o
 		WHERE o.id = $2 AND o.workspace_id = $1
 		RETURNING id::text, workspace_id::text, object_id::text, name, field_key,
-		          field_type, options, required, position`,
+		          field_type, options, required, position, read_roles, write_roles`,
 		workspaceID, objectID, input.Name, input.FieldKey, input.Type,
-		string(optionsJSON), input.Required).Scan(
+		string(optionsJSON), input.Required, readRoles, writeRoles).Scan(
 		&field.ID, &field.WorkspaceID, &field.ObjectID, &field.Name,
 		&field.FieldKey, &field.FieldType, &rawOptions, &field.Required, &field.Position,
+		&rawRead, &rawWrite,
 	)
 	if err != nil {
 		if mapped := lookupError(err); mapped != nil {
@@ -274,6 +296,14 @@ func (r *postgresRepository) CreateField(ctx context.Context, workspaceID, objec
 	}
 	if field.Options == nil {
 		field.Options = []string{}
+	}
+	field.ReadRoles = rawRead
+	if field.ReadRoles == nil {
+		field.ReadRoles = []string{}
+	}
+	field.WriteRoles = rawWrite
+	if field.WriteRoles == nil {
+		field.WriteRoles = []string{}
 	}
 	return field, nil
 }

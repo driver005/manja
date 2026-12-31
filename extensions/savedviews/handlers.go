@@ -124,6 +124,7 @@ type runData struct {
 	View         View
 	EntityLabel  string
 	SortLabel    string
+	GroupBy      string
 	FilterLabels []string
 	Rows         []recordRow
 	Total        int
@@ -599,6 +600,7 @@ func (h *handler) run(w http.ResponseWriter, r *http.Request) {
 		View:         view,
 		EntityLabel:  entityLabel(view.EntityType),
 		SortLabel:    sortLabel(view.EntityType, view.Sort),
+		GroupBy:      view.Filters.GroupBy,
 		FilterLabels: filterLabels(view.EntityType, view.Filters),
 		Rows:         rows,
 		Total:        total,
@@ -841,6 +843,7 @@ func filtersFromForm(r *http.Request, entityType string) (Filters, error) {
 		}
 		filters.Status = strings.ToLower(firstFormValue(r, "opportunity_status", "status"))
 	}
+	filters.GroupBy = firstFormValue(r, "group_by")
 	if err := ValidateViewFilters(entityType, filters); err != nil {
 		return Filters{}, err
 	}

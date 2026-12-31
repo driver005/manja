@@ -26,7 +26,10 @@ func integrationPool(t *testing.T) *pgxpool.Pool {
 		t.Fatalf("open database: %v", err)
 	}
 	t.Cleanup(pool.Close)
-	if _, err := pool.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS ext_workflows`); err != nil {
+	if _, err := pool.Exec(ctx, `DROP SCHEMA IF EXISTS ext_workflows CASCADE`); err != nil {
+		t.Fatalf("drop extension schema: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `CREATE SCHEMA ext_workflows`); err != nil {
 		t.Fatalf("create extension schema: %v", err)
 	}
 	tx, err := pool.Begin(ctx)

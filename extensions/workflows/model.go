@@ -23,6 +23,10 @@ const (
 	ActionCreateTask     = "create_task"
 	ActionAddNoteAndTask = "add_note_and_task"
 
+	ActionScheduledReminder = "scheduled_reminder"
+	ActionScheduledReport   = "scheduled_report"
+	ActionScheduledCleanup  = "scheduled_cleanup"
+
 	EventStageChanged = "opportunity.stage_changed"
 
 	StatusSuccess = "success"
@@ -133,6 +137,7 @@ type Rule struct {
 	WorkspaceID  string
 	Name         string
 	EventName    string
+	Schedule     string
 	Condition    Condition
 	ActionType   string
 	ActionConfig ActionConfig
@@ -145,6 +150,7 @@ type Rule struct {
 type RuleInput struct {
 	Name         string
 	EventName    string
+	Schedule     string
 	Condition    Condition
 	ActionType   string
 	ActionConfig ActionConfig
@@ -303,7 +309,20 @@ func ValidateRuleInput(input RuleInput) error {
 	if len([]rune(name)) > 200 {
 		return errors.New("name must be 200 characters or fewer")
 	}
-	if !validEvents[input.EventName] {
+	schedule := strings.TrimSpace(input.Schedule)
+	if schedule != "" {
+		if err := ValidateCron(schedule); err != nil {
+			return fmt.Errorf("invalid schedule: %w", err)
+		}
+		switch input.ActionType {
+		case ActionScheduledReminder, ActionScheduledReport, ActionScheduledCleanup:
+		default:
+			return fmt.Errorf("scheduled rule requires a scheduled action type, got %q", input.ActionType)
+		}
+		if strings.TrimSpace(input.EventName) != "" {
+			return fmt.Errorf("scheduled rule must not have an event trigger")
+		}
+	} else if !validEvents[input.EventName] {
 		return fmt.Errorf("unsupported trigger %q", input.EventName)
 	}
 	if err := ValidateCondition(input.Condition); err != nil {
@@ -319,6 +338,12 @@ func ValidateRuleInput(input RuleInput) error {
 			return err
 		}
 		return validateTaskConfig(input.ActionConfig)
+	case ActionScheduledReminder:
+		return validateTaskConfig(input.ActionConfig)
+	case ActionScheduledReport:
+		return validateNoteConfig(input.ActionConfig)
+	case ActionScheduledCleanup:
+		return nil
 	default:
 		return fmt.Errorf("unsupported action type %q", input.ActionType)
 	}

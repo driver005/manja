@@ -130,8 +130,8 @@ func TestRegistration(t *testing.T) {
 		}
 	}
 	migrations := registry.Migrations()
-	if len(migrations) != 1 {
-		t.Fatalf("migrations = %d, want 1", len(migrations))
+	if len(migrations) != 2 {
+		t.Fatalf("migrations = %d, want 2", len(migrations))
 	}
 	sql := migrations[0].SQL
 	for _, want := range []string{

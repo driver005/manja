@@ -152,10 +152,10 @@ type Record struct {
 
 // RecordFilter narrows a record list.
 type RecordFilter struct {
-	Search     string
-	Sort       string
-	Limit      int
-	Offset     int
+	Search string
+	Sort   string
+	Limit  int
+	Offset int
 	// Company filters
 	Industry string
 	City     string
@@ -245,14 +245,14 @@ var (
 
 // NoteRecord is a workspace-scoped note attached to a core record relation.
 type NoteRecord struct {
-	ID             string    `json:"id"`
-	Body           string    `json:"body"`
-	AuthorID       string    `json:"author_id"`
-	AuthorName     string    `json:"author_name"`
-	CompanyID      string    `json:"company_id,omitempty"`
-	PersonID       string    `json:"person_id,omitempty"`
-	OpportunityID  string    `json:"opportunity_id,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
+	ID            string    `json:"id"`
+	Body          string    `json:"body"`
+	AuthorID      string    `json:"author_id"`
+	AuthorName    string    `json:"author_name"`
+	CompanyID     string    `json:"company_id,omitempty"`
+	PersonID      string    `json:"person_id,omitempty"`
+	OpportunityID string    `json:"opportunity_id,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 // NoteFilter narrows a note list.

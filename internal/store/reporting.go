@@ -228,8 +228,6 @@ func mustJSON(m map[string]any) string {
 	return string(b)
 }
 
-
-
 func (s *Store) GetScheduledReports(ctx context.Context) ([]ReportDefinition, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT rd.id::text, rd.workspace_id::text, rd.name, rd.description, rd.report_type, rd.config, COALESCE(rd.schedule,''), rd.enabled, COALESCE(rd.created_by::text,''), COALESCE(u.name,''), rd.created_at, rd.updated_at
@@ -327,4 +325,3 @@ func (s *Store) GenerateReportData(ctx context.Context, workspaceID string, repo
 		return nil, fmt.Errorf("unknown report type: %s", reportType)
 	}
 }
-

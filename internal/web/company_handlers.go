@@ -15,6 +15,7 @@ func (s *Server) companiesIndex(w http.ResponseWriter, r *http.Request) {
 	ws := auth.Identity.Workspace.ID
 	search := clean(r.URL.Query().Get("search"))
 	sort := r.URL.Query().Get("sort")
+	groupBy := clean(r.URL.Query().Get("group_by"))
 	if sort == "" {
 		sort = "name_asc"
 	}
@@ -25,6 +26,9 @@ func (s *Server) companiesIndex(w http.ResponseWriter, r *http.Request) {
 		filters = parseSavedViewFilters(savedView.Filters)
 		if search == "" {
 			search = savedView.Search
+		}
+		if groupBy == "" {
+			groupBy = filters.GroupBy
 		}
 		if r.URL.Query().Get("sort") == "" {
 			if mapped := savedViewHostSort("company", savedView.Sort); mapped != "" {
@@ -59,6 +63,7 @@ func (s *Server) companiesIndex(w http.ResponseWriter, r *http.Request) {
 		Companies: companies,
 		Search:    search,
 		Sort:      sort,
+		GroupBy:   groupBy,
 		Total:     len(companies),
 	}
 	s.render(w, r, http.StatusOK, "companies", data)

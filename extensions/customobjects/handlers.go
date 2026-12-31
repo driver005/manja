@@ -14,8 +14,8 @@ import (
 )
 
 type handlers struct {
-	repo Repository
-	now  func() time.Time
+	repo   Repository
+	now    func() time.Time
 	logger *slog.Logger
 }
 
@@ -35,10 +35,12 @@ type objectForm struct {
 }
 
 type fieldForm struct {
-	Name     string
-	Type     string
-	Options  string
-	Required bool
+	Name       string
+	Type       string
+	Options    string
+	Required   bool
+	ReadRoles  []string
+	WriteRoles []string
 }
 
 type detailState struct {
@@ -75,25 +77,25 @@ type recordRow struct {
 }
 
 type detailView struct {
-	CSRFToken   string
-	Object      Object
-	Fields      []Field
-	RecordRows  []recordRow
-	FieldInputs []fieldInputView
-	FieldForm   fieldForm
-	FieldError  string
-	RecordError string
-	FieldTypes  []string
-	FirstFieldID string
-	LastFieldID  string
-	TotalRecords int
-	SearchQuery  string
+	CSRFToken     string
+	Object        Object
+	Fields        []Field
+	RecordRows    []recordRow
+	FieldInputs   []fieldInputView
+	FieldForm     fieldForm
+	FieldError    string
+	RecordError   string
+	FieldTypes    []string
+	FirstFieldID  string
+	LastFieldID   string
+	TotalRecords  int
+	SearchQuery   string
 	HasPagination bool
-	Page         int
-	TotalPages   int
-	PrevPage     int
-	NextPage     int
-	RecordSearch string
+	Page          int
+	TotalPages    int
+	PrevPage      int
+	NextPage      int
+	RecordSearch  string
 }
 
 type errorView struct {
@@ -382,6 +384,10 @@ func (h *handlers) createField(w http.ResponseWriter, r *http.Request) {
 		h.renderDetail(w, r, info, objectID, detailState{FieldForm: form, FieldError: errMsg}, http.StatusBadRequest)
 		return
 	}
+	input.ReadRoles = parseRoleList(r.PostFormValue("read_roles"))
+	input.WriteRoles = parseRoleList(r.PostFormValue("write_roles"))
+	form.ReadRoles = input.ReadRoles
+	form.WriteRoles = input.WriteRoles
 	if _, err := h.repo.CreateField(r.Context(), info.WorkspaceID, objectID, input); err != nil {
 		switch {
 		case errors.Is(err, ErrDuplicate):

@@ -140,7 +140,7 @@ func TestBillingUsageAndLimits(t *testing.T) {
 		t.Fatalf("expected at limit")
 	}
 
-// Enterprise unlimited
+	// Enterprise unlimited
 	var entPlan BillingPlan
 	for _, p := range plans {
 		if p.Slug == "enterprise" {

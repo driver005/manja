@@ -2,9 +2,9 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
-	"database/sql"
 	"strings"
 	"time"
 
@@ -321,7 +321,6 @@ func (s *Store) DeleteTask(ctx context.Context, workspaceID, actorID, id string)
 	return tx.Commit(ctx)
 }
 
-
 type NoteFilter struct {
 	CompanyID     string
 	PersonID      string
@@ -547,8 +546,6 @@ func parseRecordKind(raw string) (string, bool) {
 		return "", false
 	}
 }
-
-
 
 type TaskFilterExtended struct {
 	Status      string

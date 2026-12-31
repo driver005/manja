@@ -10,21 +10,21 @@ import (
 )
 
 var iconPaths = map[string]string{
-	"git-branch": `<path d="M6 3v12"/><path d="M18 9a3 3 0 0 1 0 6"/><path d="M6 21a3 3 0 0 1 0-6"/><path d="M15 3a3 3 0 0 1 0 6"/>`,
-	"clock":      `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`,
-	"sparkle":    `<path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>`,
-	"chevron-right": `<path d="m9 18 6-6-6-6"/>`,
-	"plus":          `<path d="M5 12h14"/><path d="M12 5v14"/>`,
-	"pencil":        `<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>`,
-	"trash":         `<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>`,
-	"toggle-right":  `<path d="M16 20h-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2"/><circle cx="16" cy="14" r="2"/>`,
-	"toggle-left":   `<path d="M8 20h4a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2"/><circle cx="8" cy="14" r="2"/>`,
-	"eye":           `<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7"/><circle cx="12" cy="12" r="3"/>`,
-	"eye-off":       `<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5"/><path d="M6.61 6.61A10.43 10.43 0 0 0 12 19"/><line x1="1" x2="23" y1="1" y2="23"/>`,
+	"git-branch":     `<path d="M6 3v12"/><path d="M18 9a3 3 0 0 1 0 6"/><path d="M6 21a3 3 0 0 1 0-6"/><path d="M15 3a3 3 0 0 1 0 6"/>`,
+	"clock":          `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`,
+	"sparkle":        `<path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>`,
+	"chevron-right":  `<path d="m9 18 6-6-6-6"/>`,
+	"plus":           `<path d="M5 12h14"/><path d="M12 5v14"/>`,
+	"pencil":         `<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>`,
+	"trash":          `<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>`,
+	"toggle-right":   `<path d="M16 20h-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2"/><circle cx="16" cy="14" r="2"/>`,
+	"toggle-left":    `<path d="M8 20h4a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2"/><circle cx="8" cy="14" r="2"/>`,
+	"eye":            `<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7"/><circle cx="12" cy="12" r="3"/>`,
+	"eye-off":        `<path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5"/><path d="M6.61 6.61A10.43 10.43 0 0 0 12 19"/><line x1="1" x2="23" y1="1" y2="23"/>`,
 	"alert-triangle": `<path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L21.71 3.86a2 2 0 0 0-3.42 0"/><line x1="12" x2="12.01" y1="9" y2="15"/><line x1="12" x2="12.01" y1="16" y2="16"/>`,
-	"info":          `<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>`,
-	"check-circle":  `<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>`,
-	"x-circle":      `<circle cx="12" cy="12" r="10"/><line x1="15" x2="9" y1="9" y2="15"/><line x1="9" x2="15" y1="9" y2="15"/>`,
+	"info":           `<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>`,
+	"check-circle":   `<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>`,
+	"x-circle":       `<circle cx="12" cy="12" r="10"/><line x1="15" x2="9" y1="9" y2="15"/><line x1="9" x2="15" y1="9" y2="15"/>`,
 }
 
 func icon(name string) template.HTML {
@@ -121,10 +121,10 @@ func formatTimeAgo(t time.Time) string {
 }
 
 var pageTemplate = template.Must(template.New("workflows-page").Funcs(template.FuncMap{
-	"formatTimeAgo": formatTimeAgo,
-	"icon":          icon,
+	"formatTimeAgo":        formatTimeAgo,
+	"icon":                 icon,
 	"executionStatusClass": executionStatusClass,
-	"formatTime":   formatTime,
+	"formatTime":           formatTime,
 }).Parse(`
 <div class="grid gap-6 lg:grid-cols-4">
   <div class="lg:col-span-3 space-y-6">
@@ -343,10 +343,10 @@ var pageTemplate = template.Must(template.New("workflows-page").Funcs(template.F
 `))
 
 var editTemplate = template.Must(template.New("workflows-edit").Funcs(template.FuncMap{
-	"formatTimeAgo": formatTimeAgo,
-	"icon":          icon,
+	"formatTimeAgo":        formatTimeAgo,
+	"icon":                 icon,
 	"executionStatusClass": executionStatusClass,
-	"formatTime":   formatTime,
+	"formatTime":           formatTime,
 }).Parse(`
 <div class="grid gap-6 lg:grid-cols-4">
   <div class="lg:col-span-3 space-y-6">

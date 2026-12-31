@@ -1,6 +1,9 @@
 package customobjects
 
-import "html/template"
+import (
+	"html/template"
+	"strings"
+)
 
 var iconPaths = map[string]string{
 	"dashboard":     `<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>`,
@@ -61,6 +64,9 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
 	"icon": icon,
 	"add":  func(a, b int) int { return a + b },
 	"sub":  func(a, b int) int { return a - b },
+	"joinRoles": func(roles []string) string {
+		return strings.Join(roles, ",")
+	},
 }).Parse(`
 {{define "list"}}
 <div class="page-head">
@@ -299,6 +305,16 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
             <input class="checkbox checkbox-primary" name="required" type="checkbox" value="1"{{if .FieldForm.Required}} checked{{end}}>
           </label>
         </div>
+        <div class="field field-span-2">
+          <label for="field-read-roles">Read roles</label>
+          <input class="input w-full" id="field-read-roles" name="read_roles" type="text" value="{{joinRoles .FieldForm.ReadRoles}}" placeholder="admin, owner (comma-separated)">
+          <span class="field-hint">Comma-separated role names that may read this field. Empty means all roles.</span>
+        </div>
+        <div class="field field-span-2">
+          <label for="field-write-roles">Write roles</label>
+          <input class="input w-full" id="field-write-roles" name="write_roles" type="text" value="{{joinRoles .FieldForm.WriteRoles}}" placeholder="admin, owner (comma-separated)">
+          <span class="field-hint">Comma-separated role names that may write this field. Empty means all roles.</span>
+        </div>
       </div>
       <div class="form-actions">
         <button class="btn btn-secondary" type="submit">Add field</button>
@@ -535,3 +551,8 @@ function toggleEditField(fieldID) {
 </section>
 {{end}}
 `))
+
+// joinRoles joins a role list for template rendering.
+func joinRoles(roles []string) string {
+	return strings.Join(roles, ",")
+}

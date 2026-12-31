@@ -136,6 +136,16 @@ func (m *memoryRepository) ListFields(ctx context.Context, workspaceID, objectID
 	for _, field := range m.fields {
 		if field.WorkspaceID == workspaceID && field.ObjectID == objectID {
 			field.Options = append([]string(nil), field.Options...)
+			if field.ReadRoles == nil {
+				field.ReadRoles = []string{}
+			} else {
+				field.ReadRoles = append([]string(nil), field.ReadRoles...)
+			}
+			if field.WriteRoles == nil {
+				field.WriteRoles = []string{}
+			} else {
+				field.WriteRoles = append([]string(nil), field.WriteRoles...)
+			}
 			fields = append(fields, field)
 		}
 	}
@@ -169,7 +179,9 @@ func (m *memoryRepository) CreateField(ctx context.Context, workspaceID, objectI
 		ID: m.nextID("field"), WorkspaceID: workspaceID, ObjectID: objectID,
 		Name: input.Name, FieldKey: input.FieldKey, FieldType: input.Type,
 		Options: append([]string(nil), input.Options...), Required: input.Required,
-		Position: position,
+		Position:   position,
+		ReadRoles:  append([]string(nil), input.ReadRoles...),
+		WriteRoles: append([]string(nil), input.WriteRoles...),
 	}
 	m.fields[field.ID] = field
 	return field, nil

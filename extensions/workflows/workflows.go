@@ -17,8 +17,9 @@ CREATE TABLE IF NOT EXISTS workflow_rules (
     name text NOT NULL,
     event_name text NOT NULL,
     condition jsonb NOT NULL DEFAULT '{}'::jsonb,
-    action_type text NOT NULL CHECK (action_type IN ('add_note', 'create_task')),
+    action_type text NOT NULL CHECK (action_type IN ('add_note', 'create_task', 'scheduled_reminder', 'scheduled_report', 'scheduled_cleanup')),
     action_config jsonb NOT NULL DEFAULT '{}'::jsonb,
+    schedule text NOT NULL DEFAULT '',
     enabled boolean NOT NULL DEFAULT true,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now()

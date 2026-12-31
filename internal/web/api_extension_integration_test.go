@@ -573,5 +573,4 @@ func TestExtensionJSONAPINotesAndTasks(t *testing.T) {
 		t.Fatalf("other workspace tasks not empty = %+v err=%v", taskList.Data, err)
 	}
 
-
 }

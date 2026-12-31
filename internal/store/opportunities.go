@@ -23,16 +23,16 @@ type OpportunityInput struct {
 }
 
 type OpportunityFilter struct {
-	Search           string
-	CompanyID        string
-	ContactID        string
-	StageID          string
-	OwnerID          string
-	Status           string
-	MinAmount        *float64
-	MaxAmount        *float64
-	CloseDateFrom    string
-	CloseDateTo      string
+	Search        string
+	CompanyID     string
+	ContactID     string
+	StageID       string
+	OwnerID       string
+	Status        string
+	MinAmount     *float64
+	MaxAmount     *float64
+	CloseDateFrom string
+	CloseDateTo   string
 }
 
 const opportunityColumns = `

@@ -71,6 +71,10 @@ func TestPostgresRepositoryIntegration(t *testing.T) {
 		_ = tx.Rollback(ctx)
 		t.Fatalf("apply migration: %v", err)
 	}
+	if _, err := tx.Exec(ctx, fieldPermissionsMigration, pgx.QueryExecModeSimpleProtocol); err != nil {
+		_ = tx.Rollback(ctx)
+		t.Fatalf("apply field permissions migration: %v", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatalf("commit migration: %v", err)
 	}

@@ -37,6 +37,7 @@ func (s *Server) opportunitiesIndex(w http.ResponseWriter, r *http.Request) {
 	auth, _ := authFrom(r)
 	ws := auth.Identity.Workspace.ID
 	search := clean(r.URL.Query().Get("search"))
+	groupBy := clean(r.URL.Query().Get("group_by"))
 	view := r.URL.Query().Get("view")
 	switch view {
 	case "table", "calendar":
@@ -57,6 +58,9 @@ func (s *Server) opportunitiesIndex(w http.ResponseWriter, r *http.Request) {
 		filters = parseSavedViewFilters(savedView.Filters)
 		if search == "" {
 			search = savedView.Search
+		}
+		if groupBy == "" {
+			groupBy = filters.GroupBy
 		}
 	}
 	stages, err := s.store.ListStages(r.Context(), ws)
@@ -94,6 +98,7 @@ func (s *Server) opportunitiesIndex(w http.ResponseWriter, r *http.Request) {
 		Stages:        stages,
 		Search:        search,
 		View:          view,
+		GroupBy:       groupBy,
 		Total:         len(opportunities),
 		TotalValue:    totalValue,
 		Calendar:      buildCalendarMonth(month, opportunities, now),

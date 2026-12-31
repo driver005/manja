@@ -53,6 +53,13 @@ CREATE INDEX IF NOT EXISTS records_object_created_idx
     ON records (workspace_id, object_id, created_at DESC);
 `
 
+const fieldPermissionsMigration = `
+ALTER TABLE ext_custom_objects.fields
+    ADD COLUMN IF NOT EXISTS read_roles text[] NOT NULL DEFAULT '{}';
+ALTER TABLE ext_custom_objects.fields
+    ADD COLUMN IF NOT EXISTS write_roles text[] NOT NULL DEFAULT '{}';
+`
+
 // Extension implements extension.Extension.
 type Extension struct{}
 
@@ -74,6 +81,9 @@ func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 		return errors.New("custom-objects requires the storage service")
 	}
 	if err := reg.AddMigration("0001_custom_objects", migrationSQL); err != nil {
+		return err
+	}
+	if err := reg.AddMigration("0002_field_permissions", fieldPermissionsMigration); err != nil {
 		return err
 	}
 	if err := reg.AddNavItem(extension.NavItem{

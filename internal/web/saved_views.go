@@ -30,6 +30,7 @@ type savedViewFilters struct {
 	MinAmount            *float64 `json:"min_amount,omitempty"`
 	MaxAmount            *float64 `json:"max_amount,omitempty"`
 	Status               string   `json:"status,omitempty"`
+	GroupBy              string   `json:"group_by,omitempty"`
 }
 
 func parseSavedViewFilters(raw []byte) savedViewFilters {

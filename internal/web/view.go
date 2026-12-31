@@ -128,6 +128,7 @@ type CompaniesPage struct {
 	Companies []store.Company
 	Search    string
 	Sort      string
+	GroupBy   string
 	Total     int
 }
 
@@ -190,10 +191,11 @@ type CompanyPage struct {
 
 type PeoplePage struct {
 	Page
-	People []store.Person
-	Search string
-	Sort   string
-	Total  int
+	People  []store.Person
+	Search  string
+	Sort    string
+	GroupBy string
+	Total   int
 }
 
 type PersonForm struct {
@@ -298,6 +300,7 @@ type OpportunitiesPage struct {
 	Stages        []store.Stage
 	Search        string
 	View          string
+	GroupBy       string
 	Total         int
 	TotalValue    float64
 	Calendar      CalendarView

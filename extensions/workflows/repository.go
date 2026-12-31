@@ -44,7 +44,7 @@ type rowScanner interface {
 	Scan(dest ...any) error
 }
 
-const ruleColumns = `id::text, workspace_id::text, name, event_name, condition, action_type, action_config, enabled, created_at, updated_at`
+const ruleColumns = `id::text, workspace_id::text, name, event_name, condition, action_type, action_config, schedule, enabled, created_at, updated_at`
 
 func (r *PostgresRepository) ListRules(ctx context.Context, workspaceID string) ([]Rule, error) {
 	rows, err := r.db.Query(ctx, `
@@ -132,10 +132,10 @@ func (r *PostgresRepository) CreateRule(ctx context.Context, workspaceID string,
 	}
 	err = r.db.QueryRow(ctx, `
 		INSERT INTO ext_workflows.workflow_rules
-			(workspace_id, name, event_name, condition, action_type, action_config, enabled)
-		VALUES ($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7)
+			(workspace_id, name, event_name, condition, action_type, action_config, schedule, enabled)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8)
 		RETURNING id::text, created_at, updated_at`,
-		workspaceID, rule.Name, rule.EventName, string(conditionJSON), rule.ActionType, string(configJSON), rule.Enabled,
+		workspaceID, rule.Name, rule.EventName, string(conditionJSON), rule.ActionType, string(configJSON), strings.TrimSpace(rule.Schedule), rule.Enabled,
 	).Scan(&rule.ID, &rule.CreatedAt, &rule.UpdatedAt)
 	if err != nil {
 		return Rule{}, fmt.Errorf("create workflow rule: %w", err)
@@ -162,11 +162,12 @@ func (r *PostgresRepository) UpdateRule(ctx context.Context, workspaceID, id str
 		    condition = $5::jsonb,
 		    action_type = $6,
 		    action_config = $7::jsonb,
-		    enabled = $8,
+		    schedule = $8,
+		    enabled = $9,
 		    updated_at = now()
 		WHERE workspace_id = $1 AND id::text = $2`,
 		workspaceID, id, strings.TrimSpace(input.Name), input.EventName,
-		string(conditionJSON), input.ActionType, string(configJSON), input.Enabled)
+		string(conditionJSON), input.ActionType, string(configJSON), strings.TrimSpace(input.Schedule), input.Enabled)
 	if err != nil {
 		return false, fmt.Errorf("update workflow rule: %w", err)
 	}
@@ -311,7 +312,7 @@ func scanRule(row rowScanner) (Rule, error) {
 	var conditionRaw, configRaw []byte
 	if err := row.Scan(
 		&rule.ID, &rule.WorkspaceID, &rule.Name, &rule.EventName, &conditionRaw,
-		&rule.ActionType, &configRaw, &rule.Enabled, &rule.CreatedAt, &rule.UpdatedAt,
+		&rule.ActionType, &configRaw, &rule.Schedule, &rule.Enabled, &rule.CreatedAt, &rule.UpdatedAt,
 	); err != nil {
 		return Rule{}, fmt.Errorf("scan workflow rule: %w", err)
 	}
