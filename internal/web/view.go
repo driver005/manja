@@ -69,6 +69,12 @@ type ErrorPage struct {
 	Code    string
 }
 
+// WebSocketConfig carries client-side WebSocket settings for templates.
+type WebSocketConfig struct {
+	URL   string
+	Token string
+}
+
 type DashboardPage struct {
 	Page
 	Dashboard store.Dashboard
@@ -111,10 +117,10 @@ type ReportingPage struct {
 
 type ReportRunPage struct {
 	Page
-	Run          store.ReportRun
-	Definition   store.ReportDefinition
-	Reports      []store.ReportDefinition
-	RecentRuns   []store.ReportRun
+	Run        store.ReportRun
+	Definition store.ReportDefinition
+	Reports    []store.ReportDefinition
+	RecentRuns []store.ReportRun
 }
 
 type CompaniesPage struct {

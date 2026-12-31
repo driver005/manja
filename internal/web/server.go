@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/driver005/manja/internal/store"
+	"github.com/driver005/manja/internal/websocket"
 	"github.com/driver005/manja/pkg/extension"
 )
 
@@ -49,6 +50,7 @@ type Server struct {
 	sessionTTL   time.Duration
 	logger       *slog.Logger
 	extensions   *extension.Registry
+	hub          *websocket.Hub
 }
 
 type ctxKey int
@@ -77,6 +79,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		sessionTTL:   opts.SessionTTL,
 		logger:       slog.Default(),
 		extensions:   opts.Extensions,
+		hub:          websocket.NewHub(),
 	}
 
 	funcs := templateFuncs()
@@ -130,6 +133,7 @@ func (s *Server) Handler() http.Handler {
 		s.static.ServeHTTP(w, r)
 	})
 	mux.Handle("GET /static/", staticHandler)
+	mux.HandleFunc("GET /ws", websocket.Handler(s.hub, s.store))
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /manifest.json", s.manifestHandler)
 	mux.HandleFunc("GET /sw.js", s.serviceWorkerHandler)
@@ -279,6 +283,9 @@ func (s *Server) Handler() http.Handler {
 
 	return s.recoverer(s.securityHeaders(s.logging(s.withSession(s.withExtensions(mux)))))
 }
+
+// Hub returns the WebSocket hub for broadcasting.
+func (s *Server) Hub() *websocket.Hub { return s.hub }
 
 func (s *Server) root(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/dashboard", http.StatusSeeOther)

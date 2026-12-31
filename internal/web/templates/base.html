@@ -84,5 +84,93 @@
     </div>
     <form method="dialog" class="modal-backdrop"><button aria-label="Close search">close</button></form>
   </dialog>
+  <script>
+    (function () {
+      var ws = null;
+      var retries = 0;
+      var maxRetries = 10;
+      var heartbeatTimer = null;
+      function protocol() { return location.protocol === 'https:' ? 'wss:' : 'ws:'; }
+      function connect() {
+        if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+        ws = new WebSocket(protocol() + '//' + location.host + '/ws');
+        ws.onopen = function () {
+          retries = 0;
+          startHeartbeat();
+          sendPresence('joined');
+        };
+        ws.onmessage = function (ev) {
+          try {
+            var data = JSON.parse(ev.data);
+            handleEvent(data);
+          } catch (e) {}
+        };
+        ws.onclose = function () {
+          stopHeartbeat();
+          scheduleReconnect();
+        };
+        ws.onerror = function () { /* handled by onclose */ };
+      }
+      function scheduleReconnect() {
+        if (retries >= maxRetries) return;
+        var delay = Math.min(30000, 1000 * Math.pow(2, retries));
+        retries++;
+        setTimeout(connect, delay);
+      }
+      function startHeartbeat() {
+        stopHeartbeat();
+        heartbeatTimer = setInterval(function () {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            try { ws.send(JSON.stringify({ type: 'ping' })); } catch (e) {}
+          }
+        }, 30000);
+      }
+      function stopHeartbeat() {
+        if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+      }
+      function sendPresence(status) {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        var m = location.pathname.match(/^\/(companies|people|opportunities)\/([^\/]+)/);
+        if (!m) return;
+        ws.send(JSON.stringify({
+          type: 'user.presence',
+          payload: { entity: m[1], id: m[2], status: status }
+        }));
+      }
+      function handleEvent(data) {
+        if (!data || !data.type) return;
+        if (data.type === 'ping') return;
+        var msg = data.type.replace('.', ' ');
+        showToast(msg + (data.payload && data.payload.name ? ': ' + data.payload.name : ''));
+        // update counts if present
+        if (data.payload && typeof data.payload.count !== 'undefined') {
+          var el = document.querySelector('[data-count-key="' + data.type + '"]');
+          if (el) el.textContent = data.payload.count;
+        }
+      }
+      function showToast(text) {
+        var container = document.getElementById('ws-toast-container');
+        if (!container) {
+          container = document.createElement('div');
+          container.id = 'ws-toast-container';
+          container.className = 'toast toast-end toast-top z-50';
+          document.body.appendChild(container);
+        }
+        var alert = document.createElement('div');
+        alert.className = 'alert alert-info shadow-lg';
+        alert.textContent = text;
+        container.appendChild(alert);
+        setTimeout(function () { alert.remove(); }, 4000);
+      }
+      window.addEventListener('beforeunload', function () { sendPresence('left'); });
+      // only connect on authenticated pages (body has data-auth)
+      if (document.body && document.body.dataset && document.body.dataset.auth === '1') {
+        connect();
+      } else {
+        // best effort: connect anyway if session cookie present
+        connect();
+      }
+    })();
+  </script>
 </body>
 </html>{{end}}
