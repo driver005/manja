@@ -529,29 +529,52 @@ func (s *Server) ssoSAMLACS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	raw, err := base64.StdEncoding.DecodeString(respB64)
-	if err != nil {
+	if err != nil || len(raw) == 0 || len(raw) > 2<<20 {
 		redirectFlash(w, r, "/login", "Invalid SAML response.")
 		return
 	}
-	// extract NameID
-	nameID := extractXMLTag(string(raw), "NameID")
-	email := extractAttr(string(raw), "email")
+	state, ok := s.ssoStateFromCookie(r)
+	if !ok || state.ProviderID == "" || state.WorkspaceID == "" {
+		redirectFlash(w, r, "/login", "SSO session expired. Try again.")
+		return
+	}
+	provider, err := s.store.GetSSOProvider(r.Context(), state.WorkspaceID, state.ProviderID)
+	if err != nil || !provider.Enabled || provider.ProviderType != "saml" {
+		redirectFlash(w, r, "/login", "SSO provider not found.")
+		return
+	}
+	// Basic hardening without XML DSig dependency: bind to state + provider config.
+	// If an IdP certificate is configured, require the response to carry a signature element.
+	rawStr := string(raw)
+	if strings.TrimSpace(provider.IdPCertificate) != "" && !strings.Contains(rawStr, "Signature") {
+		redirectFlash(w, r, "/login", "SAML response must be signed.")
+		return
+	}
+	if provider.IdPEntityID != "" && !strings.Contains(rawStr, provider.IdPEntityID) {
+		redirectFlash(w, r, "/login", "SAML issuer mismatch.")
+		return
+	}
+	if provider.SPEntityID != "" && !strings.Contains(rawStr, provider.SPEntityID) {
+		// audience/entity may be absent in some minimal responses; only enforce when present as Audience.
+		if strings.Contains(rawStr, "Audience") {
+			redirectFlash(w, r, "/login", "SAML audience mismatch.")
+			return
+		}
+	}
+	// extract NameID/email
+	nameID := extractXMLTag(rawStr, "NameID")
+	email := extractAttr(rawStr, "email")
 	if email == "" {
 		email = nameID
 	}
-	name := extractAttr(string(raw), "name")
+	name := extractAttr(rawStr, "name")
 	if name == "" {
 		name = email
 	}
-	state, _ := s.ssoStateFromCookie(r)
-	provider, err := s.store.GetSSOProvider(r.Context(), state.WorkspaceID, state.ProviderID)
-	if err != nil {
-		// fallback: try query params
-		provider, err = s.ssoProviderFromRequest(r)
-		if err != nil {
-			redirectFlash(w, r, "/login", "SSO provider not found.")
-			return
-		}
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" || !validEmail(email) {
+		redirectFlash(w, r, "/login", "SAML response missing valid email.")
+		return
 	}
 	externalID := nameID
 	if externalID == "" {
