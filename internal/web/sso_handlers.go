@@ -2,11 +2,14 @@ package web
 
 import (
 	"context"
+	"crypto"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math/big"
 	"net/http"
 	"net/url"
 	"strings"
@@ -112,15 +115,16 @@ func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
 
 	if provider.ProviderType == "saml" {
 		authn := buildAuthnRequest(provider)
-		params := url.Values{}
-		params.Set("SAMLRequest", base64.StdEncoding.EncodeToString([]byte(authn)))
-		params.Set("RelayState", state.Nonce)
-		target := provider.IdPSSOURL
-		if target == "" {
+		target, err := url.Parse(provider.IdPSSOURL)
+		if err != nil || target.Scheme == "" || target.Host == "" {
 			redirectFlash(w, r, "/login", "SAML IdP SSO URL not configured.")
 			return
 		}
-		http.Redirect(w, r, target+"?"+params.Encode(), http.StatusFound)
+		q := target.Query()
+		q.Set("SAMLRequest", base64.StdEncoding.EncodeToString([]byte(authn)))
+		q.Set("RelayState", state.Nonce)
+		target.RawQuery = q.Encode()
+		http.Redirect(w, r, target.String(), http.StatusFound)
 		return
 	}
 
@@ -137,6 +141,7 @@ func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	params.Set("scope", scopes)
 	params.Set("state", state.Nonce)
+	params.Set("nonce", state.Nonce)
 	http.Redirect(w, r, authURL+"?"+params.Encode(), http.StatusFound)
 }
 
@@ -167,16 +172,154 @@ func buildAuthnRequest(provider store.SSOProvider) string {
 		randomNonce(), time.Now().UTC().Format(time.RFC3339), provider.IdPSSOURL, "", entityID)
 }
 
+func subtleConstantTimeCompare(a, b string) int {
+	if len(a) != len(b) {
+		return 0
+	}
+	var v byte
+	for i := 0; i < len(a); i++ {
+		v |= a[i] ^ b[i]
+	}
+	if v == 0 {
+		return 1
+	}
+	return 0
+}
+
+func verifyOIDCSignature(ctx context.Context, client *http.Client, provider store.SSOProvider, alg, kid string, signingInput, sig []byte) error {
+	switch alg {
+	case "RS256", "RS384", "RS512", "none", "":
+	default:
+		return fmt.Errorf("unsupported jwt alg %q", alg)
+	}
+	if alg == "none" {
+		return fmt.Errorf("unsigned jwt")
+	}
+	issuer := strings.TrimRight(provider.IssuerURL, "/")
+	discURL := issuer + "/.well-known/openid-configuration"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, discURL, nil)
+	if err != nil {
+		return err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("oidc discovery failed: %d", resp.StatusCode)
+	}
+	var disc struct {
+		Issuer  string `json:"issuer"`
+		JWKSURI string `json:"jwks_uri"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&disc); err != nil {
+		return err
+	}
+	if strings.TrimRight(disc.Issuer, "/") != issuer {
+		return fmt.Errorf("discovery issuer mismatch")
+	}
+	if disc.JWKSURI == "" {
+		return fmt.Errorf("missing jwks_uri")
+	}
+	jwksReq, err := http.NewRequestWithContext(ctx, http.MethodGet, disc.JWKSURI, nil)
+	if err != nil {
+		return err
+	}
+	jwksResp, err := client.Do(jwksReq)
+	if err != nil {
+		return err
+	}
+	defer jwksResp.Body.Close()
+	if jwksResp.StatusCode != http.StatusOK {
+		return fmt.Errorf("jwks fetch failed: %d", jwksResp.StatusCode)
+	}
+	var jwks struct {
+		Keys []json.RawMessage `json:"keys"`
+	}
+	if err := json.NewDecoder(jwksResp.Body).Decode(&jwks); err != nil {
+		return err
+	}
+	for _, raw := range jwks.Keys {
+		var key struct {
+			Kty string `json:"kty"`
+			Kid string `json:"kid"`
+			Use string `json:"use"`
+			Alg string `json:"alg"`
+			N   string `json:"n"`
+			E   string `json:"e"`
+		}
+		if err := json.Unmarshal(raw, &key); err != nil {
+			continue
+		}
+		if key.Kty != "RSA" {
+			continue
+		}
+		if kid != "" && key.Kid != kid {
+			continue
+		}
+		if key.Use != "" && key.Use != "sig" {
+			continue
+		}
+		pub, err := rsaPublicKeyFromJWK(key.N, key.E)
+		if err != nil {
+			continue
+		}
+		var hash crypto.Hash
+		switch alg {
+		case "RS256":
+			hash = crypto.SHA256
+		case "RS384":
+			hash = crypto.SHA384
+		case "RS512":
+			hash = crypto.SHA512
+		}
+		if err := rsaVerifyPKCS1v15(pub, hash, signingInput, sig); err == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("no matching jwk for kid %q", kid)
+}
+
+func rsaPublicKeyFromJWK(nB64, eB64 string) (*rsa.PublicKey, error) {
+	nBytes, err := base64.RawURLEncoding.DecodeString(nB64)
+	if err != nil {
+		return nil, err
+	}
+	eBytes, err := base64.RawURLEncoding.DecodeString(eB64)
+	if err != nil {
+		return nil, err
+	}
+	if len(nBytes) == 0 || len(eBytes) == 0 {
+		return nil, fmt.Errorf("invalid rsa key")
+	}
+	e := 0
+	for _, b := range eBytes {
+		e = e<<8 + int(b)
+	}
+	return &rsa.PublicKey{N: new(big.Int).SetBytes(nBytes), E: e}, nil
+}
+
+func rsaVerifyPKCS1v15(pub *rsa.PublicKey, hash crypto.Hash, signingInput, sig []byte) error {
+	if pub == nil || pub.N == nil || pub.E == 0 {
+		return fmt.Errorf("invalid rsa public key")
+	}
+	h := hash.New()
+	_, _ = h.Write(signingInput)
+	return rsa.VerifyPKCS1v15(pub, hash, h.Sum(nil), sig)
+}
+
 func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	state, ok := s.ssoStateFromCookie(r)
 	if !ok {
 		redirectFlash(w, r, "/login", "SSO state missing or expired.")
 		return
 	}
-	if r.URL.Query().Get("state") != state.Nonce {
+	if subtleConstantTimeCompare(r.URL.Query().Get("state"), state.Nonce) != 1 {
 		redirectFlash(w, r, "/login", "SSO state mismatch.")
 		return
 	}
+	s.clearSSOStateCookie(w)
 	provider, err := s.store.GetSSOProvider(r.Context(), state.WorkspaceID, state.ProviderID)
 	if err != nil {
 		redirectFlash(w, r, "/login", "SSO provider not found.")
@@ -196,27 +339,33 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	form.Set("redirect_uri", redirectURI)
 	form.Set("client_id", provider.ClientID)
 	form.Set("client_secret", provider.ClientSecret)
-	resp, err := http.PostForm(tokenURL, form)
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.PostForm(tokenURL, form)
 	if err != nil {
 		s.logger.Error("oidc token exchange", "error", err)
 		redirectFlash(w, r, "/login", "SSO token exchange failed.")
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		redirectFlash(w, r, "/login", "SSO token exchange failed.")
+		return
+	}
 	var tok struct {
 		IDToken string `json:"id_token"`
+		AccessToken string `json:"access_token"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&tok); err != nil || tok.IDToken == "" {
 		redirectFlash(w, r, "/login", "Invalid token response.")
 		return
 	}
-	claims, err := validateIDToken(tok.IDToken, provider)
+	claims, err := validateIDToken(r.Context(), client, tok.IDToken, provider, state.Nonce)
 	if err != nil {
 		s.logger.Error("id token validation", "error", err)
 		redirectFlash(w, r, "/login", "Invalid ID token.")
 		return
 	}
-	externalID := claims["sub"].(string)
+	externalID, _ := claims["sub"].(string)
 	email := stringClaim(claims, "email")
 	name := stringClaim(claims, "name")
 	if name == "" {
@@ -243,7 +392,7 @@ func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
 
-func validateIDToken(token string, provider store.SSOProvider) (map[string]any, error) {
+func validateIDToken(ctx context.Context, client *http.Client, token string, provider store.SSOProvider, expectedNonce string) (map[string]any, error) {
 	parts := strings.Split(token, ".")
 	if len(parts) != 3 {
 		return nil, fmt.Errorf("invalid jwt")
@@ -256,23 +405,61 @@ func validateIDToken(token string, provider store.SSOProvider) (map[string]any, 
 	if err := json.Unmarshal(payload, &claims); err != nil {
 		return nil, err
 	}
-	if iss, _ := claims["iss"].(string); iss != "" && provider.IssuerURL != "" && !strings.HasPrefix(provider.IssuerURL, iss) && iss != strings.TrimRight(provider.IssuerURL, "/") {
-		// allow
+	issuer := strings.TrimRight(provider.IssuerURL, "/")
+	if iss, _ := claims["iss"].(string); issuer != "" && iss != issuer {
+		return nil, fmt.Errorf("issuer mismatch")
 	}
-	// expiry
 	if exp, ok := claims["exp"].(float64); ok {
-		if time.Now().Unix() > int64(exp) {
+		if time.Now().Unix() > int64(exp)+60 {
 			return nil, fmt.Errorf("token expired")
 		}
+	} else {
+		return nil, fmt.Errorf("missing exp")
 	}
-	// audience
-	if aud, ok := claims["aud"].(string); ok && provider.ClientID != "" {
-		if aud != provider.ClientID {
-			// maybe array; ignore strict
+	if nbf, ok := claims["nbf"].(float64); ok && time.Now().Unix()+60 < int64(nbf) {
+		return nil, fmt.Errorf("token not yet valid")
+	}
+	okAud := false
+	switch aud := claims["aud"].(type) {
+	case string:
+		okAud = provider.ClientID != "" && aud == provider.ClientID
+	case []any:
+		for _, v := range aud {
+			if s, _ := v.(string); s == provider.ClientID {
+				okAud = true
+				break
+			}
+		}
+	}
+	if !okAud {
+		return nil, fmt.Errorf("audience mismatch")
+	}
+	if expectedNonce != "" {
+		if nonce, _ := claims["nonce"].(string); subtleConstantTimeCompare(nonce, expectedNonce) != 1 {
+			return nil, fmt.Errorf("nonce mismatch")
 		}
 	}
 	if sub, _ := claims["sub"].(string); sub == "" {
 		return nil, fmt.Errorf("missing sub")
+	}
+	headerJSON, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return nil, fmt.Errorf("invalid jwt header")
+	}
+	var header struct {
+		Alg string `json:"alg"`
+		Kid string `json:"kid"`
+	}
+	if err := json.Unmarshal(headerJSON, &header); err != nil {
+		return nil, fmt.Errorf("invalid jwt header")
+	}
+	signingInput := []byte(parts[0] + "." + parts[1])
+	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
+	if err != nil {
+		return nil, fmt.Errorf("invalid jwt signature")
+	}
+	if err := verifyOIDCSignature(ctx, client, provider, header.Alg, header.Kid, signingInput, sig); err != nil {
+		return nil, err
 	}
 	return claims, nil
 }
