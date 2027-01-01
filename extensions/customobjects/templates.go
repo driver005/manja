@@ -354,15 +354,59 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
   </header>
   <div class="card-body">
     {{if .Fields}}
-    <form method="get" class="mb-4 flex items-center gap-2">
-      <input type="hidden" name="page" value="1">
-      <div class="form-control w-full max-w-xs">
-        <input class="input input-bordered" type="search" name="q" placeholder="Search records…" value="{{.SearchQuery}}">
+    <div class="mb-4 flex flex-wrap items-center gap-2 justify-between">
+      <form method="get" class="flex items-center gap-2">
+        <input type="hidden" name="page" value="1">
+        {{if .BoardMode}}<input type="hidden" name="view" value="board">{{end}}
+        {{if .GroupBy}}<input type="hidden" name="group_by" value="{{.GroupBy}}">{{end}}
+        <div class="form-control w-full max-w-xs">
+          <input class="input input-bordered" type="search" name="q" placeholder="Search records…" value="{{.SearchQuery}}">
+        </div>
+        <button class="btn btn-ghost btn-sm" type="submit">Search</button>
+        {{if .SearchQuery}}<a class="btn btn-ghost btn-sm" href="/ext/custom-objects/objects/{{.Object.ID}}{{if .BoardMode}}?view=board{{if .GroupBy}}&amp;group_by={{.GroupBy}}{{end}}{{end}}">Clear</a>{{end}}
+      </form>
+      <div class="flex items-center gap-2">
+        <a class="btn btn-sm {{if not .BoardMode}}btn-primary{{else}}btn-ghost{{end}}" href="/ext/custom-objects/objects/{{.Object.ID}}?q={{.SearchQuery}}">Table</a>
+        {{if .GroupByOptions}}
+        <form method="get" class="flex items-center gap-2">
+          <input type="hidden" name="view" value="board">
+          <input type="hidden" name="q" value="{{.SearchQuery}}">
+          <select class="select select-bordered select-sm" name="group_by">
+            {{range .GroupByOptions}}<option value="{{.FieldKey}}" {{if eq $.GroupBy .FieldKey}}selected{{end}}>{{.Name}}</option>{{end}}
+          </select>
+          <button class="btn btn-sm {{if .BoardMode}}btn-primary{{else}}btn-ghost{{end}}" type="submit">Board</button>
+        </form>
+        {{end}}
       </div>
-      <button class="btn btn-ghost btn-sm" type="submit">Search</button>
-      {{if .SearchQuery}}<a class="btn btn-ghost btn-sm" href="/ext/custom-objects/objects/{{.Object.ID}}">Clear</a>{{end}}
-    </form>
-    {{if .RecordRows}}
+    </div>
+
+    {{if .BoardMode}}
+      {{if .BoardGroups}}
+      <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        {{range .BoardGroups}}
+        <section class="rounded-box border border-base-300 bg-base-200/40 p-3">
+          <div class="flex items-center justify-between mb-2">
+            <h4 class="font-semibold text-sm">{{.Label}}</h4>
+            <span class="badge badge-neutral badge-sm">{{.Count}}</span>
+          </div>
+          <div class="space-y-2">
+            {{range .Rows}}
+            <a class="card bg-base-100 shadow-sm block" href="/ext/custom-objects/objects/{{$.Object.ID}}/records/{{.ID}}">
+              <div class="card-body p-3">
+                <div class="font-medium text-sm">{{.Title}}</div>
+                <div class="text-xs text-base-content/60">{{.CreatedAt}}</div>
+              </div>
+            </a>
+            {{end}}
+            {{if not .Rows}}<p class="text-xs text-base-content/50">No records</p>{{end}}
+          </div>
+        </section>
+        {{end}}
+      </div>
+      {{else}}
+      <p class="muted">No board groups available. Add a select/checkbox field.</p>
+      {{end}}
+    {{else if .RecordRows}}
     <div class="table-wrap">
       <table class="table data-table">
         <thead>

@@ -76,6 +76,14 @@ type recordRow struct {
 	CreatedAt string
 	UpdatedAt string
 	Cells     []recordCell
+	Title     string
+}
+
+type boardGroup struct {
+	Key    string
+	Label  string
+	Rows   []recordRow
+	Count  int
 }
 
 type detailView struct {
@@ -100,6 +108,10 @@ type detailView struct {
 	PrevPage        int
 	NextPage        int
 	RecordSearch    string
+	BoardMode       bool
+	GroupBy         string
+	GroupByOptions  []Field
+	BoardGroups     []boardGroup
 }
 
 type errorView struct {
@@ -269,17 +281,89 @@ func buildRecordRows(fields []Field, records []Record) []recordRow {
 	rows := make([]recordRow, 0, len(records))
 	for _, record := range records {
 		cells := make([]recordCell, 0, len(fields))
-		for _, field := range fields {
-			cells = append(cells, recordCell{Value: formatRecordValue(field, record.Data[field.FieldKey])})
+		title := record.ID
+		for i, field := range fields {
+			v := formatRecordValue(field, record.Data[field.FieldKey])
+			cells = append(cells, recordCell{Value: v})
+			if i == 0 && strings.TrimSpace(v) != "" {
+				title = v
+			}
 		}
 		rows = append(rows, recordRow{
 			ID:        record.ID,
 			CreatedAt: record.CreatedAt.UTC().Format("2006-01-02 15:04"),
 			UpdatedAt: record.UpdatedAt.UTC().Format("2006-01-02 15:04"),
 			Cells:     cells,
+			Title:     title,
 		})
 	}
 	return rows
+}
+
+func buildBoardGroups(fields []Field, records []Record, groupBy string) ([]boardGroup, string) {
+	var groupField *Field
+	for i := range fields {
+		if fields[i].FieldKey == groupBy && (fields[i].FieldType == "select" || fields[i].FieldType == "checkbox") {
+			groupField = &fields[i]
+			break
+		}
+	}
+	if groupField == nil {
+		// pick first select/checkbox
+		for i := range fields {
+			if fields[i].FieldType == "select" || fields[i].FieldType == "checkbox" {
+				groupField = &fields[i]
+				break
+			}
+		}
+	}
+	if groupField == nil {
+		return nil, ""
+	}
+	keys := []string{}
+	labels := map[string]string{}
+	if groupField.FieldType == "checkbox" {
+		keys = []string{"true", "false"}
+		labels["true"] = "Yes"
+		labels["false"] = "No"
+	} else {
+		for _, opt := range groupField.Options {
+			keys = append(keys, opt)
+			labels[opt] = opt
+		}
+	}
+	keys = append(keys, "__none__")
+	labels["__none__"] = "No value"
+	buckets := map[string][]Record{}
+	for _, k := range keys {
+		buckets[k] = []Record{}
+	}
+	for _, rec := range records {
+		k := "__none__"
+		if groupField.FieldType == "checkbox" {
+			v, _ := rec.Data[groupField.FieldKey].(bool)
+			if v { k = "true" } else { k = "false" }
+		} else {
+			v, _ := rec.Data[groupField.FieldKey].(string)
+			v = strings.TrimSpace(v)
+			if v != "" {
+				k = v
+				if _, ok := buckets[k]; !ok {
+					keys = append([]string{k}, keys[:len(keys)-1]...)
+					keys = append(keys, "__none__")
+					buckets[k] = []Record{}
+					labels[k] = v
+				}
+			}
+		}
+		buckets[k] = append(buckets[k], rec)
+	}
+	groups := make([]boardGroup, 0, len(keys))
+	for _, k := range keys {
+		rows := buildRecordRows(fields, buckets[k])
+		groups = append(groups, boardGroup{Key: k, Label: labels[k], Rows: rows, Count: len(rows)})
+	}
+	return groups, groupField.FieldKey
 }
 
 func buildFieldInputs(fields []Field, values map[string]string, errs map[string]string, role string) []fieldInputView {
@@ -334,17 +418,40 @@ func (h *handlers) renderDetail(w http.ResponseWriter, r *http.Request, info ext
 		return
 	}
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	viewMode := strings.TrimSpace(r.URL.Query().Get("view"))
+	groupBy := strings.TrimSpace(r.URL.Query().Get("group_by"))
 	filtered := records
 	if query != "" {
 		needle := strings.ToLower(query)
 		filtered = make([]Record, 0, len(records))
 		for _, record := range records {
+			matched := false
 			for _, field := range fields {
 				if strings.Contains(strings.ToLower(formatRecordValue(field, record.Data[field.FieldKey])), needle) {
-					filtered = append(filtered, record)
+					matched = true
 					break
 				}
 			}
+			if !matched && strings.Contains(strings.ToLower(record.ID), needle) {
+				matched = true
+			}
+			if matched {
+				filtered = append(filtered, record)
+			}
+		}
+	}
+	boardMode := viewMode == "board"
+	groupOptions := make([]Field, 0)
+	for _, f := range fields {
+		if f.FieldType == "select" || f.FieldType == "checkbox" {
+			groupOptions = append(groupOptions, f)
+		}
+	}
+	var boardGroups []boardGroup
+	if boardMode {
+		boardGroups, groupBy = buildBoardGroups(fields, filtered, groupBy)
+		if len(boardGroups) == 0 {
+			boardMode = false
 		}
 	}
 	totalPages := (len(filtered) + detailPageSize - 1) / detailPageSize
@@ -368,7 +475,10 @@ func (h *handlers) renderDetail(w http.ResponseWriter, r *http.Request, info ext
 	if endIdx > len(filtered) {
 		endIdx = len(filtered)
 	}
-	pageRecords := filtered[startIdx:endIdx]
+	pageRecords := filtered
+	if !boardMode {
+		pageRecords = filtered[startIdx:endIdx]
+	}
 
 	if state.FieldForm.Type == "" {
 		state.FieldForm.Type = "text"
@@ -395,11 +505,15 @@ func (h *handlers) renderDetail(w http.ResponseWriter, r *http.Request, info ext
 		LastFieldID:     lastFieldID,
 		TotalRecords:    len(filtered),
 		SearchQuery:     query,
-		HasPagination:   totalPages > 1,
+		HasPagination:   !boardMode && totalPages > 1,
 		Page:            page,
 		TotalPages:      totalPages,
 		PrevPage:        page - 1,
 		NextPage:        page + 1,
+		BoardMode:       boardMode,
+		GroupBy:         groupBy,
+		GroupByOptions:  groupOptions,
+		BoardGroups:     boardGroups,
 	}
 	body, err := executePage("detail", view)
 	if err != nil {
