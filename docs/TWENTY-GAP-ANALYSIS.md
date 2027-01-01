@@ -24,6 +24,20 @@ Status values: **Available** · **Partial** · **Not yet**
 | API | REST API, API keys, webhooks | Available | `api` extension: scoped personal access tokens with hashed storage and bearer-authenticated REST CRUD (list/detail/create/update/delete or archive) for companies, people, opportunities, notes, tasks, and custom object records (field permissions enforced per token user). `webhooks` extension: signed outbound delivery through durable jobs with retries and SSRF protection. GraphQL is intentionally omitted per product decision |
 | Enterprise | SSO, audit/compliance, billing | Partial | SSO: workspace OIDC and SAML 2.0 provider configuration, login redirect, OIDC token exchange, SAML ACS endpoint, and JIT provisioning. Audit: workspace audit log recording and filterable `/audit` page. Billing: plan catalog, workspace subscription selection, and usage counters (`/billing`), without external payment gateway charging. Live IdP verification requires an external IdP |
 
+## Session 2 (2027-01-01) — landed (verified)
+
+- ✅ OIDC SSO hardening (commit `2303963f`): constant-time state compare, cleared SSO state cookie, nonce sent/validated, RS256/384/512 JWKS verification (kid match), `iss`/`aud`/`exp`/`nbf`/`sub` validation, reject `alg=none`/unsupported; SAML redirect built with URL parsing. Proof: `go test ./internal/web -run TestSSOOIDCCallbackRejectsForgedAndAcceptsSigned -count=1`.
+- ✅ SAML hardening baseline (commit `9b73fd4f`): ACS requires valid state-bound provider (no request-provider fallback), rejects missing email, rejects unsigned response when IdP cert configured, checks configured issuer/audience presence. Proof: `go test ./internal/web -run TestSSOSAMLACSRequiresStateAndSignedWhenCertConfigured -count=1` (local fake SAMLResponse).
+- ✅ Workflows "more" (commit `be5e08c0`): webhook/transform actions, richer conditions (`payload_not_equals`, `payload_contains`, `any_of`), execution input/output payload+attempt logging (migration `004_advanced_actions_and_run_logs`), replay route `POST /executions/{id}/replay`. Proof: `go test ./extensions/workflows -count=1` (includes integration) with `TEST_DATABASE_URL=postgres://manja:manja@localhost:55432/manja_test?sslmode=disable`.
+- ✅ SMTP invite delivery + password reset flow (commit `dd6d9c5a`): invite email sent when mailer configured (fallback copy-link), forgot/reset password pages/routes/store/migration `0017_password_resets.sql`, SMTP config wiring (`SMTP_*`, `APP_BASE_URL`).
+- ✅ Stripe checkout/webhook (fake-server verified) (commits `1da4f4cb`, `3068863f`): `/billing/checkout` creates Stripe checkout session (fake Stripe API in test), `/billing/webhook/stripe` verifies HMAC signature and activates/cancels subscription by metadata; config/env wiring. Proof: `go test ./internal/web -run 'TestBillingStripeCheckoutAndWebhook|TestBillingPageAndSubscribe' -count=1`.
+- ✅ Global search includes custom-object records (commit `7c61d666`): best-effort `ext_custom_objects` search merged into command palette results (schema absent => ignored). Proof: `go build ./...`.
+
+**Verification (this session):** `go test ./... -count=1` => all packages `ok` (after truncating `users,workspaces,memberships` in `manja_test` per instruction). Podman image build / E2E not rerun this session.
+
+**Still open / blocked (needs creds or more work):** real IMAP/SMTP/CalDAV two-way sync + provider hardening, full SAML XMLDSig validation, Slack/Teams real delivery UX, AI agent/product features, Stripe live creds/portal/invoices, custom-object saved views/board/nav depth, workflow code-node sandbox/UI polish, full Twenty parity gaps in doc, E2E/podman full verification.
+
+
 ## Recently closed gaps
 
 - **Custom-object field-level permissions** — `read_roles`/`write_roles` persisted, validated, enforced across UI forms/detail/list, host `CustomObjectService` (with membership role fallback for token callers), and API token REST routes; non-writable values preserved on update, write-only fields supported, schema management restricted to owner/admin.
