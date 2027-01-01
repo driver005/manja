@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net"
 	"bytes"
 	"context"
 	"crypto/hmac"
@@ -211,58 +212,80 @@ func (s *Server) slackTeamsTest(w http.ResponseWriter, r *http.Request) {
 
 // Webhook senders
 func sendSlackWebhook(ctx context.Context, webhookURL string, payload map[string]any) error {
+	if err := validateWebhookDestination(webhookURL); err != nil { return err }
 	body, _ := json.Marshal(payload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhookURL, bytes.NewReader(body))
-	if err != nil {
-		return err
+	mkReq := func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhookURL, bytes.NewReader(body))
+		if err != nil { return nil, err }
+		req.Header.Set("Content-Type", "application/json")
+		return req, nil
 	}
-	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 15 * time.Second}
+	req, err := mkReq()
+	if err != nil { return err }
+	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
-	if err != nil {
-		return err
-	}
+	if err != nil { return err }
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusTooManyRequests {
 		retryAfter := resp.Header.Get("Retry-After")
 		seconds, _ := strconv.Atoi(retryAfter)
-		if seconds <= 0 {
-			seconds = 1
-		}
+		if seconds <= 0 { seconds = 1 }
+		if seconds > 5 { seconds = 5 }
 		time.Sleep(time.Duration(seconds) * time.Second)
-		resp2, err := client.Do(req)
-		if err != nil {
-			return err
-		}
+		req2, err := mkReq()
+		if err != nil { return err }
+		resp2, err := client.Do(req2)
+		if err != nil { return err }
 		defer resp2.Body.Close()
 		if resp2.StatusCode >= 300 {
-			b, _ := io.ReadAll(resp2.Body)
+			b, _ := io.ReadAll(io.LimitReader(resp2.Body, 4096))
 			return fmt.Errorf("slack webhook %d: %s", resp2.StatusCode, string(b))
 		}
 		return nil
 	}
 	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(resp.Body)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("slack webhook %d: %s", resp.StatusCode, string(b))
 	}
 	return nil
 }
 
+func validateWebhookDestination(raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" {
+		return fmt.Errorf("invalid webhook url")
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return fmt.Errorf("webhook url must use http or https")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".local") {
+		return fmt.Errorf("webhook host is not allowed")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+			return fmt.Errorf("webhook host is not allowed")
+		}
+	}
+	return nil
+}
+
 func sendTeamsWebhook(ctx context.Context, webhookURL string, payload map[string]any) error {
+	if err := validateWebhookDestination(webhookURL); err != nil { return err }
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhookURL, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(resp.Body)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("teams webhook %d: %s", resp.StatusCode, string(b))
 	}
 	return nil
