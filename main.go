@@ -152,6 +152,10 @@ func serve(ctx context.Context, cfg config.Config, args []string, logger *slog.L
 	if cfg.SMTPHost != "" {
 		mailer = syncpkg.NewSMTPClient(syncpkg.SMTPConfig{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, UseTLS: cfg.SMTPUseTLS, StartTLS: cfg.SMTPStartTLS, From: cfg.SMTPFrom})
 	}
+	var stripeCfg *web.StripeConfig
+	if cfg.StripeSecretKey != "" {
+		stripeCfg = &web.StripeConfig{SecretKey: cfg.StripeSecretKey, WebhookSecret: cfg.StripeWebhookSecret, APIBaseURL: cfg.StripeAPIBaseURL, SuccessURL: cfg.StripeCheckoutSuccessURL, CancelURL: cfg.StripeCheckoutCancelURL}
+	}
 	handler, err := web.New(st, web.Options{
 		AppName:      cfg.AppName,
 		CookieSecure: cfg.CookieSecure,
@@ -159,6 +163,7 @@ func serve(ctx context.Context, cfg config.Config, args []string, logger *slog.L
 		Extensions:   registry,
 		Mailer:       mailer,
 		BaseURL:      cfg.BaseURL,
+		Stripe:       stripeCfg,
 	})
 	if err != nil {
 		logger.Error("build server", "error", err)
