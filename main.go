@@ -29,6 +29,7 @@ import (
 	"github.com/driver005/manja/internal/extensionhost"
 	"github.com/driver005/manja/internal/seed"
 	"github.com/driver005/manja/internal/store"
+	syncpkg "github.com/driver005/manja/internal/sync"
 	"github.com/driver005/manja/internal/web"
 	"github.com/driver005/manja/pkg/extension"
 )
@@ -147,11 +148,17 @@ func serve(ctx context.Context, cfg config.Config, args []string, logger *slog.L
 		logger.Error("extension migration failed", "error", err)
 		return 1
 	}
+	var mailer web.Mailer
+	if cfg.SMTPHost != "" {
+		mailer = syncpkg.NewSMTPClient(syncpkg.SMTPConfig{Host: cfg.SMTPHost, Port: cfg.SMTPPort, Username: cfg.SMTPUsername, Password: cfg.SMTPPassword, UseTLS: cfg.SMTPUseTLS, StartTLS: cfg.SMTPStartTLS, From: cfg.SMTPFrom})
+	}
 	handler, err := web.New(st, web.Options{
 		AppName:      cfg.AppName,
 		CookieSecure: cfg.CookieSecure,
 		SessionTTL:   cfg.SessionTTL,
 		Extensions:   registry,
+		Mailer:       mailer,
+		BaseURL:      cfg.BaseURL,
 	})
 	if err != nil {
 		logger.Error("build server", "error", err)

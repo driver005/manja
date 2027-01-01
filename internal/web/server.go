@@ -37,6 +37,13 @@ type Options struct {
 	CookieSecure bool
 	SessionTTL   time.Duration
 	Extensions   *extension.Registry
+	Mailer       Mailer
+	BaseURL      string
+}
+
+// Mailer sends transactional emails (invite/reset). nil means disabled.
+type Mailer interface {
+	Send(ctx context.Context, to, subject, body string) error
 }
 
 type Server struct {
@@ -51,6 +58,8 @@ type Server struct {
 	logger       *slog.Logger
 	extensions   *extension.Registry
 	hub          *websocket.Hub
+	mailer       Mailer
+	configuredBaseURL string
 }
 
 type ctxKey int
@@ -80,6 +89,8 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		logger:       slog.Default(),
 		extensions:   opts.Extensions,
 		hub:          websocket.NewHub(),
+		mailer:       opts.Mailer,
+		configuredBaseURL: strings.TrimRight(strings.TrimSpace(opts.BaseURL), "/"),
 	}
 
 	funcs := templateFuncs()
@@ -141,6 +152,10 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /login", s.loginPage)
 	mux.HandleFunc("POST /login", s.loginPost)
+	mux.HandleFunc("GET /forgot-password", s.forgotPasswordPage)
+	mux.HandleFunc("POST /forgot-password", s.forgotPasswordPost)
+	mux.HandleFunc("GET /reset-password", s.resetPasswordPage)
+	mux.HandleFunc("POST /reset-password", s.resetPasswordPost)
 	mux.HandleFunc("GET /signup", s.signupPage)
 	mux.HandleFunc("POST /signup", s.signupPost)
 

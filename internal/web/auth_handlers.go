@@ -108,6 +108,89 @@ func (s *Server) renderLoginError(w http.ResponseWriter, r *http.Request, status
 	s.render(w, r, status, "login", data)
 }
 
+func (s *Server) forgotPasswordPage(w http.ResponseWriter, r *http.Request) {
+	data := AuthPage{Title: "Reset password", CSRFToken: s.csrfToken(w, r), Theme: s.themeFromRequest(r), Flash: r.URL.Query().Get("flash")}
+	s.render(w, r, http.StatusOK, "forgot_password", data)
+}
+
+func (s *Server) forgotPasswordPost(w http.ResponseWriter, r *http.Request) {
+	if !s.validCSRF(w, r) {
+		s.render(w, r, http.StatusBadRequest, "forgot_password", AuthPage{Title: "Reset password", CSRFToken: s.csrfToken(w, r), Theme: s.themeFromRequest(r), Error: "Your session expired. Refresh and try again."})
+		return
+	}
+	email := strings.ToLower(clean(r.PostFormValue("email")))
+	if !validEmail(email) {
+		s.render(w, r, http.StatusUnprocessableEntity, "forgot_password", AuthPage{Title: "Reset password", CSRFToken: s.csrfToken(w, r), Theme: s.themeFromRequest(r), Error: "Enter a valid email address.", Email: email})
+		return
+	}
+	token, _, err := s.store.CreatePasswordReset(r.Context(), email, time.Hour)
+	if err == nil {
+		link := s.baseURLForRequest(r) + "/reset-password?token=" + url.QueryEscape(token)
+		if s.mailer != nil {
+			body := "Reset your Manja CRM password:\n\n" + link + "\n\nThis link expires in 1 hour. If you didn't request this, ignore this email."
+			if sendErr := s.mailer.Send(r.Context(), email, "Reset your Manja CRM password", body); sendErr != nil {
+				s.logger.Error("send password reset email", "error", sendErr, "email", email)
+			}
+		} else {
+			s.logger.Info("password reset link (mailer disabled)", "email", email, "link", link)
+		}
+	} else if !errors.Is(err, store.ErrNotFound) {
+		s.handleStoreError(w, r, err)
+		return
+	}
+	redirectFlash(w, r, "/login", "If an account exists for that email, a password reset link was sent.")
+}
+
+func (s *Server) resetPasswordPage(w http.ResponseWriter, r *http.Request) {
+	token := clean(r.URL.Query().Get("token"))
+	data := AuthPage{Title: "Choose a new password", CSRFToken: s.csrfToken(w, r), Theme: s.themeFromRequest(r), Token: token}
+	if token == "" { data.Error = "Reset link is missing or invalid." }
+	s.render(w, r, http.StatusOK, "reset_password", data)
+}
+
+func (s *Server) resetPasswordPost(w http.ResponseWriter, r *http.Request) {
+	if !s.validCSRF(w, r) {
+		s.render(w, r, http.StatusBadRequest, "reset_password", AuthPage{Title: "Choose a new password", CSRFToken: s.csrfToken(w, r), Theme: s.themeFromRequest(r), Error: "Your session expired. Refresh and try again."})
+		return
+	}
+	token := clean(r.PostFormValue("token"))
+	password := r.PostFormValue("password")
+	confirm := r.PostFormValue("confirm_password")
+	page := AuthPage{Title: "Choose a new password", CSRFToken: s.csrfToken(w, r), Theme: s.themeFromRequest(r), Token: token}
+	switch {
+	case token == "":
+		page.Error = "Reset link is missing or invalid."
+	case auth.ValidatePassword(password) != nil:
+		page.Error = "Password must be at least 8 characters."
+	case password != confirm:
+		page.Error = "Passwords do not match."
+	}
+	if page.Error != "" {
+		s.render(w, r, http.StatusUnprocessableEntity, "reset_password", page)
+		return
+	}
+	hash, err := auth.HashPassword(password)
+	if err != nil { s.handleStoreError(w, r, err); return }
+	if err := s.store.ConsumePasswordReset(r.Context(), token, hash); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			page.Error = "This reset link is invalid or expired."
+			s.render(w, r, http.StatusUnprocessableEntity, "reset_password", page)
+			return
+		}
+		s.handleStoreError(w, r, err); return
+	}
+	redirectFlash(w, r, "/login", "Password updated. Sign in with your new password.")
+}
+
+func (s *Server) baseURLForRequest(r *http.Request) string {
+	if s.configuredBaseURL != "" { return s.configuredBaseURL }
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") { scheme = "https" }
+	host := r.Host
+	if host == "" { host = "localhost" }
+	return scheme + "://" + host
+}
+
 func (s *Server) loginPost(w http.ResponseWriter, r *http.Request) {
 	next := safeNext(r.PostFormValue("next"))
 	if _, ok := authFrom(r); ok {

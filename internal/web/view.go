@@ -61,6 +61,7 @@ type AuthPage struct {
 	Email     string
 	Workspace string
 	Next      string
+	Token     string
 }
 
 type ErrorPage struct {

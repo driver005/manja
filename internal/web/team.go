@@ -208,11 +208,24 @@ func (s *Server) teamInviteCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	url := inviteURL(r, created.Token)
+	flash := "Invitation created. Copy the link now — it is shown only once."
+	if s.mailer != nil {
+		subject := "You're invited to " + auth.Identity.Workspace.Name
+		body := "You were invited to join " + auth.Identity.Workspace.Name + " on Manja CRM.\n\nAccept invitation: " + url + "\n\nThis link expires in 7 days."
+		if err := s.mailer.Send(r.Context(), created.Email, subject, body); err == nil {
+			flash = "Invitation created and emailed to " + created.Email + "."
+		} else {
+			s.logger.Error("send invite email", "error", err, "email", created.Email)
+			flash = "Invitation created, but email delivery failed. Copy the link below."
+		}
+	}
+
 	form = teamFormState{
-		NewInvitationURL:  inviteURL(r, created.Token),
+		NewInvitationURL:  url,
 		NewInvitationMail: created.Email,
 	}
-	s.renderTeamWithFlash(w, r, http.StatusOK, form, "Invitation created. Copy the link now — it is shown only once.")
+	s.renderTeamWithFlash(w, r, http.StatusOK, form, flash)
 }
 
 func (s *Server) renderTeamWithFlash(w http.ResponseWriter, r *http.Request, status int, form teamFormState, flash string) {

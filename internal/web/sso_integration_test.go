@@ -1,6 +1,8 @@
 package web_test
 
 import (
+	"fmt"
+	"time"
 	"context"
 	"testing"
 
@@ -12,7 +14,7 @@ func TestSSOProviderCRUD(t *testing.T) {
 	st := store.New(pool)
 	ws := "00000000-0000-0000-0000-000000000000"
 	// create workspace/user via signup? use store CreateAccount
-	ident, err := st.CreateAccount(context.Background(), "SSO User", "sso@example.com", "password123", "SSO WS")
+	ident, err := st.CreateAccount(context.Background(), "SSO User", fmt.Sprintf("sso-%d@example.com", time.Now().UnixNano()), "password123", fmt.Sprintf("SSO WS %d", time.Now().UnixNano()))
 	if err != nil {
 		t.Fatalf("create account: %v", err)
 	}

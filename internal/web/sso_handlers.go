@@ -152,13 +152,16 @@ func randomNonce() string {
 }
 
 func (s *Server) baseURL(r *http.Request) string {
+	if s.configuredBaseURL != "" {
+		return s.configuredBaseURL
+	}
 	scheme := "http"
 	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
 		scheme = "https"
 	}
 	host := r.Host
-	if host == "" {
-		host = "localhost"
+	if forwardedHost := r.Header.Get("X-Forwarded-Host"); forwardedHost != "" {
+		host = forwardedHost
 	}
 	return scheme + "://" + host
 }
