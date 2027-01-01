@@ -44,7 +44,15 @@ func testPool(t *testing.T) *pgxpool.Pool {
 
 func testServer(t *testing.T, st *store.Store) *httptest.Server {
 	t.Helper()
-	handler, err := webapp.New(st, webapp.Options{SessionTTL: time.Hour})
+	return testServerWithOptions(t, st, webapp.Options{})
+}
+
+func testServerWithOptions(t *testing.T, st *store.Store, opts webapp.Options) *httptest.Server {
+	t.Helper()
+	if opts.SessionTTL == 0 {
+		opts.SessionTTL = time.Hour
+	}
+	handler, err := webapp.New(st, opts)
 	if err != nil {
 		t.Fatalf("build web server: %v", err)
 	}

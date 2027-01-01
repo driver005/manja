@@ -143,11 +143,19 @@ func (s *Store) UpdateWorkspaceSubscription(ctx context.Context, workspaceID str
 	setParts = append(setParts, "updated_at = now()")
 	args = append(args, workspaceID)
 	sql := "UPDATE workspace_subscriptions SET " + joinStrings(setParts, ", ") + fmt.Sprintf(" WHERE workspace_id = $%d::uuid", len(args))
-	_, err := s.pool.Exec(ctx, sql, args...)
+	tag, err := s.pool.Exec(ctx, sql, args...)
 	if err != nil {
 		return fmt.Errorf("update workspace subscription: %w", err)
 	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
 	return nil
+}
+
+// UpdateWorkspaceSubscriptionByWorkspace is an alias used by billing webhooks.
+func (s *Store) UpdateWorkspaceSubscriptionByWorkspace(ctx context.Context, workspaceID string, updates map[string]any) error {
+	return s.UpdateWorkspaceSubscription(ctx, workspaceID, updates)
 }
 
 func joinStrings(parts []string, sep string) string {

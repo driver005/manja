@@ -39,6 +39,15 @@ type Options struct {
 	Extensions   *extension.Registry
 	Mailer       Mailer
 	BaseURL      string
+	Stripe       *StripeConfig
+}
+
+type StripeConfig struct {
+	SecretKey      string
+	WebhookSecret  string
+	APIBaseURL     string
+	SuccessURL     string
+	CancelURL      string
 }
 
 // Mailer sends transactional emails (invite/reset). nil means disabled.
@@ -60,6 +69,7 @@ type Server struct {
 	hub          *websocket.Hub
 	mailer       Mailer
 	configuredBaseURL string
+	stripe       *StripeConfig
 }
 
 type ctxKey int
@@ -91,6 +101,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		hub:          websocket.NewHub(),
 		mailer:       opts.Mailer,
 		configuredBaseURL: strings.TrimRight(strings.TrimSpace(opts.BaseURL), "/"),
+		stripe:       opts.Stripe,
 	}
 
 	funcs := templateFuncs()
@@ -108,7 +119,7 @@ func New(st *store.Store, opts Options) (*Server, error) {
 		}
 		s.templates[name] = tmpl
 	}
-	for _, name := range []string{"login", "signup", "invite"} {
+	for _, name := range []string{"login", "signup", "invite", "forgot_password", "reset_password"} {
 		tmpl, err := template.New("base").Funcs(funcs).ParseFS(webFiles,
 			"templates/auth_base.html", "templates/pages/"+name+".html")
 		if err != nil {
@@ -181,6 +192,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /billing/subscribe", s.requireAuth(s.billingSubscribe))
 	mux.HandleFunc("POST /billing/cancel", s.requireAuth(s.billingCancel))
 	mux.HandleFunc("POST /billing/upgrade", s.requireAuth(s.billingUpgrade))
+	mux.HandleFunc("POST /billing/checkout", s.requireAuth(s.billingCheckout))
+	mux.HandleFunc("POST /billing/webhook/stripe", s.billingStripeWebhook)
 	mux.HandleFunc("GET /search", s.requireAuth(s.searchResults))
 
 	mux.HandleFunc("GET /companies", s.requireAuth(s.companiesIndex))

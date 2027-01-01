@@ -24,6 +24,12 @@ type Config struct {
 	SMTPUseTLS   bool
 	SMTPStartTLS bool
 	BaseURL      string
+
+	StripeSecretKey      string
+	StripeWebhookSecret  string
+	StripeAPIBaseURL     string
+	StripeCheckoutSuccessURL string
+	StripeCheckoutCancelURL  string
 }
 
 // Load reads configuration with safe local-development defaults.
@@ -46,6 +52,12 @@ func Load() Config {
 		SMTPUseTLS:   envBool("SMTP_USE_TLS", false),
 		SMTPStartTLS: envBool("SMTP_STARTTLS", true),
 		BaseURL:      env("APP_BASE_URL", ""),
+
+		StripeSecretKey:      env("STRIPE_SECRET_KEY", ""),
+		StripeWebhookSecret:  env("STRIPE_WEBHOOK_SECRET", ""),
+		StripeAPIBaseURL:     env("STRIPE_API_BASE_URL", "https://api.stripe.com"),
+		StripeCheckoutSuccessURL: env("STRIPE_CHECKOUT_SUCCESS_URL", ""),
+		StripeCheckoutCancelURL:  env("STRIPE_CHECKOUT_CANCEL_URL", ""),
 	}
 }
 
