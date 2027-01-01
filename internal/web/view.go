@@ -358,6 +358,7 @@ type SearchPage struct {
 	Companies     []store.Company
 	People        []store.Person
 	Opportunities []store.Opportunity
+	CustomObjects []store.CustomObjectHit
 	Total         int
 }
 

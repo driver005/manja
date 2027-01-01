@@ -20,7 +20,8 @@ func (s *Server) searchResults(w http.ResponseWriter, r *http.Request) {
 		Companies:     results.Companies,
 		People:        results.People,
 		Opportunities: results.Opportunities,
-		Total:         len(results.Companies) + len(results.People) + len(results.Opportunities),
+		CustomObjects: results.CustomObjects,
+		Total:         len(results.Companies) + len(results.People) + len(results.Opportunities) + len(results.CustomObjects),
 	}
 	s.renderFragment(w, r, "search_results", data)
 }
