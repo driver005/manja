@@ -10,7 +10,7 @@ import (
 	"github.com/driver005/manja/pkg/extension"
 )
 
-func newEventHandler(repo Repository, records extension.RecordService, now func() time.Time) extension.EventHandler {
+func newEventHandler(repo Repository, records extension.RecordService, now func() time.Time, sched *scheduler) extension.EventHandler {
 	if now == nil {
 		now = time.Now
 	}
@@ -22,6 +22,9 @@ func newEventHandler(repo Repository, records extension.RecordService, now func(
 		}()
 		if strings.TrimSpace(event.WorkspaceID) == "" {
 			return errors.New("workflows: event is missing workspace id")
+		}
+		if sched != nil {
+			_ = sched.ensureScheduled(ctx, event.WorkspaceID, now())
 		}
 		rules, err := repo.ListEnabledRulesForEvent(ctx, event.WorkspaceID, event.Name)
 		if err != nil {

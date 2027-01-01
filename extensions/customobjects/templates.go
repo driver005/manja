@@ -81,6 +81,7 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
 <div class="alert alert-error" role="alert"><span>{{.Error}}</span></div>
 {{end}}
 
+{{if .CanManageSchema}}
 <section class="card bg-base-100 shadow-sm">
   <div class="card-body">
     <h2 class="card-title">Create object</h2>
@@ -103,6 +104,9 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
     </form>
   </div>
 </section>
+{{else}}
+<div class="alert alert-info" role="status"><span>Only workspace owners and admins can create custom objects.</span></div>
+{{end}}
 
 <section class="card bg-base-100 shadow-sm">
   <header class="card-head">
@@ -157,6 +161,7 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
     <h1>{{.Object.Name}}</h1>
     <p class="page-sub"><code>{{.Object.Slug}}</code></p>
   </div>
+  {{if .CanManageSchema}}
   <div class="page-actions">
     <button class="btn btn-ghost btn-sm" onclick="toggleEditObject()">Edit object</button>
     <form method="post" action="/ext/custom-objects/objects/{{.Object.ID}}/delete">
@@ -164,6 +169,7 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
       <button class="btn btn-error btn-soft btn-sm" type="submit">Delete object</button>
     </form>
   </div>
+  {{end}}
 </div>
 
 {{if .FieldError}}
@@ -173,6 +179,7 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
 <div class="alert alert-error" role="alert"><span>{{.RecordError}}</span></div>
 {{end}}
 
+{{if .CanManageSchema}}
 <!-- Edit Object Form (hidden by default) -->
 <div id="edit-object-form" class="card bg-base-100 shadow-sm" style="display: none;">
   <div class="card-body">
@@ -198,22 +205,25 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
   </div>
 </div>
 
+{{end}}
+
+{{if .CanManageSchema}}
 <section class="card bg-base-100 shadow-sm">
   <header class="card-head">
     <div>
-      <h2>Fields <span class="count-badge">{{len .Fields}}</span></h2>
+      <h2>Fields <span class="count-badge">{{len .SchemaFields}}</span></h2>
       <p>Fields define the shape of every record in this object.</p>
     </div>
   </header>
   <div class="card-body">
-    {{if .Fields}}
+    {{if .SchemaFields}}
     <div class="table-wrap">
       <table class="table data-table">
         <thead>
           <tr><th>Field</th><th>Type</th><th>Options</th><th>Required</th><th></th></tr>
         </thead>
         <tbody>
-          {{range .Fields}}
+          {{range .SchemaFields}}
           <tr>
             <td><strong>{{.Name}}</strong><br><code>{{.FieldKey}}</code></td>
             <td><span class="badge badge-ghost">{{.FieldType}}</span></td>
@@ -246,7 +256,7 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
     {{end}}
 
     <!-- Edit Field Forms (hidden by default) -->
-    {{range .Fields}}
+    {{range .SchemaFields}}
     <div id="edit-field-{{.ID}}" class="card bg-base-200 mt-4" style="display: none;">
       <div class="card-body">
         <h3>Edit field: {{.Name}}</h3>
@@ -269,6 +279,16 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
                 <span>Required</span>
                 <input class="checkbox checkbox-primary" name="required" type="checkbox" value="1"{{if .Required}} checked{{end}}>
               </label>
+            </div>
+            <div class="field field-span-2">
+              <label for="edit-field-read-roles-{{.ID}}">Read roles</label>
+              <input class="input w-full" id="edit-field-read-roles-{{.ID}}" name="read_roles" type="text" value="{{joinRoles .ReadRoles}}" placeholder="admin, owner (comma-separated)">
+              <span class="field-hint">Leave empty to allow all roles.</span>
+            </div>
+            <div class="field field-span-2">
+              <label for="edit-field-write-roles-{{.ID}}">Write roles</label>
+              <input class="input w-full" id="edit-field-write-roles-{{.ID}}" name="write_roles" type="text" value="{{joinRoles .WriteRoles}}" placeholder="admin, owner (comma-separated)">
+              <span class="field-hint">Leave empty to allow all roles.</span>
             </div>
           </div>
           <div class="form-actions">
@@ -323,6 +343,8 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
   </div>
 </section>
 
+{{end}}
+
 <section class="card bg-base-100 shadow-sm">
   <header class="card-head">
     <div>
@@ -332,20 +354,20 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
   </header>
   <div class="card-body">
     {{if .Fields}}
-    {{if .SearchQuery}}
-    <form method="get" class="mb-4">
+    <form method="get" class="mb-4 flex items-center gap-2">
       <input type="hidden" name="page" value="1">
       <div class="form-control w-full max-w-xs">
         <input class="input input-bordered" type="search" name="q" placeholder="Search records…" value="{{.SearchQuery}}">
       </div>
+      <button class="btn btn-ghost btn-sm" type="submit">Search</button>
+      {{if .SearchQuery}}<a class="btn btn-ghost btn-sm" href="/ext/custom-objects/objects/{{.Object.ID}}">Clear</a>{{end}}
     </form>
-    {{end}}
     {{if .RecordRows}}
     <div class="table-wrap">
       <table class="table data-table">
         <thead>
           <tr>
-            {{range .Fields}}<th><a class="strong-link" href="/ext/custom-objects/objects/{{$.Object.ID}}/records/{{(index $.RecordRows 0).ID}}">{{.Name}}</a></th>{{end}}
+            {{range .Fields}}<th>{{.Name}}</th>{{end}}
             <th>Created</th>
             <th>Updated</th>
             <th></th>
@@ -383,7 +405,7 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
     </div>
     {{end}}
     {{else}}
-    <p class="muted">No records yet. Add the first record below.</p>
+    {{if .SearchQuery}}<p class="muted">No records match “{{.SearchQuery}}”.</p>{{else}}<p class="muted">No records yet. Add the first record below.</p>{{end}}
     {{end}}
 
     <h3>Add record</h3>
@@ -423,6 +445,7 @@ var pageTemplates = template.Must(template.New("custom-objects").Funcs(template.
   </div>
 </section>
 
+{{if .CanManageSchema}}
 <script>
 function toggleEditObject() {
   const form = document.getElementById('edit-object-form');
@@ -433,6 +456,7 @@ function toggleEditField(fieldID) {
   form.style.display = form.style.display === 'none' ? 'block' : 'none';
 }
 </script>
+{{end}}
 {{end}}
 
 {{define "record_detail"}}
@@ -451,7 +475,7 @@ function toggleEditField(fieldID) {
     <p class="page-sub">Record ID: <code>{{.Record.ID}}</code></p>
   </div>
   <div class="page-actions">
-    <a class="btn btn-primary btn-sm" href="/ext/custom-objects/objects/{{.Object.ID}}/records/{{.Record.ID}}/edit">Edit record</a>
+    {{if .CanWrite}}<a class="btn btn-primary btn-sm" href="/ext/custom-objects/objects/{{.Object.ID}}/records/{{.Record.ID}}/edit">Edit record</a>{{end}}
     <a class="btn btn-ghost btn-sm" href="/ext/custom-objects/objects/{{.Object.ID}}">Back to object</a>
   </div>
 </div>

@@ -46,13 +46,21 @@
           <span class="file-input-button btn btn-secondary">{{icon "upload"}} Choose a CSV file</span>
           <input class="file-input w-full" id="csv-file" name="file" type="file" accept=".csv,text/csv" required>
         </label>
+        <div class="form-control max-w-xs">
+          <label class="label" for="csv-mode"><span class="label-text">Import mode</span></label>
+          <select class="select select-bordered" id="csv-mode" name="mode">
+            <option value="create" selected>Create new records only</option>
+            <option value="update">Update existing records only</option>
+            <option value="upsert">Upsert (update existing, create missing)</option>
+          </select>
+        </div>
         <div class="flex gap-2">
           <a class="btn btn-ghost" href="{{.BackURL}}">Cancel</a>
           <button class="btn btn-primary" type="submit">{{icon "upload"}} Import <span class="capitalize">{{.Plural}}</span></button>
         </div>
       </form>
 
-      <p class="text-sm text-base-content/50 mt-4">Imports are additive. Existing records are not updated. Custom fields are not part of CSV import yet.</p>
+      <p class="text-sm text-base-content/50 mt-4">Create mode is additive. Update only changes existing matches. Upsert updates matches and creates missing rows (company: domain/name, person: email, opportunity: name+company). Custom fields are not part of CSV import yet.</p>
     </div>
   </section>
 
@@ -86,6 +94,29 @@
         </div>
       </div>
     </div>
+    <section class="card bg-base-100 shadow-sm">
+      <div class="card-body">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="card-title">Recent imports</h2>
+            <p class="text-sm text-base-content/50">History of recent CSV import/update runs.</p>
+          </div>
+          <a class="btn btn-ghost btn-sm" href="/imports/history">View all</a>
+        </div>
+        {{if .History}}
+        <ul class="space-y-2 mt-2">
+          {{range .History}}
+          <li class="text-sm">
+            <div class="font-medium">{{.Summary}}</div>
+            <div class="text-base-content/50">{{.ActorName}} · {{formatTimeAgo .CreatedAt}}</div>
+          </li>
+          {{end}}
+        </ul>
+        {{else}}
+        <p class="text-sm text-base-content/50 mt-2">No import history yet.</p>
+        {{end}}
+      </div>
+    </section>
   </aside>
 </div>
 {{end}}

@@ -69,6 +69,11 @@ func (s *Store) ListCompanies(ctx context.Context, workspaceID string, filter Co
 		p := fmt.Sprintf("$%d", len(args))
 		query += fmt.Sprintf(` AND (c.name ILIKE %s OR c.domain ILIKE %s OR c.industry ILIKE %s OR c.city ILIKE %s)`, p, p, p, p)
 	}
+	if v := strings.TrimSpace(filter.Industry); v != "" { args = append(args, "%"+v+"%"); query += fmt.Sprintf(` AND c.industry ILIKE $%d`, len(args)) }
+	if v := strings.TrimSpace(filter.City); v != "" { args = append(args, "%"+v+"%"); query += fmt.Sprintf(` AND c.city ILIKE $%d`, len(args)) }
+	if v := strings.TrimSpace(filter.Country); v != "" { args = append(args, "%"+v+"%"); query += fmt.Sprintf(` AND c.country ILIKE $%d`, len(args)) }
+	if filter.MinEmployees != nil { args = append(args, *filter.MinEmployees); query += fmt.Sprintf(` AND COALESCE(c.employees,0) >= $%d`, len(args)) }
+	if filter.MaxEmployees != nil { args = append(args, *filter.MaxEmployees); query += fmt.Sprintf(` AND COALESCE(c.employees,0) <= $%d`, len(args)) }
 	switch filter.Sort {
 	case "name_desc":
 		query += ` ORDER BY lower(c.name) DESC`

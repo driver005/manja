@@ -16,6 +16,9 @@ func (s *Server) companiesIndex(w http.ResponseWriter, r *http.Request) {
 	search := clean(r.URL.Query().Get("search"))
 	sort := r.URL.Query().Get("sort")
 	groupBy := clean(r.URL.Query().Get("group_by"))
+	industry := clean(r.URL.Query().Get("industry"))
+	city := clean(r.URL.Query().Get("city"))
+	country := clean(r.URL.Query().Get("country"))
 	if sort == "" {
 		sort = "name_asc"
 	}
@@ -36,7 +39,7 @@ func (s *Server) companiesIndex(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	companies, err := s.store.ListCompanies(r.Context(), ws, store.CompanyFilter{Search: search, Sort: sort})
+	companies, err := s.store.ListCompanies(r.Context(), ws, store.CompanyFilter{Search: search, Sort: sort, Industry: industry, City: city, Country: country})
 	if err != nil {
 		s.handleStoreError(w, r, err)
 		return
@@ -64,7 +67,13 @@ func (s *Server) companiesIndex(w http.ResponseWriter, r *http.Request) {
 		Search:    search,
 		Sort:      sort,
 		GroupBy:   groupBy,
+		Industry:  industry,
+		City:      city,
+		Country:   country,
 		Total:     len(companies),
+	}
+	if groupBy != "" {
+		data.Groups = groupCompanies(companies, groupBy)
 	}
 	s.render(w, r, http.StatusOK, "companies", data)
 }
@@ -371,4 +380,34 @@ func (s *Server) noteCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectFlash(w, r, back, "Note added.")
+}
+
+func groupCompanies(items []store.Company, by string) []CompanyGroup {
+	order := []string{}
+	m := map[string][]store.Company{}
+	for _, c := range items {
+		key := ""
+		switch strings.ToLower(by) {
+		case "industry":
+			key = strings.TrimSpace(c.Industry)
+		case "country":
+			key = strings.TrimSpace(c.Country)
+		case "city":
+			key = strings.TrimSpace(c.City)
+		default:
+			key = strings.TrimSpace(c.Industry)
+		}
+		if key == "" {
+			key = "Unspecified"
+		}
+		if _, ok := m[key]; !ok {
+			order = append(order, key)
+		}
+		m[key] = append(m[key], c)
+	}
+	out := make([]CompanyGroup, 0, len(order))
+	for _, k := range order {
+		out = append(out, CompanyGroup{Label: k, Companies: m[k]})
+	}
+	return out
 }

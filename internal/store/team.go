@@ -117,6 +117,22 @@ func normalizeInviteRole(role string) string {
 	return strings.ToLower(strings.TrimSpace(role))
 }
 
+// MemberRole returns the membership role for userID in workspaceID, or ""
+// when the user is not a member of the workspace.
+func (s *Store) MemberRole(ctx context.Context, workspaceID, userID string) (string, error) {
+	var role string
+	err := s.pool.QueryRow(ctx, `
+		SELECT role FROM memberships WHERE workspace_id = $1 AND user_id = $2`,
+		workspaceID, userID).Scan(&role)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("member role: %w", err)
+	}
+	return role, nil
+}
+
 func (s *Store) ListTeamMembers(ctx context.Context, workspaceID string) ([]TeamMember, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT u.id::text, u.name, u.email, m.role, m.created_at
@@ -551,6 +567,23 @@ func (s *Store) RemoveMember(ctx context.Context, workspaceID, actorUserID, targ
 		return fmt.Errorf("clear removed member sessions: %w", err)
 	}
 	return tx.Commit(ctx)
+}
+
+func (s *Store) ListWorkspaceIDs(ctx context.Context) ([]string, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id::text FROM workspaces ORDER BY created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) ListWorkspacesForUser(ctx context.Context, userID string) ([]WorkspaceMembership, error) {

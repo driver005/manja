@@ -41,6 +41,7 @@ type ruleView struct {
 	EventLabel     string
 	ConditionLabel string
 	ActionSummary  string
+	Schedule       string
 	Enabled        bool
 	CreatedLabel   string
 }
@@ -76,6 +77,8 @@ type pageView struct {
 	Title        string
 	Description  string
 	DueDays      int
+	Schedule     string
+	IdleDays     int
 	Enabled      bool
 }
 
@@ -101,6 +104,8 @@ type editView struct {
 	Title        string
 	Description  string
 	DueDays      int
+	Schedule     string
+	IdleDays     int
 	Enabled      bool
 	Error        string
 	Executions   []executionView
@@ -146,6 +151,7 @@ var pageTemplate = template.Must(template.New("workflows-page").Funcs(template.F
                 <th>Trigger</th>
                 <th>Condition</th>
                 <th>Action</th>
+                <th>Schedule</th>
                 <th>Status</th>
                 <th>Created</th>
                 <th></th>
@@ -158,6 +164,7 @@ var pageTemplate = template.Must(template.New("workflows-page").Funcs(template.F
                 <td>{{.EventLabel}}</td>
                 <td>{{.ConditionLabel}}</td>
                 <td>{{.ActionSummary}}</td>
+                <td>{{if .Schedule}}{{.Schedule}}{{else}}—{{end}}</td>
                 <td>
                   <span class="badge badge-sm {{if .Enabled}}badge-success{{else}}badge-neutral{{end}}">
                     {{if .Enabled}}Enabled{{else}}Disabled{{end}}
@@ -267,6 +274,7 @@ var pageTemplate = template.Must(template.New("workflows-page").Funcs(template.F
           <div class="field">
             <label class="label" for="workflow-event">Trigger event</label>
             <select class="select select-bordered w-full" id="workflow-event" name="event_name">
+              <option value="">None (scheduled)</option>
               {{range .Events}}<option value="{{.Value}}"{{if eq .Value $.EventName}} selected{{end}}>{{.Label}}</option>{{end}}
             </select>
           </div>
@@ -309,8 +317,22 @@ var pageTemplate = template.Must(template.New("workflows-page").Funcs(template.F
               <option value="add_note"{{if eq .ActionType "add_note"}} selected{{end}}>Add a note</option>
               <option value="create_task"{{if eq .ActionType "create_task"}} selected{{end}}>Create a task</option>
               <option value="add_note_and_task"{{if eq .ActionType "add_note_and_task"}} selected{{end}}>Add a note and create a task</option>
+              <option value="scheduled_reminder"{{if eq .ActionType "scheduled_reminder"}} selected{{end}}>Scheduled reminder</option>
+              <option value="scheduled_report"{{if eq .ActionType "scheduled_report"}} selected{{end}}>Scheduled report</option>
+              <option value="scheduled_cleanup"{{if eq .ActionType "scheduled_cleanup"}} selected{{end}}>Scheduled cleanup</option>
             </select>
           </div>
+          <div class="field">
+            <label class="label" for="workflow-schedule">Schedule (cron)</label>
+            <input class="input input-bordered w-full" id="workflow-schedule" name="schedule" type="text" value="{{.Schedule}}" placeholder="0 9 * * *">
+            <span class="field-hint text-sm text-base-content/50">Leave empty for event-triggered rules.</span>
+          </div>
+          {{if eq .ActionType "scheduled_cleanup"}}
+          <div class="field">
+            <label class="label" for="workflow-idle-days">Cleanup idle after (days)</label>
+            <input class="input input-bordered w-full" id="workflow-idle-days" name="idle_days" type="number" min="0" max="3650" value="{{.IdleDays}}">
+          </div>
+          {{end}}
           <div class="field">
             <label class="label" for="workflow-body">Note body</label>
             <textarea class="textarea textarea-bordered w-full" id="workflow-body" name="body" rows="3" maxlength="10000">{{.Body}}</textarea>
@@ -372,6 +394,7 @@ var editTemplate = template.Must(template.New("workflows-edit").Funcs(template.F
           <div class="field">
             <label class="label" for="workflow-event">Trigger event</label>
             <select class="select select-bordered w-full" id="workflow-event" name="event_name">
+              <option value="">None (scheduled)</option>
               {{range .Events}}<option value="{{.Value}}"{{if eq .Value $.EventName}} selected{{end}}>{{.Label}}</option>{{end}}
             </select>
           </div>
@@ -414,8 +437,22 @@ var editTemplate = template.Must(template.New("workflows-edit").Funcs(template.F
               <option value="add_note"{{if eq .ActionType "add_note"}} selected{{end}}>Add a note</option>
               <option value="create_task"{{if eq .ActionType "create_task"}} selected{{end}}>Create a task</option>
               <option value="add_note_and_task"{{if eq .ActionType "add_note_and_task"}} selected{{end}}>Add a note and create a task</option>
+              <option value="scheduled_reminder"{{if eq .ActionType "scheduled_reminder"}} selected{{end}}>Scheduled reminder</option>
+              <option value="scheduled_report"{{if eq .ActionType "scheduled_report"}} selected{{end}}>Scheduled report</option>
+              <option value="scheduled_cleanup"{{if eq .ActionType "scheduled_cleanup"}} selected{{end}}>Scheduled cleanup</option>
             </select>
           </div>
+          <div class="field">
+            <label class="label" for="workflow-schedule">Schedule (cron)</label>
+            <input class="input input-bordered w-full" id="workflow-schedule" name="schedule" type="text" value="{{.Schedule}}" placeholder="0 9 * * *">
+            <span class="field-hint text-sm text-base-content/50">Leave empty for event-triggered rules.</span>
+          </div>
+          {{if eq .ActionType "scheduled_cleanup"}}
+          <div class="field">
+            <label class="label" for="workflow-idle-days">Cleanup idle after (days)</label>
+            <input class="input input-bordered w-full" id="workflow-idle-days" name="idle_days" type="number" min="0" max="3650" value="{{.IdleDays}}">
+          </div>
+          {{end}}
           <div class="field">
             <label class="label" for="workflow-body">Note body</label>
             <textarea class="textarea textarea-bordered w-full" id="workflow-body" name="body" rows="3" maxlength="10000">{{.Body}}</textarea>
@@ -548,12 +585,17 @@ func renderPage(csrfToken string, rules []Rule, executions []Execution, selected
 		ActionType:   "add_note",
 	}
 	for _, rule := range rules {
+		eventLabel := labelForEvent(rule.EventName)
+		if rule.Schedule != "" {
+			eventLabel = "Schedule"
+		}
 		view.Rules = append(view.Rules, ruleView{
 			ID:             rule.ID,
 			Name:           rule.Name,
-			EventLabel:     labelForEvent(rule.EventName),
+			EventLabel:     eventLabel,
 			ConditionLabel: DescribeCondition(rule.Condition),
 			ActionSummary:  DescribeAction(rule),
+			Schedule:       rule.Schedule,
 			Enabled:        rule.Enabled,
 			CreatedLabel:   formatTime(rule.CreatedAt),
 		})
@@ -609,6 +651,8 @@ func renderEditPage(csrfToken string, rule Rule) (template.HTML, error) {
 		Title:        rule.ActionConfig.Title,
 		Description:  rule.ActionConfig.Description,
 		DueDays:      rule.ActionConfig.DueDays,
+		Schedule:     rule.Schedule,
+		IdleDays:     rule.ActionConfig.IdleDays,
 		Enabled:      rule.Enabled,
 	}
 	var buf bytes.Buffer

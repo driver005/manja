@@ -125,6 +125,7 @@ func (r *PostgresRepository) CreateRule(ctx context.Context, workspaceID string,
 		WorkspaceID:  workspaceID,
 		Name:         strings.TrimSpace(input.Name),
 		EventName:    input.EventName,
+		Schedule:     strings.TrimSpace(input.Schedule),
 		Condition:    input.Condition,
 		ActionType:   input.ActionType,
 		ActionConfig: input.ActionConfig,
@@ -135,7 +136,7 @@ func (r *PostgresRepository) CreateRule(ctx context.Context, workspaceID string,
 			(workspace_id, name, event_name, condition, action_type, action_config, schedule, enabled)
 		VALUES ($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8)
 		RETURNING id::text, created_at, updated_at`,
-		workspaceID, rule.Name, rule.EventName, string(conditionJSON), rule.ActionType, string(configJSON), strings.TrimSpace(rule.Schedule), rule.Enabled,
+		workspaceID, rule.Name, rule.EventName, string(conditionJSON), rule.ActionType, string(configJSON), rule.Schedule, rule.Enabled,
 	).Scan(&rule.ID, &rule.CreatedAt, &rule.UpdatedAt)
 	if err != nil {
 		return Rule{}, fmt.Errorf("create workflow rule: %w", err)

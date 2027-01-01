@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -171,6 +172,7 @@ func serve(ctx context.Context, cfg config.Config, args []string, logger *slog.L
 	go dispatcher.Run(ctx)
 	jobDispatcher := extensionhost.NewJobDispatcher(st, registry, logger)
 	go jobDispatcher.Run(ctx)
+	go bootstrapWorkflowSchedulers(ctx, st, logger)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -238,6 +240,30 @@ func seedDemo(ctx context.Context, pool *pgxpool.Pool, logger *slog.Logger) (boo
 		return false, err
 	}
 	return seed.Demo(ctx, pool, store.New(pool), hash)
+}
+
+func bootstrapWorkflowSchedulers(ctx context.Context, st *store.Store, logger *slog.Logger) {
+	ids, err := st.ListWorkspaceIDs(ctx)
+	if err != nil {
+		logger.Warn("bootstrap workflow schedulers: list workspaces", "error", err)
+		return
+	}
+	now := time.Now().UTC().Truncate(time.Minute)
+	payload, _ := json.Marshal(map[string]any{"scheduled_for": now})
+	startedAt := time.Now().UnixNano()
+	for _, id := range ids {
+		// Unique bootstrap key runs one immediate (idempotent) tick on startup
+		// so missed minutes are backfilled and a dead chain is revived; its
+		// self-enqueue for the next minute uses the standard dedupe key.
+		key := fmt.Sprintf("workflows:scheduler:bootstrap:%s:%d", id, startedAt)
+		err := st.EnqueueExtensionJob(ctx, "workflows", id, "workflows_scheduler", payload, now, key)
+		if err != nil {
+			logger.Warn("bootstrap workflow scheduler enqueue failed", "workspace_id", id, "error", err)
+		}
+	}
+	if len(ids) > 0 {
+		logger.Info("bootstrapped workflow schedulers", "workspaces", len(ids))
+	}
 }
 
 func cleanupSessions(ctx context.Context, st *store.Store, logger *slog.Logger) {

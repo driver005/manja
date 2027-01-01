@@ -1,6 +1,7 @@
 package apitokens
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -700,6 +701,12 @@ func (p *plugin) handleDeleteRecord(kind extension.RecordKind, method string) ht
 	})
 }
 
+func customObjectRequestContext(r *http.Request, token Token) context.Context {
+	return extension.WithRequestInfo(r.Context(), extension.RequestInfo{
+		WorkspaceID: token.WorkspaceID, UserID: token.UserID, Path: r.URL.Path,
+	})
+}
+
 func (p *plugin) handleListCustomObjects(method string) http.HandlerFunc {
 	return p.publicRoute(func(w http.ResponseWriter, r *http.Request) {
 		if !requireMethod(w, r, method) {
@@ -713,7 +720,7 @@ func (p *plugin) handleListCustomObjects(method string) http.HandlerFunc {
 			writeAPIError(w, http.StatusNotImplemented, "custom objects are not available")
 			return
 		}
-		objects, err := p.deps.CustomObjects.ListCustomObjects(r.Context(), token.WorkspaceID)
+		objects, err := p.deps.CustomObjects.ListCustomObjects(customObjectRequestContext(r, token), token.WorkspaceID)
 		if err != nil {
 			writeCustomObjectError(w, err, "could not list custom objects")
 			return
@@ -748,7 +755,7 @@ func (p *plugin) handleListCustomObjectRecords(method string) http.HandlerFunc {
 			writeAPIError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		records, err := p.deps.CustomObjects.ListCustomObjectRecords(r.Context(), token.WorkspaceID, slug, limit)
+		records, err := p.deps.CustomObjects.ListCustomObjectRecords(customObjectRequestContext(r, token), token.WorkspaceID, slug, limit)
 		if err != nil {
 			writeCustomObjectError(w, err, "could not list custom object records")
 			return
@@ -782,7 +789,7 @@ func (p *plugin) handleCreateCustomObjectRecord(method string) http.HandlerFunc 
 		if !ok {
 			return
 		}
-		record, err := p.deps.CustomObjects.CreateCustomObjectRecord(r.Context(), token.WorkspaceID, slug, body)
+		record, err := p.deps.CustomObjects.CreateCustomObjectRecord(customObjectRequestContext(r, token), token.WorkspaceID, slug, body)
 		if err != nil {
 			writeCustomObjectError(w, err, "could not create custom object record")
 			return
@@ -813,7 +820,7 @@ func (p *plugin) handleGetCustomObjectRecord(method string) http.HandlerFunc {
 			writeAPIError(w, http.StatusNotFound, "record not found")
 			return
 		}
-		record, err := p.deps.CustomObjects.GetCustomObjectRecord(r.Context(), token.WorkspaceID, slug, recordID)
+		record, err := p.deps.CustomObjects.GetCustomObjectRecord(customObjectRequestContext(r, token), token.WorkspaceID, slug, recordID)
 		if err != nil {
 			writeCustomObjectError(w, err, "could not load custom object record")
 			return
@@ -848,7 +855,7 @@ func (p *plugin) handleUpdateCustomObjectRecord(method string) http.HandlerFunc 
 		if !ok {
 			return
 		}
-		record, err := p.deps.CustomObjects.UpdateCustomObjectRecord(r.Context(), token.WorkspaceID, slug, recordID, body)
+		record, err := p.deps.CustomObjects.UpdateCustomObjectRecord(customObjectRequestContext(r, token), token.WorkspaceID, slug, recordID, body)
 		if err != nil {
 			writeCustomObjectError(w, err, "could not update custom object record")
 			return
@@ -879,7 +886,7 @@ func (p *plugin) handleDeleteCustomObjectRecord(method string) http.HandlerFunc 
 			writeAPIError(w, http.StatusNotFound, "record not found")
 			return
 		}
-		if err := p.deps.CustomObjects.DeleteCustomObjectRecord(r.Context(), token.WorkspaceID, slug, recordID); err != nil {
+		if err := p.deps.CustomObjects.DeleteCustomObjectRecord(customObjectRequestContext(r, token), token.WorkspaceID, slug, recordID); err != nil {
 			writeCustomObjectError(w, err, "could not delete custom object record")
 			return
 		}

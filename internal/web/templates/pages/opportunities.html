@@ -8,9 +8,9 @@
   </div>
   <div class="flex flex-wrap gap-2">
     <div class="join" role="group" aria-label="View">
-      <a class="join-item btn btn-sm {{if eq .View "board"}}btn-primary{{else}}btn-ghost{{end}}" href="/opportunities?view=board{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Board view">{{icon "kanban"}} Board</a>
-      <a class="join-item btn btn-sm {{if eq .View "table"}}btn-primary{{else}}btn-ghost{{end}}" href="/opportunities?view=table{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Table view">{{icon "list"}} Table</a>
-      <a class="join-item btn btn-sm {{if eq .View "calendar"}}btn-primary{{else}}btn-ghost{{end}}" href="/opportunities?view=calendar{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Calendar view">{{icon "calendar"}} Calendar</a>
+      <a class="join-item btn btn-sm {{if eq .View "board"}}btn-primary{{else}}btn-ghost{{end}}" href="/opportunities?view=board{{if .Search}}&amp;search={{.Search}}{{end}}{{if .GroupBy}}&amp;group_by={{.GroupBy}}{{end}}" aria-label="Board view">{{icon "kanban"}} Board</a>
+      <a class="join-item btn btn-sm {{if eq .View "table"}}btn-primary{{else}}btn-ghost{{end}}" href="/opportunities?view=table{{if .Search}}&amp;search={{.Search}}{{end}}{{if .GroupBy}}&amp;group_by={{.GroupBy}}{{end}}" aria-label="Table view">{{icon "list"}} Table</a>
+      <a class="join-item btn btn-sm {{if eq .View "calendar"}}btn-primary{{else}}btn-ghost{{end}}" href="/opportunities?view=calendar{{if .Search}}&amp;search={{.Search}}{{end}}{{if .GroupBy}}&amp;group_by={{.GroupBy}}{{end}}" aria-label="Calendar view">{{icon "calendar"}} Calendar</a>
     </div>
     <div class="dropdown dropdown-end">
       <div tabindex="0" role="button" class="btn btn-secondary">{{icon "download"}} CSV {{icon "chevron-down"}}</div>
@@ -30,10 +30,30 @@
       {{icon "search"}}
       <input id="opp-search" name="search" type="search" value="{{.Search}}" placeholder="Search opportunities, companies, contacts…" aria-label="Search opportunities" class="input input-bordered w-full">
     </label>
-    {{if .Search}}<a class="btn btn-ghost btn-sm" href="/opportunities?view={{.View}}">Clear</a>{{end}}
-    <button class="btn btn-secondary btn-sm" type="submit">Search</button>
+    <input type="hidden" name="group_by" value="{{.GroupBy}}">{{if .SavedViewID}}<input type="hidden" name="saved_view" value="{{.SavedViewID}}">{{end}}
+    <label class="form-control min-w-[120px]"><span class="label-text text-xs">Status</span>
+      <select class="select select-bordered select-sm" name="status">
+        <option value=""{{if eq .Status ""}} selected{{end}}>All</option>
+        <option value="open"{{if eq .Status "open"}} selected{{end}}>Open</option>
+        <option value="won"{{if eq .Status "won"}} selected{{end}}>Won</option>
+        <option value="lost"{{if eq .Status "lost"}} selected{{end}}>Lost</option>
+      </select>
+    </label>
+    {{if or .Search .Status}}<a class="btn btn-ghost btn-sm" href="/opportunities?view={{.View}}{{if .GroupBy}}&amp;group_by={{.GroupBy}}{{end}}{{if .SavedViewID}}&amp;saved_view={{.SavedViewID}}{{end}}">Clear</a>{{end}}
+    <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
   </form>
-  <div class="flex flex-wrap items-center gap-4 text-sm">
+  <div class="flex flex-wrap items-center gap-3 text-sm">
+    <form class="flex items-center gap-2" method="get" action="/opportunities">
+      <input type="hidden" name="view" value="{{.View}}">
+      <input type="hidden" name="search" value="{{.Search}}"><input type="hidden" name="status" value="{{.Status}}">{{if .SavedViewID}}<input type="hidden" name="saved_view" value="{{.SavedViewID}}">{{end}}
+      <label class="text-sm font-medium text-base-content/70" for="opp-group">Group by</label>
+      <select class="select select-bordered select-sm" id="opp-group" name="group_by" data-auto-submit>
+        <option value=""{{if eq .GroupBy ""}} selected{{end}}>No grouping</option>
+        <option value="stage"{{if eq .GroupBy "stage"}} selected{{end}}>Stage</option>
+        <option value="company"{{if eq .GroupBy "company"}} selected{{end}}>Company</option>
+      </select>
+    </form>
+    <span class="text-base-content/30 hidden sm:inline">|</span>
     <span><strong>{{formatMoney .TotalValue "USD"}}</strong> open pipeline</span>
     <span class="text-base-content/30">|</span>
     <span><strong>{{.Total}}</strong> {{if eq .Total 1}}deal{{else}}deals{{end}}{{if .Search}} found{{end}}</span>
@@ -49,9 +69,9 @@
         <span class="badge badge-neutral badge-sm">{{.Total}} {{if eq .Total 1}}deal{{else}}deals{{end}}</span>
       </div>
       <div class="join">
-        <a class="join-item btn btn-sm" href="/opportunities?view=calendar&amp;month={{.Calendar.PrevMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Previous month">{{icon "chevron-left"}} Prev</a>
-        <a class="join-item btn btn-sm" href="/opportunities?view=calendar&amp;month={{.Calendar.CurrentMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}">Today</a>
-        <a class="join-item btn btn-sm" href="/opportunities?view=calendar&amp;month={{.Calendar.NextMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}" aria-label="Next month">Next {{icon "chevron-right"}}</a>
+        <a class="join-item btn btn-sm" href="/opportunities?view=calendar&amp;month={{.Calendar.PrevMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}{{if .GroupBy}}&amp;group_by={{.GroupBy}}{{end}}" aria-label="Previous month">{{icon "chevron-left"}} Prev</a>
+        <a class="join-item btn btn-sm" href="/opportunities?view=calendar&amp;month={{.Calendar.CurrentMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}{{if .GroupBy}}&amp;group_by={{.GroupBy}}{{end}}">Today</a>
+        <a class="join-item btn btn-sm" href="/opportunities?view=calendar&amp;month={{.Calendar.NextMonth}}{{if .Search}}&amp;search={{.Search}}{{end}}{{if .GroupBy}}&amp;group_by={{.GroupBy}}{{end}}" aria-label="Next month">Next {{icon "chevron-right"}}</a>
       </div>
     </div>
     <div class="overflow-x-auto">
@@ -140,6 +160,45 @@
 {{else}}
 <section class="card bg-base-100 shadow-sm">
   {{if .Opportunities}}
+  {{if .GroupBy}}
+    {{range .Groups}}
+    <div class="border-b border-base-300 last:border-b-0">
+      <div class="px-4 py-3 bg-base-200/60 flex items-center gap-2">
+        <h2 class="font-semibold text-base-content">{{.Label}}</h2>
+        <span class="badge badge-neutral badge-sm">{{len .Opportunities}}</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="table table-zebra w-full">
+          <thead>
+            <tr><th>Opportunity</th><th>Company</th><th>Stage</th><th class="text-right">Amount</th><th>Close date</th><th>Owner</th><th></th></tr>
+          </thead>
+          <tbody>
+            {{range .Opportunities}}
+            <tr class="hover:bg-base-50" data-href="/opportunities/{{.ID}}">
+              <td>
+                <a class="flex items-center gap-2" href="/opportunities/{{.ID}}">
+                  <span class="avatar avatar-sm bg-warning text-warning-content">{{icon "target"}}</span>
+                  <span><strong>{{.Name}}</strong><br><small class="text-base-content/50">{{if .ContactName}}{{.ContactName}}{{else}}No primary contact{{end}}</small></span>
+                </a>
+              </td>
+              <td>{{if .CompanyID}}<a class="link link-hover" href="/companies/{{.CompanyID}}">{{.CompanyName}}</a>{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+              <td><span class="badge {{stageBadgeClass .StageColor}}">{{.StageName}}</span></td>
+              <td class="text-right font-medium">{{formatMoney .Amount .Currency}}</td>
+              <td>{{formatDate .CloseDate}}</td>
+              <td>{{if .OwnerName}}{{.OwnerName}}{{else}}<span class="text-base-content/50">Unassigned</span>{{end}}</td>
+              <td><a class="btn btn-ghost btn-sm" href="/opportunities/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {{end}}
+  <div class="p-4 border-t border-base-300 flex flex-wrap items-center justify-between gap-2 text-sm text-base-content/50">
+    <span>Showing {{$.Total}} {{if eq $.Total 1}}opportunity{{else}}opportunities{{end}}{{if $.Search}} matching “{{$.Search}}”{{end}}</span>
+    <span>Grouped by {{$.GroupBy}}. Switch back to Board to move deals between stages.</span>
+  </div>
+  {{else}}
   <div class="overflow-x-auto">
     <table class="table table-zebra w-full">
       <thead>
@@ -169,13 +228,14 @@
     <span>Showing {{.Total}} {{if eq .Total 1}}opportunity{{else}}opportunities{{end}}{{if .Search}} matching “{{.Search}}”{{end}}</span>
     <span>Switch back to Board to move deals between stages.</span>
   </div>
+  {{end}}
   {{else}}
   <div class="p-8 text-center">
     <span class="text-base-content/30 text-4xl mb-3 block">{{icon "target"}}</span>
     {{if .Search}}
     <h2 class="text-xl font-bold text-base-content mb-2">No opportunities match “{{.Search}}”</h2>
     <p class="text-base-content/50 mb-4">Try a different name or clear the search to see the full pipeline.</p>
-    <a class="btn btn-secondary" href="/opportunities?view={{.View}}">Clear search</a>
+    <a class="btn btn-secondary" href="/opportunities?view={{.View}}{{if .GroupBy}}&amp;group_by={{.GroupBy}}{{end}}">Clear search</a>
     {{else}}
     <h2 class="text-xl font-bold text-base-content mb-2">Your pipeline is empty</h2>
     <p class="text-base-content/50 mb-4">Create your first opportunity and move it through the stages as the deal progresses.</p>

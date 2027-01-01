@@ -8,45 +8,45 @@ Status values: **Available** · **Partial** · **Not yet**
 | --- | --- | --- | --- |
 | Core records | Companies, people, opportunities | Available | Full create, edit, archive, search, sort, relations, activity |
 | Custom data | Custom fields on records | Available | Text, number, date, checkbox, dropdown on companies, people, opportunities; add/delete in Settings |
-| Custom data | Custom objects, field-level permissions | Partial | `custom-objects` extension defines objects, typed fields, and records; field-level read/write roles can be set per field (schema, create form, repository persistence); role-based filtering of record detail/edit views and API enforcement are not yet wired |
+| Custom data | Custom objects, field-level permissions | Available | `custom-objects` extension defines objects, typed fields (text, number, date, checkbox, select), reorder/edit/delete fields, record list/search/pagination, and record detail/edit pages. Per-field `read_roles`/`write_roles` are enforced on list, create, detail, and edit forms, on host `CustomObjectService` calls, and on REST API token routes; non-writable values are preserved on update and unreadable values are omitted from responses. Schema management is restricted to owners/admins |
 | Pipeline | Stages and drag-and-drop Kanban | Available | Add stages, move deals by drag or detail form, stage-change activity |
 | Views | Table, board, calendar | Available | Opportunity calendar places deals by expected close date |
-| Views | Saved views, filter builder, grouping, sorting presets | Partial | `saved-views` extension saves per-user/shared structured filters (incl. `group_by`), sorts, edit/delete, and run pages; active views can be applied directly on the company, people, and opportunity list pages via `?saved_view=<id>`, and `group_by` is accepted on those list pages. Grouping is not yet rendered in list templates |
-| Notes and tasks | Notes, tasks, activity timeline | Available | Per-record notes/activity, linked tasks with due dates and overdue highlight |
-| Import / export | CSV import and export | Partial | Additive CSV import/export for core built-ins; no update mode, custom fields, or history |
+| Views | Saved views, filter builder, grouping, sorting presets | Available | `saved-views` extension saves per-user/shared structured filters (incl. `group_by`), sorts, edit/delete, and run pages. Core company, people, and opportunity list pages support inline structured filters, `group_by` grouping (rendered as grouped sections in list templates), and applying saved views via `?saved_view=<id>` together |
+| Notes and tasks | Notes, tasks, activity timeline | Available | Per-record notes/activity, linked tasks with due dates and overdue highlight, dedicated tasks page |
+| Import / export | CSV import and export | Available | CSV import with `create`, `update`, and `upsert` modes for core objects, custom-field mapping, all-or-nothing row validation, CSV export, `/imports/history` page (type filter, `limit` 1–500) and `/imports/history.csv` export |
 | Search | Global search | Available | `Ctrl/Cmd+K` command palette with HTMX live results across core records |
-| Automation | Workflows, triggers, actions | Partial | `workflows` extension provides a no-code rule builder over emitted domain events with conditions (`only_won_stage`, `payload_equals`, `amount_gte`/`amount_lte`, `stage_name_in`), actions (`add_note`, `create_task`, `add_note_and_task`), placeholders, edit/toggle/delete, and per-rule execution history. No scheduled or custom-code actions. Cron parser (`ParseCron`, `ShouldRunSchedule`) and `schedule` support on rules exist (DB column, create/update persistence, validation); scheduled action execution and the scheduler loop are not yet wired |
-| Extensibility | Apps, SDK, custom UI | Partial | Compile-time Go extension API v2 with isolated `ext_<id>` schemas, forward-only migrations, durable idempotent jobs, workspace settings, encrypted write-only secrets, host-rendered pages, public routes, record mutations, custom-object access, and enablement checks; see `docs/EXTENSIONS.md` |
-| Communication | Email, calendar, messaging sync | Not yet | No mailbox or calendar provider integrations |
-| AI | Agents, chats, record enrichment | Partial | `aiassist` extension provides workspace record Q&A chat, deterministic answers by default, optional OpenAI-compatible chat provider configured per workspace with encrypted API key, and durable async reply jobs with idempotent replies. No agents, tool use, or enrichment |
-| Collaboration | Multiple users, invitations, roles, permissions | Available | Owner/admin/member roles, hashed single-use email invitations with expiry and matching-email acceptance, team management UI, workspace switching, and server-side role enforcement on settings/team mutations. No email delivery (invite link is shown once at creation) |
-| API | REST/GraphQL API, API keys, webhooks | Partial | `api` extension: scoped personal access tokens with hashed storage, bearer-authenticated REST list/detail/update/archive for companies, people, opportunities, notes/tasks, and custom object record CRUD. `webhooks` extension: signed outbound delivery through durable jobs with retries and SSRF protection. No GraphQL, and no update/delete for notes/tasks |
-| Enterprise | SSO, audit/compliance, billing | Not yet | Out of current scope |
+| Automation | Workflows, triggers, actions | Available | `workflows` extension provides a no-code rule builder over emitted domain events with conditions (`only_won_stage`, `payload_equals`, `amount_gte`/`amount_lte`, `stage_name_in`), event actions (`add_note`, `create_task`, `add_note_and_task`), and cron-scheduled rules (`schedule` field, `ParseCron`/`ShouldRunSchedule`). Scheduled actions (`scheduled_reminder`, `scheduled_report`, `scheduled_cleanup`) run on a self-reenqueuing durable job (`workflows_scheduler`), bootstrap at server startup and on domain events, catch up missed minutes after downtime (bounded 24h window, idempotent per rule and minute), and record per-rule execution history. No custom-code actions |
+| Extensibility | Apps, SDK, custom UI | Partial | Compile-time Go extension API v2 with isolated `ext_<id>` schemas, forward-only migrations, durable idempotent jobs, workspace settings, encrypted write-only secrets, host-rendered pages, public routes, record mutations, custom-object access, and enablement checks; see `docs/EXTENSIONS.md`. No runtime third-party app marketplace or JS sandbox |
+| Communication | Email, calendar, messaging sync | Partial | Provider sync settings for IMAP, SMTP, CalDAV, Google, and Microsoft; real IMAP message fetch, SMTP send (plain/HTML), and CalDAV event fetch (PROPFIND/REPORT + ICS parsing) clients in `internal/sync` with durable `sync_provider` jobs, cursors, and sync status tracking; Slack/Teams webhook integration page. Live external mailbox/calendar verification requires server credentials |
+| AI | Agents, chats, record enrichment | Partial | `aiassist` extension provides workspace record Q&A chat, configurable agents with tool allowlists and agent runs, tool execution, deterministic answers by default with optional OpenAI-compatible chat provider (encrypted API key), durable async reply jobs, and company/person enrichment hooks (web search plus Clearbit/Hunter via `CLEARBIT_API_KEY`/`HUNTER_API_KEY`, rate-limited per workspace/day). External provider and enrichment APIs need live keys |
+| Collaboration | Multiple users, invitations, roles, permissions | Available | Owner/admin/member roles, hashed single-use email invitations with expiry and matching-email acceptance, team management UI, workspace switching, server-side role enforcement on settings/team/schema mutations, and real-time WebSocket collaboration. No email delivery (invite link is shown once at creation) |
+| Reporting | Analytics and reporting | Available | Advanced reporting dashboard and report definitions with scheduled CSV/PDF report delivery via jobs |
+| API | REST API, API keys, webhooks | Available | `api` extension: scoped personal access tokens with hashed storage and bearer-authenticated REST CRUD (list/detail/create/update/delete or archive) for companies, people, opportunities, notes, tasks, and custom object records (field permissions enforced per token user). `webhooks` extension: signed outbound delivery through durable jobs with retries and SSRF protection. GraphQL is intentionally omitted per product decision |
+| Enterprise | SSO, audit/compliance, billing | Partial | SSO: workspace OIDC and SAML 2.0 provider configuration, login redirect, OIDC token exchange, SAML ACS endpoint, and JIT provisioning. Audit: workspace audit log recording and filterable `/audit` page. Billing: plan catalog, workspace subscription selection, and usage counters (`/billing`), without external payment gateway charging. Live IdP verification requires an external IdP |
 
 ## Recently closed gaps
 
+- **Custom-object field-level permissions** — `read_roles`/`write_roles` persisted, validated, enforced across UI forms/detail/list, host `CustomObjectService` (with membership role fallback for token callers), and API token REST routes; non-writable values preserved on update, write-only fields supported, schema management restricted to owner/admin.
+- **Custom-object record and field management UI** — wired object update/delete, field update/reorder/delete, and record detail/edit/update routes and templates.
+- **List filters and grouping** — inline structured filters and rendered `group_by` grouping on companies, people, and opportunities, combinable with saved views.
+- **CSV update/upsert and history** — update and upsert import modes, import history page with type filter and pagination limit, CSV history export.
+- **Workflow scheduler loop** — cron parser, durable self-reenqueuing scheduler job with startup/event bootstrap, bounded catch-up backfill, per-minute execution idempotency, and scheduled reminder/report/cleanup actions.
 - **Extension platform v2** — isolated schemas, forward-only migrations, durable jobs, workspace settings, encrypted write-only secrets, host-rendered pages, public routes, record writer, and custom-object service.
-- **Built-in extensions** — saved views with structured filters, workflow rule builder with conditions/actions/history, custom objects, signed webhooks, scoped API tokens with REST CRUD, and AI assistant with optional provider and async jobs.
-- **Team access** — invitations, owner/admin/member role enforcement, team management UI, and workspace switching.
-- **Saved-view integration** — visible saved views appear on core company, people, and opportunity list pages and apply their search, sort, and structured filters.
-- **Custom fields** on standard records with typed inputs and per-workspace definitions.
-- **Calendar view** alongside board and table views.
-- **CSV import/export** with sample files, lookup resolution, and all-or-nothing validation.
-- **Global command search** backed by HTMX fragments.
+- **Team access** — invitations, owner/admin/member role enforcement, team management UI, workspace switching, and WebSocket collaboration.
+- **SSO, audit, billing, provider sync, AI agents/tools, reporting** — initial implementations in core and built-in extensions as described in the table above.
 
 ## Next priorities
 
-1. **Communication sync** — connect a mailbox and calendar, log interactions on records.
-2. **Deeper custom objects** — field-level permissions, search/nav integration, and custom object views.
-3. **List-page filter builder** — inline structured filtering and grouping on core list pages, not only via saved views.
-4. **Webhook and workflow depth** — more event filters, actions, and webhook delivery visibility.
-5. **API depth** — note/task update/delete, pagination, and GraphQL if needed.
-6. **AI depth** — multi-turn context, tool use, and enrichment with provider configuration.
+1. **Live external verification** — run IMAP/SMTP/CalDAV, OIDC/SAML SSO, Slack/Teams, OpenAI-compatible provider, and Clearbit/Hunter enrichment against real test accounts and harden edge cases found there.
+2. **Deeper custom objects** — global search/nav integration for custom object records and saved views for custom objects.
+3. **Payment and email delivery** — Stripe (or similar) billing checkout/webhooks and outbound email delivery for invitations and password resets (SMTP client exists).
+4. **Workflow depth** — more event filters, custom-code/webhook actions, and richer condition evaluation on scheduled rules.
+5. **SDK and sandboxing** — out-of-process extension SDK so third-party extensions run without recompiling the server.
 
-## Deliberate non-goals for now
+## Deliberate non-goals
 
-- Full Twenty app runtime compatibility.
-- Twenty branding, data import from a Twenty instance, or enterprise modules.
-- Billing, AI agents, and marketplace hosting.
+- GraphQL API (explicitly omitted per product request; REST API is the supported API surface).
+- Full Twenty app runtime compatibility or Twenty branding/data migration.
+- Marketplace hosting.
 
 This comparison is a product guide, not a legal or compatibility claim. Manja is an independent clean-room implementation.

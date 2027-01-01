@@ -23,6 +23,8 @@ type PlatformCustomObjectField struct {
 	Options     []string
 	Required    bool
 	Position    int
+	ReadRoles   []string
+	WriteRoles  []string
 }
 
 // PlatformCustomObject is a custom object definition plus its fields.
@@ -140,7 +142,7 @@ func (s *Store) ListPlatformCustomObjects(ctx context.Context, workspaceID strin
 
 	fieldRows, err := s.pool.Query(ctx, `
 		SELECT f.id::text, f.workspace_id::text, f.object_id::text, f.name, f.field_key,
-		       f.field_type, f.options, f.required, f.position
+		       f.field_type, f.options, f.required, f.position, f.read_roles, f.write_roles
 		FROM ext_custom_objects.fields f
 		JOIN ext_custom_objects.objects o
 		  ON o.id = f.object_id AND o.workspace_id = f.workspace_id
@@ -174,8 +176,10 @@ func (s *Store) ListPlatformCustomObjects(ctx context.Context, workspaceID strin
 func scanPlatformCustomObjectField(row rowScanner) (PlatformCustomObjectField, error) {
 	var field PlatformCustomObjectField
 	var rawOptions []byte
+	var rawRead, rawWrite []string
 	if err := row.Scan(&field.ID, &field.WorkspaceID, &field.ObjectID, &field.Name,
-		&field.FieldKey, &field.FieldType, &rawOptions, &field.Required, &field.Position); err != nil {
+		&field.FieldKey, &field.FieldType, &rawOptions, &field.Required, &field.Position,
+		&rawRead, &rawWrite); err != nil {
 		return PlatformCustomObjectField{}, err
 	}
 	options, err := decodeCustomObjectOptions(rawOptions)
@@ -183,13 +187,21 @@ func scanPlatformCustomObjectField(row rowScanner) (PlatformCustomObjectField, e
 		return PlatformCustomObjectField{}, err
 	}
 	field.Options = options
+	field.ReadRoles = rawRead
+	field.WriteRoles = rawWrite
+	if field.ReadRoles == nil {
+		field.ReadRoles = []string{}
+	}
+	if field.WriteRoles == nil {
+		field.WriteRoles = []string{}
+	}
 	return field, nil
 }
 
 func (s *Store) listPlatformCustomObjectFields(ctx context.Context, workspaceID, objectID string) ([]PlatformCustomObjectField, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT f.id::text, f.workspace_id::text, f.object_id::text, f.name, f.field_key,
-		       f.field_type, f.options, f.required, f.position
+		       f.field_type, f.options, f.required, f.position, f.read_roles, f.write_roles
 		FROM ext_custom_objects.fields f
 		JOIN ext_custom_objects.objects o
 		  ON o.id = f.object_id AND o.workspace_id = f.workspace_id

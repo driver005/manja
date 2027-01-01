@@ -64,14 +64,19 @@ type Repository interface {
 	ListObjects(ctx context.Context, workspaceID string) ([]Object, error)
 	CreateObject(ctx context.Context, workspaceID, name, slug string) (Object, error)
 	GetObject(ctx context.Context, workspaceID, objectID string) (Object, error)
+	UpdateObject(ctx context.Context, workspaceID, objectID, name, slug string) (Object, error)
 	DeleteObject(ctx context.Context, workspaceID, objectID string) error
 
 	ListFields(ctx context.Context, workspaceID, objectID string) ([]Field, error)
 	CreateField(ctx context.Context, workspaceID, objectID string, input fieldInput) (Field, error)
+	UpdateField(ctx context.Context, workspaceID, objectID, fieldID string, input fieldInput) (Field, error)
+	MoveField(ctx context.Context, workspaceID, objectID, fieldID, direction string) error
 	DeleteField(ctx context.Context, workspaceID, objectID, fieldID string) error
 
 	ListRecords(ctx context.Context, workspaceID, objectID string) ([]Record, error)
+	GetRecord(ctx context.Context, workspaceID, objectID, recordID string) (Record, error)
 	CreateRecord(ctx context.Context, workspaceID, objectID string, data map[string]any) (Record, error)
+	UpdateRecord(ctx context.Context, workspaceID, objectID, recordID string, data map[string]any) (Record, error)
 	DeleteRecord(ctx context.Context, workspaceID, objectID, recordID string) error
 }
 
@@ -423,4 +428,189 @@ func (r *postgresRepository) DeleteRecord(ctx context.Context, workspaceID, obje
 		return ErrNotFound
 	}
 	return nil
+}
+
+func (r *postgresRepository) UpdateObject(ctx context.Context, workspaceID, objectID, name, slug string) (Object, error) {
+	var object Object
+	err := r.storage.QueryRow(ctx, `
+		UPDATE ext_custom_objects.objects
+		SET name = $3, slug = $4, updated_at = now()
+		WHERE id = $2 AND workspace_id = $1
+		RETURNING id::text, workspace_id::text, name, slug, created_at, updated_at`,
+		workspaceID, objectID, name, slug).Scan(
+		&object.ID, &object.WorkspaceID, &object.Name, &object.Slug,
+		&object.CreatedAt, &object.UpdatedAt,
+	)
+	if err != nil {
+		if mapped := lookupError(err); mapped != nil {
+			return Object{}, mapped
+		}
+		if isUniqueViolation(err) {
+			return Object{}, ErrDuplicate
+		}
+		return Object{}, fmt.Errorf("update custom object: %w", err)
+	}
+	return object, nil
+}
+
+func (r *postgresRepository) UpdateField(ctx context.Context, workspaceID, objectID, fieldID string, input fieldInput) (Field, error) {
+	options := input.Options
+	if options == nil {
+		options = []string{}
+	}
+	optionsJSON, err := json.Marshal(options)
+	if err != nil {
+		return Field{}, fmt.Errorf("encode field options: %w", err)
+	}
+	readRoles := input.ReadRoles
+	if readRoles == nil {
+		readRoles = []string{}
+	}
+	writeRoles := input.WriteRoles
+	if writeRoles == nil {
+		writeRoles = []string{}
+	}
+	var field Field
+	var rawOptions []byte
+	var rawRead, rawWrite []string
+	err = r.storage.QueryRow(ctx, `
+		UPDATE ext_custom_objects.fields
+		SET name = $4, options = $5::jsonb, required = $6, read_roles = $7::text[], write_roles = $8::text[]
+		WHERE id = $3 AND object_id = $2 AND workspace_id = $1
+		RETURNING id::text, workspace_id::text, object_id::text, name, field_key,
+		          field_type, options, required, position, read_roles, write_roles`,
+		workspaceID, objectID, fieldID, input.Name, string(optionsJSON), input.Required, readRoles, writeRoles).Scan(
+		&field.ID, &field.WorkspaceID, &field.ObjectID, &field.Name,
+		&field.FieldKey, &field.FieldType, &rawOptions, &field.Required, &field.Position,
+		&rawRead, &rawWrite,
+	)
+	if err != nil {
+		if mapped := lookupError(err); mapped != nil {
+			return Field{}, mapped
+		}
+		return Field{}, fmt.Errorf("update custom field: %w", err)
+	}
+	field.Options = []string{}
+	if len(rawOptions) > 0 {
+		if err := json.Unmarshal(rawOptions, &field.Options); err != nil {
+			return Field{}, fmt.Errorf("decode custom field options: %w", err)
+		}
+	}
+	field.ReadRoles = rawRead
+	if field.ReadRoles == nil {
+		field.ReadRoles = []string{}
+	}
+	field.WriteRoles = rawWrite
+	if field.WriteRoles == nil {
+		field.WriteRoles = []string{}
+	}
+	return field, nil
+}
+
+func (r *postgresRepository) MoveField(ctx context.Context, workspaceID, objectID, fieldID, direction string) error {
+	fields, err := r.ListFields(ctx, workspaceID, objectID)
+	if err != nil {
+		return err
+	}
+	index := -1
+	for i, field := range fields {
+		if field.ID == fieldID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return ErrNotFound
+	}
+	neighbor := index
+	switch direction {
+	case "up":
+		if index > 0 {
+			neighbor = index - 1
+		}
+	case "down":
+		if index < len(fields)-1 {
+			neighbor = index + 1
+		}
+	default:
+		return fmt.Errorf("invalid move direction %q", direction)
+	}
+	if neighbor == index {
+		return nil
+	}
+	firstPos := fields[index].Position
+	secondPos := fields[neighbor].Position
+	if _, err := r.storage.Exec(ctx, `
+		UPDATE ext_custom_objects.fields SET position = $1 WHERE id = $2 AND workspace_id = $3`,
+		secondPos, fields[index].ID, workspaceID); err != nil {
+		return fmt.Errorf("move custom field: %w", err)
+	}
+	if _, err := r.storage.Exec(ctx, `
+		UPDATE ext_custom_objects.fields SET position = $1 WHERE id = $2 AND workspace_id = $3`,
+		firstPos, fields[neighbor].ID, workspaceID); err != nil {
+		return fmt.Errorf("move custom field neighbor: %w", err)
+	}
+	return nil
+}
+
+func (r *postgresRepository) GetRecord(ctx context.Context, workspaceID, objectID, recordID string) (Record, error) {
+	var record Record
+	var rawData []byte
+	err := r.storage.QueryRow(ctx, `
+		SELECT r.id::text, r.workspace_id::text, r.object_id::text, r.data, r.created_at, r.updated_at
+		FROM ext_custom_objects.records r
+		JOIN ext_custom_objects.objects o
+		  ON o.id = r.object_id AND o.workspace_id = r.workspace_id
+		WHERE r.id = $3 AND r.object_id = $2 AND r.workspace_id = $1`,
+		workspaceID, objectID, recordID).Scan(
+		&record.ID, &record.WorkspaceID, &record.ObjectID, &rawData,
+		&record.CreatedAt, &record.UpdatedAt,
+	)
+	if err != nil {
+		if mapped := lookupError(err); mapped != nil {
+			return Record{}, mapped
+		}
+		return Record{}, fmt.Errorf("get custom record: %w", err)
+	}
+	record.Data = map[string]any{}
+	if len(rawData) > 0 {
+		if err := json.Unmarshal(rawData, &record.Data); err != nil {
+			return Record{}, fmt.Errorf("decode custom record data: %w", err)
+		}
+	}
+	return record, nil
+}
+
+func (r *postgresRepository) UpdateRecord(ctx context.Context, workspaceID, objectID, recordID string, data map[string]any) (Record, error) {
+	if data == nil {
+		data = map[string]any{}
+	}
+	rawData, err := json.Marshal(data)
+	if err != nil {
+		return Record{}, fmt.Errorf("encode record data: %w", err)
+	}
+	var record Record
+	var storedData []byte
+	err = r.storage.QueryRow(ctx, `
+		UPDATE ext_custom_objects.records
+		SET data = $4::jsonb, updated_at = now()
+		WHERE id = $3 AND object_id = $2 AND workspace_id = $1
+		RETURNING id::text, workspace_id::text, object_id::text, data, created_at, updated_at`,
+		workspaceID, objectID, recordID, string(rawData)).Scan(
+		&record.ID, &record.WorkspaceID, &record.ObjectID, &storedData,
+		&record.CreatedAt, &record.UpdatedAt,
+	)
+	if err != nil {
+		if mapped := lookupError(err); mapped != nil {
+			return Record{}, mapped
+		}
+		return Record{}, fmt.Errorf("update custom record: %w", err)
+	}
+	record.Data = map[string]any{}
+	if len(storedData) > 0 {
+		if err := json.Unmarshal(storedData, &record.Data); err != nil {
+			return Record{}, fmt.Errorf("decode custom record data: %w", err)
+		}
+	}
+	return record, nil
 }

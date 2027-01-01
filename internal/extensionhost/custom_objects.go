@@ -26,6 +26,102 @@ func mapCustomObjectNotFound(err error, message string) error {
 	return err
 }
 
+func platformRoleAllowed(role string, roles []string) bool {
+	if len(roles) == 0 {
+		return true
+	}
+	if role == "" {
+		return false
+	}
+	for _, allowed := range roles {
+		if allowed == role {
+			return true
+		}
+	}
+	return false
+}
+
+func platformFieldReadable(field store.PlatformCustomObjectField, role string) bool {
+	return platformRoleAllowed(role, field.ReadRoles)
+}
+
+func platformFieldWritable(field store.PlatformCustomObjectField, role string) bool {
+	return platformRoleAllowed(role, field.WriteRoles)
+}
+
+// actorRole resolves the acting user's workspace role from the request
+// context. The second return value is false for internal/system callers that
+// carry no request context (for example background jobs), which retain full
+// access to fields.
+func (h *Host) actorRole(ctx context.Context, workspaceID string) (string, bool) {
+	info, ok := extension.RequestInfoFromContext(ctx)
+	if !ok {
+		return "", false
+	}
+	role := info.Role
+	if role == "" && info.UserID != "" {
+		if resolved, err := h.store.MemberRole(ctx, workspaceID, info.UserID); err == nil {
+			role = resolved
+		}
+	}
+	return role, true
+}
+
+// filterPlatformObjectFields hides fields the acting role cannot read.
+func filterPlatformObjectFields(object store.PlatformCustomObject, role string) store.PlatformCustomObject {
+	visible := make([]store.PlatformCustomObjectField, 0, len(object.Fields))
+	for _, field := range object.Fields {
+		if platformFieldReadable(field, role) {
+			visible = append(visible, field)
+		}
+	}
+	object.Fields = visible
+	return object
+}
+
+// filterPlatformRecordData drops record data keys not in allowed.
+func filterPlatformRecordData(record store.PlatformCustomObjectRecord, allowed map[string]bool) store.PlatformCustomObjectRecord {
+	data := make(map[string]any, len(record.Data))
+	for key, value := range record.Data {
+		if allowed[key] {
+			data[key] = value
+		}
+	}
+	record.Data = data
+	return record
+}
+
+func platformObjectReadableKeys(object store.PlatformCustomObject) map[string]bool {
+	keys := make(map[string]bool, len(object.Fields))
+	for _, field := range object.Fields {
+		keys[field.FieldKey] = true
+	}
+	return keys
+}
+
+func (h *Host) filterRecordForRole(ctx context.Context, workspaceID string, object store.PlatformCustomObject, record store.PlatformCustomObjectRecord) store.PlatformCustomObjectRecord {
+	role, hasActor := h.actorRole(ctx, workspaceID)
+	if !hasActor {
+		return record
+	}
+	readable := filterPlatformObjectFields(object, role)
+	return filterPlatformRecordData(record, platformObjectReadableKeys(readable))
+}
+
+func (h *Host) writablePlatformFields(ctx context.Context, workspaceID string, fields []store.PlatformCustomObjectField) ([]store.PlatformCustomObjectField, string, bool) {
+	role, hasActor := h.actorRole(ctx, workspaceID)
+	if !hasActor {
+		return fields, role, false
+	}
+	writable := make([]store.PlatformCustomObjectField, 0, len(fields))
+	for _, field := range fields {
+		if platformFieldWritable(field, role) {
+			writable = append(writable, field)
+		}
+	}
+	return writable, role, true
+}
+
 func platformFieldToExtension(field store.PlatformCustomObjectField) extension.CustomObjectField {
 	options := field.Options
 	if options == nil {
@@ -237,8 +333,12 @@ func (h *Host) ListCustomObjects(ctx context.Context, workspaceID string) ([]ext
 	if err != nil {
 		return nil, mapCustomObjectNotFound(err, "custom object not found")
 	}
+	role, hasActor := h.actorRole(ctx, workspaceID)
 	result := make([]extension.CustomObject, 0, len(objects))
 	for _, object := range objects {
+		if hasActor {
+			object = filterPlatformObjectFields(object, role)
+		}
 		result = append(result, platformObjectToExtension(object))
 	}
 	return result, nil
@@ -267,6 +367,7 @@ func (h *Host) ListCustomObjectRecords(ctx context.Context, workspaceID, object 
 	}
 	result := make([]extension.CustomObjectRecord, 0, len(records))
 	for _, record := range records {
+		record = h.filterRecordForRole(ctx, workspaceID, resolved, record)
 		result = append(result, platformRecordToExtension(record))
 	}
 	return result, nil
@@ -281,6 +382,7 @@ func (h *Host) GetCustomObjectRecord(ctx context.Context, workspaceID, object, r
 	if err != nil {
 		return extension.CustomObjectRecord{}, mapCustomObjectNotFound(err, "record not found")
 	}
+	record = h.filterRecordForRole(ctx, workspaceID, resolved, record)
 	return platformRecordToExtension(record), nil
 }
 
@@ -289,7 +391,21 @@ func (h *Host) CreateCustomObjectRecord(ctx context.Context, workspaceID, object
 	if err != nil {
 		return extension.CustomObjectRecord{}, err
 	}
-	normalized, err := validateCustomObjectRecord(resolved.Fields, data)
+	writableFields, _, hasActor := h.writablePlatformFields(ctx, workspaceID, resolved.Fields)
+	if hasActor {
+		writableSet := make(map[string]bool, len(writableFields))
+		for _, field := range writableFields {
+			writableSet[field.FieldKey] = true
+		}
+		for key := range data {
+			if !writableSet[key] {
+				if _, known := platformFieldByKey(resolved.Fields, key); known {
+					return extension.CustomObjectRecord{}, fmt.Errorf("%w: field %s is not writable by your role", extension.ErrInvalidInput, key)
+				}
+			}
+		}
+	}
+	normalized, err := validateCustomObjectRecord(writableFields, data)
 	if err != nil {
 		return extension.CustomObjectRecord{}, err
 	}
@@ -297,6 +413,7 @@ func (h *Host) CreateCustomObjectRecord(ctx context.Context, workspaceID, object
 	if err != nil {
 		return extension.CustomObjectRecord{}, mapCustomObjectNotFound(err, "custom object not found")
 	}
+	record = h.filterRecordForRole(ctx, workspaceID, resolved, record)
 	return platformRecordToExtension(record), nil
 }
 
@@ -309,28 +426,59 @@ func (h *Host) UpdateCustomObjectRecord(ctx context.Context, workspaceID, object
 	if err != nil {
 		return extension.CustomObjectRecord{}, mapCustomObjectNotFound(err, "record not found")
 	}
-	known := make(map[string]bool, len(resolved.Fields))
+	fieldByKey := make(map[string]store.PlatformCustomObjectField, len(resolved.Fields))
 	for _, field := range resolved.Fields {
-		known[field.FieldKey] = true
+		fieldByKey[field.FieldKey] = field
 	}
-	merged := make(map[string]any, len(existing.Data)+len(data))
-	for key, value := range existing.Data {
-		if known[key] {
-			merged[key] = value
+	writableFields, _, hasActor := h.writablePlatformFields(ctx, workspaceID, resolved.Fields)
+	writableSet := make(map[string]bool, len(writableFields))
+	for _, field := range writableFields {
+		writableSet[field.FieldKey] = true
+	}
+	for key := range data {
+		if _, known := fieldByKey[key]; !known {
+			return extension.CustomObjectRecord{}, fmt.Errorf("%w: unknown field %q", extension.ErrInvalidInput, key)
+		}
+		if hasActor && !writableSet[key] {
+			return extension.CustomObjectRecord{}, fmt.Errorf("%w: field %s is not writable by your role", extension.ErrInvalidInput, key)
 		}
 	}
-	for key, value := range data {
-		merged[key] = value
+	// Validate merged values for writable fields while preserving existing
+	// values for fields the role cannot write (never drop non-writable data).
+	validationInput := make(map[string]any, len(writableFields))
+	for _, field := range writableFields {
+		if value, ok := data[field.FieldKey]; ok {
+			validationInput[field.FieldKey] = value
+		} else if value, ok := existing.Data[field.FieldKey]; ok {
+			validationInput[field.FieldKey] = value
+		}
 	}
-	normalized, err := validateCustomObjectRecord(resolved.Fields, merged)
+	normalized, err := validateCustomObjectRecord(writableFields, validationInput)
 	if err != nil {
 		return extension.CustomObjectRecord{}, err
 	}
-	record, err := h.store.UpdatePlatformCustomObjectRecord(ctx, workspaceID, resolved.ID, existing.ID, normalized)
+	persist := make(map[string]any, len(existing.Data)+len(normalized))
+	for key, value := range existing.Data {
+		persist[key] = value
+	}
+	for key, value := range normalized {
+		persist[key] = value
+	}
+	record, err := h.store.UpdatePlatformCustomObjectRecord(ctx, workspaceID, resolved.ID, existing.ID, persist)
 	if err != nil {
 		return extension.CustomObjectRecord{}, mapCustomObjectNotFound(err, "record not found")
 	}
+	record = h.filterRecordForRole(ctx, workspaceID, resolved, record)
 	return platformRecordToExtension(record), nil
+}
+
+func platformFieldByKey(fields []store.PlatformCustomObjectField, key string) (store.PlatformCustomObjectField, bool) {
+	for _, field := range fields {
+		if field.FieldKey == key {
+			return field, true
+		}
+	}
+	return store.PlatformCustomObjectField{}, false
 }
 
 func (h *Host) DeleteCustomObjectRecord(ctx context.Context, workspaceID, object, recordID string) error {

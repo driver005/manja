@@ -123,12 +123,21 @@ type ReportRunPage struct {
 	RecentRuns []store.ReportRun
 }
 
+type CompanyGroup struct {
+	Label     string
+	Companies []store.Company
+}
+
 type CompaniesPage struct {
 	Page
 	Companies []store.Company
+	Groups    []CompanyGroup
 	Search    string
 	Sort      string
 	GroupBy   string
+	Industry  string
+	City      string
+	Country   string
 	Total     int
 }
 
@@ -189,12 +198,21 @@ type CompanyPage struct {
 	CustomFields  []CustomFieldView
 }
 
+type PersonGroup struct {
+	Label  string
+	People []store.Person
+}
+
 type PeoplePage struct {
 	Page
 	People  []store.Person
+	Groups  []PersonGroup
 	Search  string
 	Sort    string
 	GroupBy string
+	JobTitle string
+	City     string
+	Country  string
 	Total   int
 }
 
@@ -293,14 +311,21 @@ type CalendarView struct {
 	Undated      []store.Opportunity
 }
 
+type OpportunityGroup struct {
+	Label         string
+	Opportunities []store.Opportunity
+}
+
 type OpportunitiesPage struct {
 	Page
 	Opportunities []store.Opportunity
+	Groups        []OpportunityGroup
 	Columns       []BoardColumn
 	Stages        []store.Stage
 	Search        string
 	View          string
 	GroupBy       string
+	Status        string
 	Total         int
 	TotalValue    float64
 	Calendar      CalendarView
@@ -344,6 +369,13 @@ type ImportPage struct {
 	ActionURL string
 	SampleURL string
 	BackURL   string
+	History   []store.Activity
+}
+
+type ImportHistoryPage struct {
+	Page
+	Items      []store.Activity
+	FilterType string
 }
 
 type SettingsForm struct {

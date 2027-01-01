@@ -1,0 +1,42 @@
+{{define "content"}}
+<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
+  <div>
+    <p class="text-sm font-medium text-primary">Data</p>
+    <h1 class="text-2xl font-bold text-base-content">Import history</h1>
+    <p class="text-base-content/50 mt-1">Recent CSV create/update/upsert runs.</p>
+  </div>
+  <form class="flex items-center gap-2" method="get" action="/imports/history">
+    <a class="btn btn-ghost btn-sm" href="/imports/history.csv?type={{.FilterType}}">Export CSV</a>
+    <label class="text-sm">Type</label>
+    <select class="select select-bordered select-sm" name="type" data-auto-submit>
+      <option value=""{{if eq .FilterType ""}} selected{{end}}>All</option>
+      <option value="company"{{if eq .FilterType "company"}} selected{{end}}>Companies</option>
+      <option value="person"{{if eq .FilterType "person"}} selected{{end}}>People</option>
+      <option value="opportunity"{{if eq .FilterType "opportunity"}} selected{{end}}>Opportunities</option>
+    </select>
+  </form>
+</div>
+
+<section class="card bg-base-100 shadow-sm">
+  <div class="card-body">
+    {{if .Items}}
+    <div class="overflow-x-auto">
+      <table class="table table-zebra w-full">
+        <thead><tr><th>Summary</th><th>Actor</th><th>When</th></tr></thead>
+        <tbody>
+          {{range .Items}}
+          <tr>
+            <td>{{.Summary}}</td>
+            <td>{{.ActorName}}</td>
+            <td>{{formatTimeAgo .CreatedAt}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{else}}
+    <p class="text-base-content/50">No import history yet.</p>
+    {{end}}
+  </div>
+</section>
+{{end}}

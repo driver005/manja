@@ -26,11 +26,15 @@
         <input id="company-search" name="search" type="search" value="{{.Search}}" placeholder="Search companies, domains, industries…" aria-label="Search companies" class="input input-bordered w-full">
       </label>
       <input type="hidden" name="sort" value="{{.Sort}}">
-      {{if .Search}}<a class="btn btn-ghost btn-sm" href="/companies?sort={{.Sort}}">Clear</a>{{end}}
-      <button class="btn btn-secondary btn-sm" type="submit">Search</button>
+      <input type="hidden" name="group_by" value="{{.GroupBy}}">{{if .SavedViewID}}<input type="hidden" name="saved_view" value="{{.SavedViewID}}">{{end}}
+      <label class="form-control min-w-[120px]"><span class="label-text text-xs">Industry</span><input class="input input-bordered input-sm" name="industry" value="{{.Industry}}" placeholder="Any"></label>
+      <label class="form-control min-w-[110px]"><span class="label-text text-xs">City</span><input class="input input-bordered input-sm" name="city" value="{{.City}}" placeholder="Any"></label>
+      <label class="form-control min-w-[110px]"><span class="label-text text-xs">Country</span><input class="input input-bordered input-sm" name="country" value="{{.Country}}" placeholder="Any"></label>
+      {{if or .Search .Industry .City .Country}}<a class="btn btn-ghost btn-sm" href="/companies?sort={{.Sort}}{{if .GroupBy}}&amp;group_by={{.GroupBy}}{{end}}{{if .SavedViewID}}&amp;saved_view={{.SavedViewID}}{{end}}">Clear</a>{{end}}
+      <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
     </form>
-    <form class="flex items-center gap-2" method="get" action="/companies">
-      <input type="hidden" name="search" value="{{.Search}}">
+    <form class="flex flex-wrap items-center gap-2" method="get" action="/companies">
+      <input type="hidden" name="search" value="{{.Search}}"><input type="hidden" name="industry" value="{{.Industry}}"><input type="hidden" name="city" value="{{.City}}"><input type="hidden" name="country" value="{{.Country}}">{{if .SavedViewID}}<input type="hidden" name="saved_view" value="{{.SavedViewID}}">{{end}}
       <label class="text-sm font-medium text-base-content/70" for="company-sort">Sort</label>
       <select class="select select-bordered select-sm" id="company-sort" name="sort" data-auto-submit>
         <option value="name_asc"{{if eq .Sort "name_asc"}} selected{{end}}>Name A–Z</option>
@@ -38,10 +42,62 @@
         <option value="newest"{{if eq .Sort "newest"}} selected{{end}}>Newest first</option>
         <option value="pipeline_desc"{{if eq .Sort "pipeline_desc"}} selected{{end}}>Highest pipeline</option>
       </select>
+      <label class="text-sm font-medium text-base-content/70" for="company-group">Group by</label>
+      <select class="select select-bordered select-sm" id="company-group" name="group_by" data-auto-submit>
+        <option value=""{{if eq .GroupBy ""}} selected{{end}}>No grouping</option>
+        <option value="industry"{{if eq .GroupBy "industry"}} selected{{end}}>Industry</option>
+        <option value="country"{{if eq .GroupBy "country"}} selected{{end}}>Country</option>
+        <option value="city"{{if eq .GroupBy "city"}} selected{{end}}>City</option>
+      </select>
     </form>
   </div>
 
   {{if .Companies}}
+  {{if .GroupBy}}
+    {{range .Groups}}
+    <div class="border-b border-base-300 last:border-b-0">
+      <div class="px-4 py-3 bg-base-200/60 flex items-center gap-2">
+        <h2 class="font-semibold text-base-content">{{.Label}}</h2>
+        <span class="badge badge-neutral badge-sm">{{len .Companies}}</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="table table-zebra w-full">
+          <thead>
+            <tr>
+              <th>Company</th>
+              <th>Industry</th>
+              <th>Location</th>
+              <th class="text-right">People</th>
+              <th class="text-right">Open pipeline</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .Companies}}
+            <tr class="hover:bg-base-50" data-href="/companies/{{.ID}}">
+              <td>
+                <a class="flex items-center gap-2" href="/companies/{{.ID}}">
+                  <span class="avatar avatar-sm bg-primary text-primary-content">{{initials .Name}}</span>
+                  <span><strong>{{.Name}}</strong><br><small class="text-base-content/50">{{if .Domain}}{{.Domain}}{{else}}No domain yet{{end}}</small></span>
+                </a>
+              </td>
+              <td>{{if .Industry}}<span class="badge badge-neutral badge-sm">{{.Industry}}</span>{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+              <td>{{if or .City .Country}}<span class="flex items-center gap-1">{{icon "map-pin"}}{{if .City}}{{.City}}{{if .Country}}, {{.Country}}{{end}}{{else}}{{.Country}}{{end}}</span>{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+              <td class="text-right">{{.PeopleCount}}</td>
+              <td class="text-right font-medium">{{formatMoney .OpenPipeline "USD"}}</td>
+              <td><a class="btn btn-ghost btn-sm" href="/companies/{{.ID}}" aria-label="Open {{.Name}}">{{icon "chevron-right"}}</a></td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {{end}}
+  <div class="p-4 border-t border-base-300 flex flex-wrap items-center justify-between gap-2 text-sm text-base-content/50">
+    <span>Showing {{$.Total}} {{if eq $.Total 1}}company{{else}}companies{{end}}{{if $.Search}} matching “{{$.Search}}”{{end}}</span>
+    <span>Grouped by {{$.GroupBy}}. Tip: click any row to open the full record.</span>
+  </div>
+  {{else}}
   <div class="overflow-x-auto">
     <table class="table table-zebra w-full">
       <thead>
@@ -77,6 +133,7 @@
     <span>Showing {{.Total}} {{if eq .Total 1}}company{{else}}companies{{end}}{{if .Search}} matching “{{.Search}}”{{end}}</span>
     <span>Tip: click any row to open the full record.</span>
   </div>
+  {{end}}
   {{else}}
   <div class="p-8 text-center">
     <span class="text-base-content/30 text-4xl mb-3 block">{{icon "building"}}</span>

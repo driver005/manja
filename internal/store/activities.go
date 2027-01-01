@@ -72,6 +72,37 @@ func (s *Store) ListNotes(ctx context.Context, workspaceID, relationType, relati
 	return notes, rows.Err()
 }
 
+func (s *Store) ListRecentImportActivities(ctx context.Context, workspaceID string, limit int) ([]Activity, error) {
+	return s.ListRecentImportActivitiesByType(ctx, workspaceID, "", limit)
+}
+
+func (s *Store) ListRecentImportActivitiesByType(ctx context.Context, workspaceID, entityType string, limit int) ([]Activity, error) {
+	if limit <= 0 { limit = 10 }
+	types := []string{"companies_imported","people_imported","opportunities_imported"}
+	switch entityType {
+	case "company":
+		types = []string{"companies_imported"}
+	case "person":
+		types = []string{"people_imported"}
+	case "opportunity":
+		types = []string{"opportunities_imported"}
+	}
+	rows, err := s.pool.Query(ctx, `
+		SELECT a.id::text, a.type, a.summary, COALESCE(u.name, 'System'), a.created_at
+		FROM activities a LEFT JOIN users u ON u.id = a.actor_id
+		WHERE a.workspace_id = $1 AND a.type = ANY($2)
+		ORDER BY a.created_at DESC LIMIT $3`, workspaceID, types, limit)
+	if err != nil { return nil, fmt.Errorf("list import activities: %w", err) }
+	defer rows.Close()
+	out := make([]Activity, 0)
+	for rows.Next() {
+		var a Activity
+		if err := rows.Scan(&a.ID, &a.Type, &a.Summary, &a.ActorName, &a.CreatedAt); err != nil { return nil, err }
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) ListActivities(ctx context.Context, workspaceID, relationType, relationID string, limit int) ([]Activity, error) {
 	if limit <= 0 {
 		limit = 10

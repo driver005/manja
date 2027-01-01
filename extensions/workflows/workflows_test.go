@@ -202,16 +202,26 @@ type taskCall struct {
 }
 
 type fakeRecords struct {
-	notes      []noteCall
-	tasks      []taskCall
-	failBody   string
-	panicBody  string
-	failTitle  string
-	panicTitle string
+	notes       []noteCall
+	tasks       []taskCall
+	listRecords []extension.Record
+	failBody    string
+	panicBody   string
+	failTitle   string
+	panicTitle  string
 }
 
-func (f *fakeRecords) ListRecords(context.Context, string, extension.RecordKind, extension.RecordFilter) ([]extension.Record, error) {
-	return nil, nil
+func (f *fakeRecords) ListRecords(_ context.Context, _ string, kind extension.RecordKind, _ extension.RecordFilter) ([]extension.Record, error) {
+	if len(f.listRecords) == 0 {
+		return nil, nil
+	}
+	out := make([]extension.Record, 0, len(f.listRecords))
+	for _, record := range f.listRecords {
+		if record.Kind == "" || record.Kind == kind {
+			out = append(out, record)
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeRecords) ListRecordsPaginated(_ context.Context, workspaceID string, kind extension.RecordKind, filter extension.RecordFilter) ([]extension.Record, int, error) {
@@ -487,7 +497,7 @@ func TestEventHandlerAddNoteWithWonConditionAndIdempotencyKey(t *testing.T) {
 		ActionType: ActionAddNote, ActionConfig: ActionConfig{Body: "Kickoff note"}, Enabled: true,
 	}}}
 	records := &fakeRecords{}
-	handler := newEventHandler(repo, records, nil)
+	handler := newEventHandler(repo, records, nil, nil)
 
 	lost := extension.Event{
 		ID: 1, Name: EventStageChanged, WorkspaceID: "ws-1", ActorID: "user-1",
@@ -544,7 +554,7 @@ func TestEventHandlerCreatesTaskWithDueDate(t *testing.T) {
 	}}}
 	records := &fakeRecords{}
 	fixedNow := time.Date(2026, 3, 10, 9, 30, 0, 0, time.UTC)
-	handler := newEventHandler(repo, records, func() time.Time { return fixedNow })
+	handler := newEventHandler(repo, records, func() time.Time { return fixedNow }, nil)
 
 	event := extension.Event{
 		ID: 7, Name: "company.created", WorkspaceID: "ws-1", ActorID: "user-1",
@@ -579,7 +589,7 @@ func TestEventHandlerSkipsEventWithoutCoreRecord(t *testing.T) {
 		ActionConfig: ActionConfig{Body: "note"}, Enabled: true,
 	}}}
 	records := &fakeRecords{}
-	handler := newEventHandler(repo, records, nil)
+	handler := newEventHandler(repo, records, nil, nil)
 	event := extension.Event{
 		ID: 3, Name: "task.created", WorkspaceID: "ws-1",
 		EntityType: "task", EntityID: "task-1", Payload: map[string]any{"title": "x"},
@@ -618,7 +628,7 @@ func TestEventHandlerContinuesAfterPerRuleFailureAndPanic(t *testing.T) {
 		{ID: "rule-good", WorkspaceID: "ws-1", Name: "Good", EventName: "opportunity.created", ActionType: ActionAddNote, ActionConfig: ActionConfig{Body: "good"}, Enabled: true},
 	}}
 	records := &fakeRecords{failBody: "bad"}
-	handler := newEventHandler(repo, records, nil)
+	handler := newEventHandler(repo, records, nil, nil)
 	event := extension.Event{
 		ID: 11, Name: "opportunity.created", WorkspaceID: "ws-1",
 		EntityType: "opportunity", EntityID: "opp-1",
@@ -644,7 +654,7 @@ func TestEventHandlerContinuesAfterPerRuleFailureAndPanic(t *testing.T) {
 		{ID: "rule-good", WorkspaceID: "ws-1", Name: "Good", EventName: "opportunity.created", ActionType: ActionAddNote, ActionConfig: ActionConfig{Body: "good"}, Enabled: true},
 	}}
 	records2 := &fakeRecords{panicBody: "panic"}
-	handler2 := newEventHandler(repo2, records2, nil)
+	handler2 := newEventHandler(repo2, records2, nil, nil)
 	err = handler2(context.Background(), event)
 	if err == nil || !strings.Contains(err.Error(), "panic") {
 		t.Fatalf("panic handler error = %v, want panic contained", err)
@@ -668,7 +678,7 @@ func TestEventHandlerValidatesConfigAndHandlesRepoErrors(t *testing.T) {
 		ActionConfig: ActionConfig{}, Enabled: true,
 	}}}
 	records := &fakeRecords{}
-	handler := newEventHandler(repo, records, nil)
+	handler := newEventHandler(repo, records, nil, nil)
 	event := extension.Event{
 		ID: 5, Name: "opportunity.created", WorkspaceID: "ws-1",
 		EntityType: "opportunity", EntityID: "opp-1",
@@ -684,7 +694,7 @@ func TestEventHandlerValidatesConfigAndHandlesRepoErrors(t *testing.T) {
 	}
 
 	failingRepo := &fakeRepo{listErr: errors.New("database down")}
-	failingHandler := newEventHandler(failingRepo, records, nil)
+	failingHandler := newEventHandler(failingRepo, records, nil, nil)
 	if err := failingHandler(context.Background(), event); err == nil || !strings.Contains(err.Error(), "database down") {
 		t.Fatalf("repo error = %v", err)
 	}
@@ -855,7 +865,7 @@ func TestEventHandlerCombinedActionInterpolatesAndIsolatesFailures(t *testing.T)
 	}}}
 	records := &fakeRecords{}
 	fixedNow := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
-	handler := newEventHandler(repo, records, func() time.Time { return fixedNow })
+	handler := newEventHandler(repo, records, func() time.Time { return fixedNow }, nil)
 	event := extension.Event{
 		ID: 88, Name: EventStageChanged, WorkspaceID: "ws-1", ActorID: "user-1",
 		EntityType: "opportunity", EntityID: "opp-1",
@@ -880,7 +890,7 @@ func TestEventHandlerCombinedActionInterpolatesAndIsolatesFailures(t *testing.T)
 	// Note failure does not prevent task creation, and execution is marked error.
 	repo2 := &fakeRepo{rules: repo.rules}
 	records2 := &fakeRecords{failBody: "Acme renewal moved to Won"}
-	handler2 := newEventHandler(repo2, records2, func() time.Time { return fixedNow })
+	handler2 := newEventHandler(repo2, records2, func() time.Time { return fixedNow }, nil)
 	if err := handler2(context.Background(), event); err == nil || !strings.Contains(err.Error(), "note failed") {
 		t.Fatalf("combined partial failure error = %v", err)
 	}

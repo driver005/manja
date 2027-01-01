@@ -26,21 +26,77 @@
         <input id="people-search" name="search" type="search" value="{{.Search}}" placeholder="Search people, roles, companies, emails…" aria-label="Search people" class="input input-bordered w-full">
       </label>
       <input type="hidden" name="sort" value="{{.Sort}}">
-      {{if .Search}}<a class="btn btn-ghost btn-sm" href="/people?sort={{.Sort}}">Clear</a>{{end}}
-      <button class="btn btn-secondary btn-sm" type="submit">Search</button>
+      <input type="hidden" name="group_by" value="{{.GroupBy}}">{{if .SavedViewID}}<input type="hidden" name="saved_view" value="{{.SavedViewID}}">{{end}}
+      <label class="form-control min-w-[120px]"><span class="label-text text-xs">Job title</span><input class="input input-bordered input-sm" name="job_title" value="{{.JobTitle}}" placeholder="Any"></label>
+      <label class="form-control min-w-[110px]"><span class="label-text text-xs">City</span><input class="input input-bordered input-sm" name="city" value="{{.City}}" placeholder="Any"></label>
+      <label class="form-control min-w-[110px]"><span class="label-text text-xs">Country</span><input class="input input-bordered input-sm" name="country" value="{{.Country}}" placeholder="Any"></label>
+      {{if or .Search .JobTitle .City .Country}}<a class="btn btn-ghost btn-sm" href="/people?sort={{.Sort}}{{if .GroupBy}}&amp;group_by={{.GroupBy}}{{end}}{{if .SavedViewID}}&amp;saved_view={{.SavedViewID}}{{end}}">Clear</a>{{end}}
+      <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
     </form>
-    <form class="flex items-center gap-2" method="get" action="/people">
-      <input type="hidden" name="search" value="{{.Search}}">
+    <form class="flex flex-wrap items-center gap-2" method="get" action="/people">
+      <input type="hidden" name="search" value="{{.Search}}"><input type="hidden" name="job_title" value="{{.JobTitle}}"><input type="hidden" name="city" value="{{.City}}"><input type="hidden" name="country" value="{{.Country}}">{{if .SavedViewID}}<input type="hidden" name="saved_view" value="{{.SavedViewID}}">{{end}}
       <label class="text-sm font-medium text-base-content/70" for="people-sort">Sort</label>
       <select class="select select-bordered select-sm" id="people-sort" name="sort" data-auto-submit>
         <option value="name"{{if eq .Sort "name"}} selected{{end}}>First name</option>
         <option value="company"{{if eq .Sort "company"}} selected{{end}}>Company</option>
         <option value="newest"{{if eq .Sort "newest"}} selected{{end}}>Newest first</option>
       </select>
+      <label class="text-sm font-medium text-base-content/70" for="people-group">Group by</label>
+      <select class="select select-bordered select-sm" id="people-group" name="group_by" data-auto-submit>
+        <option value=""{{if eq .GroupBy ""}} selected{{end}}>No grouping</option>
+        <option value="company"{{if eq .GroupBy "company"}} selected{{end}}>Company</option>
+        <option value="country"{{if eq .GroupBy "country"}} selected{{end}}>Country</option>
+        <option value="city"{{if eq .GroupBy "city"}} selected{{end}}>City</option>
+      </select>
     </form>
   </div>
 
   {{if .People}}
+  {{if .GroupBy}}
+    {{range .Groups}}
+    <div class="border-b border-base-300 last:border-b-0">
+      <div class="px-4 py-3 bg-base-200/60 flex items-center gap-2">
+        <h2 class="font-semibold text-base-content">{{.Label}}</h2>
+        <span class="badge badge-neutral badge-sm">{{len .People}}</span>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="table table-zebra w-full">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Job title</th>
+              <th>Company</th>
+              <th>Email</th>
+              <th>Phone</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {{range .People}}
+            <tr class="hover:bg-base-50" data-href="/people/{{.ID}}">
+              <td>
+                <a class="flex items-center gap-2" href="/people/{{.ID}}">
+                  <span class="avatar avatar-sm bg-secondary text-secondary-content">{{initials .FullName}}</span>
+                  <span><strong>{{.FullName}}</strong><br><small class="text-base-content/50">{{if .City}}{{.City}}{{if .Country}}, {{.Country}}{{end}}{{else}}Contact{{end}}</small></span>
+                </a>
+              </td>
+              <td>{{if .JobTitle}}{{.JobTitle}}{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+              <td>{{if .CompanyID}}<a class="link link-hover" href="/companies/{{.CompanyID}}">{{.CompanyName}}</a>{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+              <td>{{if .Email}}<a class="link link-hover" href="mailto:{{.Email}}">{{.Email}}</a>{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+              <td>{{if .Phone}}{{.Phone}}{{else}}<span class="text-base-content/50">—</span>{{end}}</td>
+              <td><a class="btn btn-ghost btn-sm" href="/people/{{.ID}}" aria-label="Open {{.FullName}}">{{icon "chevron-right"}}</a></td>
+            </tr>
+            {{end}}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {{end}}
+  <div class="p-4 border-t border-base-300 flex flex-wrap items-center justify-between gap-2 text-sm text-base-content/50">
+    <span>Showing {{$.Total}} {{if eq $.Total 1}}person{{else}}people{{end}}{{if $.Search}} matching “{{$.Search}}”{{end}}</span>
+    <span>Grouped by {{$.GroupBy}}. Every contact stays connected to their company and deals.</span>
+  </div>
+  {{else}}
   <div class="overflow-x-auto">
     <table class="table table-zebra w-full">
       <thead>
@@ -76,6 +132,7 @@
     <span>Showing {{.Total}} {{if eq .Total 1}}person{{else}}people{{end}}{{if .Search}} matching “{{.Search}}”{{end}}</span>
     <span>Every contact stays connected to their company and deals.</span>
   </div>
+  {{end}}
   {{else}}
   <div class="p-8 text-center">
     <span class="text-base-content/30 text-4xl mb-3 block">{{icon "users"}}</span>

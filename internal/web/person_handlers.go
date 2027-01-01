@@ -13,6 +13,9 @@ func (s *Server) peopleIndex(w http.ResponseWriter, r *http.Request) {
 	search := clean(r.URL.Query().Get("search"))
 	sort := r.URL.Query().Get("sort")
 	groupBy := clean(r.URL.Query().Get("group_by"))
+	jobTitle := clean(r.URL.Query().Get("job_title"))
+	city := clean(r.URL.Query().Get("city"))
+	country := clean(r.URL.Query().Get("country"))
 	if sort == "" {
 		sort = "name"
 	}
@@ -33,7 +36,7 @@ func (s *Server) peopleIndex(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	people, err := s.store.ListPeople(r.Context(), auth.Identity.Workspace.ID, store.PersonFilter{Search: search, Sort: sort})
+	people, err := s.store.ListPeople(r.Context(), auth.Identity.Workspace.ID, store.PersonFilter{Search: search, Sort: sort, JobTitle: jobTitle, City: city, Country: country})
 	if err != nil {
 		s.handleStoreError(w, r, err)
 		return
@@ -47,7 +50,13 @@ func (s *Server) peopleIndex(w http.ResponseWriter, r *http.Request) {
 		Search:  search,
 		Sort:    sort,
 		GroupBy: groupBy,
+		JobTitle: jobTitle,
+		City:    city,
+		Country: country,
 		Total:   len(people),
+	}
+	if groupBy != "" {
+		data.Groups = groupPeople(people, groupBy)
 	}
 	s.render(w, r, http.StatusOK, "people", data)
 }
@@ -55,6 +64,38 @@ func (s *Server) peopleIndex(w http.ResponseWriter, r *http.Request) {
 func (s *Server) personFormDeps(r *http.Request) ([]store.Option, error) {
 	auth, _ := authFrom(r)
 	return s.store.ListCompanyOptions(r.Context(), auth.Identity.Workspace.ID)
+}
+
+func groupPeople(items []store.Person, by string) []PersonGroup {
+	order := []string{}
+	m := map[string][]store.Person{}
+	for _, p := range items {
+		key := ""
+		switch strings.ToLower(strings.TrimSpace(by)) {
+		case "company", "company_name":
+			key = strings.TrimSpace(p.CompanyName)
+		case "country":
+			key = strings.TrimSpace(p.Country)
+		case "city":
+			key = strings.TrimSpace(p.City)
+		case "job_title":
+			key = strings.TrimSpace(p.JobTitle)
+		default:
+			key = strings.TrimSpace(p.CompanyName)
+		}
+		if key == "" {
+			key = "Unspecified"
+		}
+		if _, ok := m[key]; !ok {
+			order = append(order, key)
+		}
+		m[key] = append(m[key], p)
+	}
+	out := make([]PersonGroup, 0, len(order))
+	for _, k := range order {
+		out = append(out, PersonGroup{Label: k, People: m[k]})
+	}
+	return out
 }
 
 func (s *Server) personNew(w http.ResponseWriter, r *http.Request) {

@@ -38,6 +38,7 @@ func (s *Server) opportunitiesIndex(w http.ResponseWriter, r *http.Request) {
 	ws := auth.Identity.Workspace.ID
 	search := clean(r.URL.Query().Get("search"))
 	groupBy := clean(r.URL.Query().Get("group_by"))
+	status := clean(r.URL.Query().Get("status"))
 	view := r.URL.Query().Get("view")
 	switch view {
 	case "table", "calendar":
@@ -68,7 +69,7 @@ func (s *Server) opportunitiesIndex(w http.ResponseWriter, r *http.Request) {
 		s.handleStoreError(w, r, err)
 		return
 	}
-	opportunities, err := s.store.ListOpportunities(r.Context(), ws, store.OpportunityFilter{Search: search})
+	opportunities, err := s.store.ListOpportunities(r.Context(), ws, store.OpportunityFilter{Search: search, Status: status})
 	if err != nil {
 		s.handleStoreError(w, r, err)
 		return
@@ -99,11 +100,49 @@ func (s *Server) opportunitiesIndex(w http.ResponseWriter, r *http.Request) {
 		Search:        search,
 		View:          view,
 		GroupBy:       groupBy,
+		Status:        status,
 		Total:         len(opportunities),
 		TotalValue:    totalValue,
 		Calendar:      buildCalendarMonth(month, opportunities, now),
 	}
+	if groupBy != "" {
+		data.Groups = groupOpportunities(opportunities, groupBy)
+	}
 	s.render(w, r, http.StatusOK, "opportunities", data)
+}
+
+func groupOpportunities(items []store.Opportunity, by string) []OpportunityGroup {
+	order := []string{}
+	m := map[string][]store.Opportunity{}
+	for _, o := range items {
+		key := ""
+		switch strings.ToLower(strings.TrimSpace(by)) {
+		case "stage", "stage_name":
+			key = strings.TrimSpace(o.StageName)
+		case "company", "company_name":
+			key = strings.TrimSpace(o.CompanyName)
+		case "owner", "owner_name":
+			key = strings.TrimSpace(o.OwnerName)
+		case "currency":
+			key = strings.TrimSpace(o.Currency)
+		case "contact", "contact_name":
+			key = strings.TrimSpace(o.ContactName)
+		default:
+			key = strings.TrimSpace(o.StageName)
+		}
+		if key == "" {
+			key = "Unspecified"
+		}
+		if _, ok := m[key]; !ok {
+			order = append(order, key)
+		}
+		m[key] = append(m[key], o)
+	}
+	out := make([]OpportunityGroup, 0, len(order))
+	for _, k := range order {
+		out = append(out, OpportunityGroup{Label: k, Opportunities: m[k]})
+	}
+	return out
 }
 
 func (s *Server) opportunityNew(w http.ResponseWriter, r *http.Request) {

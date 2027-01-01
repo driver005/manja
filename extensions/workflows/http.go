@@ -346,10 +346,30 @@ func parseRuleInputBase(values url.Values) (RuleInput, error) {
 			return RuleInput{}, err
 		}
 		config.DueDays = dueDays
+	case ActionScheduledReminder:
+		config.Title = strings.TrimSpace(firstNonEmpty(values.Get("title"), values.Get("task_title")))
+		config.Description = strings.TrimSpace(firstNonEmpty(values.Get("description"), values.Get("task_description")))
+		dueDays, err := parseDueDays(values)
+		if err != nil {
+			return RuleInput{}, err
+		}
+		config.DueDays = dueDays
+	case ActionScheduledReport:
+		config.Body = strings.TrimSpace(firstNonEmpty(values.Get("body"), values.Get("note_body")))
+	case ActionScheduledCleanup:
+		if raw := strings.TrimSpace(firstNonEmpty(values.Get("idle_days"), values.Get("cleanup_idle_days"))); raw != "" {
+			idleDays, err := strconv.Atoi(raw)
+			if err != nil {
+				return RuleInput{}, errors.New("cleanup idle days must be a whole number")
+			}
+			config.IdleDays = idleDays
+		}
 	}
+	schedule := strings.TrimSpace(values.Get("schedule"))
 	return RuleInput{
 		Name:         strings.TrimSpace(values.Get("name")),
 		EventName:    strings.TrimSpace(values.Get("event_name")),
+		Schedule:     schedule,
 		Condition:    condition,
 		ActionType:   actionType,
 		ActionConfig: config,

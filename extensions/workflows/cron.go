@@ -29,12 +29,7 @@ func ParseCron(expr string) (CronSpec, error) {
 	if err != nil {
 		return CronSpec{}, fmt.Errorf("invalid minute field: %w", err)
 	}
-	hour, err := parseCronField(fields[1], 0, 59)
-	if err != nil {
-		return CronSpec{}, fmt.Errorf("invalid hour field: %w", err)
-	}
-	_ = hour
-	hour, err = parseCronField(fields[1], 0, 23)
+	hour, err := parseCronField(fields[1], 0, 23)
 	if err != nil {
 		return CronSpec{}, fmt.Errorf("invalid hour field: %w", err)
 	}
@@ -182,10 +177,8 @@ func (c CronSpec) Matches(t time.Time) bool {
 	}
 	dayMatch := containsInt(c.Day, t.Day())
 	weekdayMatch := containsInt(c.Weekday, int(t.Weekday()))
-	// Standard cron: if both day-of-month and day-of-week are restricted (not *), it's OR.
-	dayRestricted := !(len(c.Day) == 1 && c.Day[0] == 0) // placeholder; handle below
-	_ = dayRestricted
-	// Simpler: if either field is "*" (full range), require the other; else OR.
+	// Standard cron: when both day-of-month and day-of-week are restricted,
+	// a match on either side satisfies the expression.
 	if c.DayAny && c.WeekdayAny {
 		return true
 	}

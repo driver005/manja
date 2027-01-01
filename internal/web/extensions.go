@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/driver005/manja/internal/extensionhost"
+	"github.com/driver005/manja/internal/store"
 	"github.com/driver005/manja/pkg/extension"
 )
 
@@ -138,6 +139,7 @@ func (s *Server) extensionRoute(route extension.Route) http.HandlerFunc {
 			WorkspaceID: auth.Identity.Workspace.ID, WorkspaceName: auth.Identity.Workspace.Name,
 			UserID: auth.Identity.User.ID, UserName: auth.Identity.User.Name,
 			CSRFToken: auth.Session.CSRFToken, Path: r.URL.Path,
+			Role: s.requestRole(r, auth.Identity),
 		}
 		ctx := extension.WithRequestInfo(r.Context(), info)
 		ctx = extension.WithPageRenderer(ctx, s)
@@ -207,4 +209,26 @@ func (s *Server) settingsExtensionToggle(w http.ResponseWriter, r *http.Request)
 		message = "Extension enabled."
 	}
 	redirectFlash(w, r, "/settings", message)
+}
+
+// requestRole resolves the current user's workspace role. The session identity
+// usually carries the role; the membership lookup is a fallback for stubbed
+// identities in tests.
+func (s *Server) requestRole(r *http.Request, identity store.Identity) string {
+	if identity.Role != "" {
+		return identity.Role
+	}
+	if identity.Workspace.ID == "" || identity.User.ID == "" {
+		return ""
+	}
+	members, err := s.store.ListTeamMembers(r.Context(), identity.Workspace.ID)
+	if err != nil {
+		return ""
+	}
+	for _, member := range members {
+		if member.UserID == identity.User.ID {
+			return member.Role
+		}
+	}
+	return ""
 }

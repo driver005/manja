@@ -10,6 +10,7 @@ type RequestInfo struct {
 	UserName      string
 	CSRFToken     string
 	Path          string
+	Role          string
 }
 
 type requestInfoKey struct{}

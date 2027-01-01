@@ -247,3 +247,99 @@ func (m *memoryRepository) DeleteRecord(ctx context.Context, workspaceID, object
 }
 
 var _ Repository = (*memoryRepository)(nil)
+
+func (m *memoryRepository) UpdateObject(_ context.Context, workspaceID, objectID, name, slug string) (Object, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	object, ok := m.objects[objectID]
+	if !ok || object.WorkspaceID != workspaceID {
+		return Object{}, ErrNotFound
+	}
+	for id, other := range m.objects {
+		if id != objectID && other.WorkspaceID == workspaceID && other.Slug == slug {
+			return Object{}, ErrDuplicate
+		}
+	}
+	object.Name = name
+	object.Slug = slug
+	object.UpdatedAt = time.Now().UTC()
+	m.objects[objectID] = object
+	return object, nil
+}
+
+func (m *memoryRepository) UpdateField(_ context.Context, workspaceID, objectID, fieldID string, input fieldInput) (Field, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	field, ok := m.fields[fieldID]
+	if !ok || field.WorkspaceID != workspaceID || field.ObjectID != objectID {
+		return Field{}, ErrNotFound
+	}
+	field.Name = input.Name
+	field.Options = append([]string(nil), input.Options...)
+	field.Required = input.Required
+	field.ReadRoles = append([]string(nil), input.ReadRoles...)
+	field.WriteRoles = append([]string(nil), input.WriteRoles...)
+	m.fields[fieldID] = field
+	return field, nil
+}
+
+func (m *memoryRepository) MoveField(_ context.Context, workspaceID, objectID, fieldID, direction string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !m.objectExistsLocked(workspaceID, objectID) {
+		return ErrNotFound
+	}
+	fields := make([]Field, 0)
+	for _, field := range m.fields {
+		if field.WorkspaceID == workspaceID && field.ObjectID == objectID {
+			fields = append(fields, field)
+		}
+	}
+	sort.Slice(fields, func(i, j int) bool { return fields[i].Position < fields[j].Position })
+	index := -1
+	for i, field := range fields {
+		if field.ID == fieldID {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		return ErrNotFound
+	}
+	neighbor := index
+	if direction == "up" && index > 0 {
+		neighbor = index - 1
+	} else if direction == "down" && index < len(fields)-1 {
+		neighbor = index + 1
+	}
+	a, b := fields[index], fields[neighbor]
+	a.Position, b.Position = b.Position, a.Position
+	m.fields[a.ID] = a
+	m.fields[b.ID] = b
+	return nil
+}
+
+func (m *memoryRepository) GetRecord(_ context.Context, workspaceID, objectID, recordID string) (Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	record, ok := m.records[recordID]
+	if !ok || record.WorkspaceID != workspaceID || record.ObjectID != objectID {
+		return Record{}, ErrNotFound
+	}
+	record.Data = cloneStringMap(record.Data)
+	return record, nil
+}
+
+func (m *memoryRepository) UpdateRecord(_ context.Context, workspaceID, objectID, recordID string, data map[string]any) (Record, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	record, ok := m.records[recordID]
+	if !ok || record.WorkspaceID != workspaceID || record.ObjectID != objectID {
+		return Record{}, ErrNotFound
+	}
+	record.Data = cloneStringMap(data)
+	record.UpdatedAt = time.Now().UTC()
+	m.records[recordID] = record
+	record.Data = cloneStringMap(record.Data)
+	return record, nil
+}

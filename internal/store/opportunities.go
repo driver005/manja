@@ -91,6 +91,14 @@ func (s *Store) ListOpportunities(ctx context.Context, workspaceID string, filte
 		p := fmt.Sprintf("$%d", len(args))
 		query += fmt.Sprintf(` AND (o.name ILIKE %s OR COALESCE(c.name, '') ILIKE %s OR COALESCE(p.first_name || ' ' || p.last_name, '') ILIKE %s)`, p, p, p)
 	}
+	switch strings.ToLower(strings.TrimSpace(filter.Status)) {
+	case "open":
+		query += ` AND NOT s.is_won AND NOT s.is_lost`
+	case "won":
+		query += ` AND s.is_won`
+	case "lost":
+		query += ` AND s.is_lost`
+	}
 	query += ` ORDER BY o.updated_at DESC, o.created_at DESC`
 
 	rows, err := s.pool.Query(ctx, query, args...)

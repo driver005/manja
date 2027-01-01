@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -102,6 +103,69 @@ func (d EnrichDeps) search(ctx context.Context, query string) ([]SearchResult, e
 		return d.Searcher.Search(ctx, query)
 	}
 	return defaultWebSearch(ctx, d.client(), query)
+}
+
+func (d EnrichDeps) clearbitCompany(ctx context.Context, domain string) (map[string]any, error) {
+	key := strings.TrimSpace(os.Getenv("CLEARBIT_API_KEY"))
+	if key == "" || domain == "" {
+		return nil, nil
+	}
+	base := strings.TrimSpace(os.Getenv("CLEARBIT_BASE_URL"))
+	if base == "" {
+		base = "https://company.clearbit.com"
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/v2/companies/find?domain="+url.QueryEscape(domain), nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+key)
+	resp, err := d.client().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("clearbit: %s", resp.Status)
+	}
+	var out map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (d EnrichDeps) hunterDomain(ctx context.Context, domain string) (map[string]any, error) {
+	key := strings.TrimSpace(os.Getenv("HUNTER_API_KEY"))
+	if key == "" || domain == "" {
+		return nil, nil
+	}
+	base := strings.TrimSpace(os.Getenv("HUNTER_BASE_URL"))
+	if base == "" {
+		base = "https://api.hunter.io"
+	}
+	u := base + "/v2/domain-search?domain=" + url.QueryEscape(domain) + "&api_key=" + url.QueryEscape(key)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := d.client().Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("hunter: %s", resp.Status)
+	}
+	var wrap struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&wrap); err != nil {
+		return nil, err
+	}
+	return wrap.Data, nil
 }
 
 func defaultWebSearch(ctx context.Context, client *http.Client, query string) ([]SearchResult, error) {
@@ -257,9 +321,50 @@ func EnrichCompany(ctx context.Context, companyID, workspaceID string, deps ...E
 	if query != "" {
 		query = query + " company"
 	}
+	// Provider enrichment (Clearbit/Hunter) when keys configured.
+	provider := map[string]any{}
+	if domain != "" {
+		if cb, err := d.clearbitCompany(ctx, domain); err == nil && cb != nil {
+			provider["clearbit"] = cb
+			if v, _ := fields["industry"].(string); strings.TrimSpace(v) == "" {
+				if ind, _ := cb["category"].(map[string]any); ind != nil {
+					if s, _ := ind["industry"].(string); s != "" {
+						fields["industry"] = s
+					}
+				}
+			}
+			if v, _ := fields["description"].(string); strings.TrimSpace(v) == "" {
+				if s, _ := cb["description"].(string); s != "" {
+					fields["description"] = s
+				}
+			}
+			if name == "" {
+				if s, _ := cb["name"].(string); s != "" {
+					name = s
+					fields["name"] = s
+				}
+			}
+		}
+		if hd, err := d.hunterDomain(ctx, domain); err == nil && hd != nil {
+			provider["hunter"] = hd
+			if v, _ := fields["industry"].(string); strings.TrimSpace(v) == "" {
+				if s, _ := hd["industry"].(string); s != "" {
+					fields["industry"] = s
+				}
+			}
+			if v, _ := fields["description"].(string); strings.TrimSpace(v) == "" {
+				if s, _ := hd["description"].(string); s != "" {
+					fields["description"] = s
+				}
+			}
+		}
+	}
 	results, err := d.search(ctx, query)
-	if err != nil {
+	if err != nil && len(provider) == 0 {
 		return err
+	}
+	if err != nil {
+		results = nil
 	}
 	text := combineSnippets(results)
 	if text == "" && len(results) > 0 {
@@ -288,6 +393,9 @@ func EnrichCompany(ctx context.Context, companyID, workspaceID string, deps ...E
 	}
 	if len(results) > 0 {
 		enriched["source"] = results[0].URL
+	}
+	if len(provider) > 0 {
+		enriched["providers"] = provider
 	}
 	cf, _ := fields["custom_fields"].(map[string]any)
 	if cf == nil {

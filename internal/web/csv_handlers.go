@@ -195,7 +195,35 @@ func (s *Server) importPage(entity string) http.HandlerFunc {
 	})
 }
 
+func (s *Server) importHistory(w http.ResponseWriter, r *http.Request) {
+	auth, _ := authFrom(r)
+	entityType := clean(r.URL.Query().Get("type"))
+	limit := 100
+	if v := clean(r.URL.Query().Get("limit")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 500 { limit = n }
+	}
+	items, _ := s.store.ListRecentImportActivitiesByType(r.Context(), auth.Identity.Workspace.ID, entityType, limit)
+	s.render(w, r, http.StatusOK, "import-history", ImportHistoryPage{
+		Page:  s.page(r, "Import history", "settings"),
+		Items: items,
+		FilterType: entityType,
+	})
+}
+
+func (s *Server) importHistoryCSV(w http.ResponseWriter, r *http.Request) {
+	auth, _ := authFrom(r)
+	entityType := clean(r.URL.Query().Get("type"))
+	items, _ := s.store.ListRecentImportActivitiesByType(r.Context(), auth.Identity.Workspace.ID, entityType, 500)
+	rows := make([][]string, 0, len(items))
+	for _, it := range items {
+		rows = append(rows, []string{it.CreatedAt.Format("2006-01-02 15:04:05"), it.ActorName, it.Type, it.Summary})
+	}
+	writeCSV(w, "import-history.csv", []string{"created_at","actor","type","summary"}, rows)
+}
+
 func (s *Server) renderImport(w http.ResponseWriter, r *http.Request, status int, def csvEntityDef, errors []string) {
+	auth, _ := authFrom(r)
+	history, _ := s.store.ListRecentImportActivities(r.Context(), auth.Identity.Workspace.ID, 8)
 	data := ImportPage{
 		Page:      s.page(r, "Import "+def.Plural, def.Active),
 		Entity:    def.Entity,
@@ -205,6 +233,7 @@ func (s *Server) renderImport(w http.ResponseWriter, r *http.Request, status int
 		ActionURL: def.Route + "/import",
 		SampleURL: def.Route + "/import/sample.csv",
 		BackURL:   def.Route,
+		History:   history,
 	}
 	s.render(w, r, status, "import", data)
 }
@@ -240,7 +269,9 @@ func (s *Server) importCSV(entity string) http.HandlerFunc {
 		}
 
 		auth, _ := authFrom(r)
-		count, rowErrors, err := s.importCSVData(r.Context(), auth.Identity.Workspace.ID, auth.Identity.User.ID, def, header.Filename, data)
+		mode := strings.ToLower(strings.TrimSpace(r.FormValue("mode")))
+		if mode != "upsert" && mode != "update" { mode = "create" }
+		count, rowErrors, err := s.importCSVData(r.Context(), auth.Identity.Workspace.ID, auth.Identity.User.ID, def, header.Filename, data, mode)
 		if err != nil {
 			s.handleStoreError(w, r, err)
 			return
@@ -250,10 +281,11 @@ func (s *Server) importCSV(entity string) http.HandlerFunc {
 			return
 		}
 		noun := def.Plural
-		if count == 1 {
-			noun = def.Label
-		}
-		redirectFlash(w, r, def.Route, fmt.Sprintf("Imported %d %s.", count, noun))
+		if count == 1 { noun = def.Label }
+		verb := "Imported"
+		if mode == "upsert" { verb = "Upserted" }
+		if mode == "update" { verb = "Updated" }
+		redirectFlash(w, r, def.Route, fmt.Sprintf("%s %d %s.", verb, count, noun))
 	})
 }
 
@@ -273,7 +305,7 @@ func importErrorSummary(errors []string) []string {
 	return append(out, fmt.Sprintf("…and %d more errors. Fix these rows and upload again.", remaining))
 }
 
-func (s *Server) importCSVData(ctx context.Context, workspaceID, actorID string, def csvEntityDef, filename string, data []byte) (int, []string, error) {
+func (s *Server) importCSVData(ctx context.Context, workspaceID, actorID string, def csvEntityDef, filename string, data []byte, mode string) (int, []string, error) {
 	reader := csv.NewReader(bytes.NewReader(data))
 	reader.FieldsPerRecord = -1
 	reader.TrimLeadingSpace = true
@@ -380,6 +412,14 @@ func (s *Server) importCSVData(ctx context.Context, workspaceID, actorID string,
 		if len(rowErrors) > 0 {
 			return 0, importErrorSummary(rowErrors), nil
 		}
+		if mode == "upsert" {
+			count, err := s.store.UpsertCompanies(ctx, workspaceID, actorID, filename, inputs)
+			return count, nil, err
+		}
+		if mode == "update" {
+			count, err := s.store.UpdateCompanies(ctx, workspaceID, actorID, filename, inputs)
+			return count, nil, err
+		}
 		count, err := s.store.ImportCompanies(ctx, workspaceID, actorID, filename, inputs)
 		return count, nil, err
 
@@ -433,6 +473,14 @@ func (s *Server) importCSVData(ctx context.Context, workspaceID, actorID string,
 		}
 		if len(rowErrors) > 0 {
 			return 0, importErrorSummary(rowErrors), nil
+		}
+		if mode == "upsert" {
+			count, err := s.store.UpsertPeople(ctx, workspaceID, actorID, filename, inputs)
+			return count, nil, err
+		}
+		if mode == "update" {
+			count, err := s.store.UpdatePeople(ctx, workspaceID, actorID, filename, inputs)
+			return count, nil, err
 		}
 		count, err := s.store.ImportPeople(ctx, workspaceID, actorID, filename, inputs)
 		return count, nil, err
@@ -542,6 +590,14 @@ func (s *Server) importCSVData(ctx context.Context, workspaceID, actorID string,
 		}
 		if len(rowErrors) > 0 {
 			return 0, importErrorSummary(rowErrors), nil
+		}
+		if mode == "upsert" {
+			count, err := s.store.UpsertOpportunities(ctx, workspaceID, actorID, filename, inputs)
+			return count, nil, err
+		}
+		if mode == "update" {
+			count, err := s.store.UpdateOpportunities(ctx, workspaceID, actorID, filename, inputs)
+			return count, nil, err
 		}
 		count, err := s.store.ImportOpportunities(ctx, workspaceID, actorID, filename, inputs)
 		return count, nil, err

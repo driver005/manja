@@ -649,6 +649,7 @@ func TestStructuredFiltersFromFormAndValidation(t *testing.T) {
 		"entity_type":                    {"company"},
 		"sort":                           {"newest"},
 		"shared":                         {"true"},
+		"group_by":                       {"industry"},
 		"company_industry":               {"Software"},
 		"company_city":                   {" Paris "},
 		"company_country":                {"France"},
@@ -669,7 +670,8 @@ func TestStructuredFiltersFromFormAndValidation(t *testing.T) {
 	if filters.Industry != "Software" || filters.City != "Paris" || filters.Country != "France" ||
 		filters.MinEmployees == nil || *filters.MinEmployees != 50 ||
 		filters.MaxEmployees == nil || *filters.MaxEmployees != 500 ||
-		filters.HasOpenOpportunities == nil || !*filters.HasOpenOpportunities {
+		filters.HasOpenOpportunities == nil || !*filters.HasOpenOpportunities ||
+		filters.GroupBy != "industry" {
 		t.Fatalf("company filters = %+v", filters)
 	}
 

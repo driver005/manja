@@ -50,7 +50,7 @@ func testRequest(method, target string, form url.Values, workspaceID string) *ht
 	}
 	info := extension.RequestInfo{
 		WorkspaceID: workspaceID, WorkspaceName: "Test Workspace",
-		UserID: "user-1", UserName: "Test User", CSRFToken: "csrf-test", Path: target,
+		UserID: "user-1", UserName: "Test User", CSRFToken: "csrf-test", Path: target, Role: "owner",
 	}
 	ctx := extension.WithRequestInfo(req.Context(), info)
 	ctx = extension.WithPageRenderer(ctx, testRenderer{})
@@ -107,14 +107,20 @@ func TestRegistration(t *testing.T) {
 	}
 	routes := registry.Routes()
 	wantRoutes := map[string]bool{
-		"GET /":                     false,
-		"POST /objects":             false,
-		"GET /objects/{id}":         false,
-		"POST /objects/{id}/fields": false,
-		"POST /objects/{id}/fields/{fieldID}/delete":   false,
-		"POST /objects/{id}/records":                   false,
-		"POST /objects/{id}/records/{recordID}/delete": false,
-		"POST /objects/{id}/delete":                    false,
+		"GET /":                                          false,
+		"POST /objects":                                  false,
+		"GET /objects/{id}":                              false,
+		"POST /objects/{id}/update":                      false,
+		"POST /objects/{id}/fields":                      false,
+		"POST /objects/{id}/fields/{fieldID}/update":     false,
+		"POST /objects/{id}/fields/{fieldID}/move":       false,
+		"POST /objects/{id}/fields/{fieldID}/delete":     false,
+		"POST /objects/{id}/records":                     false,
+		"GET /objects/{id}/records/{recordID}":           false,
+		"GET /objects/{id}/records/{recordID}/edit":      false,
+		"POST /objects/{id}/records/{recordID}/update":   false,
+		"POST /objects/{id}/records/{recordID}/delete":   false,
+		"POST /objects/{id}/delete":                      false,
 	}
 	for _, route := range routes {
 		key := route.Method + " " + route.Path

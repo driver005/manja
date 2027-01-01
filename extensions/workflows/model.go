@@ -129,6 +129,7 @@ type ActionConfig struct {
 	Title       string `json:"title,omitempty"`
 	Description string `json:"description,omitempty"`
 	DueDays     int    `json:"due_days,omitempty"`
+	IdleDays    int    `json:"idle_days,omitempty"`
 }
 
 // Rule is one workspace-scoped workflow automation.
@@ -283,6 +284,13 @@ func validateNoteConfig(config ActionConfig) error {
 	return nil
 }
 
+func validateCleanupConfig(config ActionConfig) error {
+	if config.IdleDays < 0 || config.IdleDays > 3650 {
+		return errors.New("cleanup idle days must be between 0 and 3650")
+	}
+	return nil
+}
+
 func validateTaskConfig(config ActionConfig) error {
 	title := strings.TrimSpace(config.Title)
 	if title == "" {
@@ -343,7 +351,7 @@ func ValidateRuleInput(input RuleInput) error {
 	case ActionScheduledReport:
 		return validateNoteConfig(input.ActionConfig)
 	case ActionScheduledCleanup:
-		return nil
+		return validateCleanupConfig(input.ActionConfig)
 	default:
 		return fmt.Errorf("unsupported action type %q", input.ActionType)
 	}
@@ -567,6 +575,16 @@ func DescribeAction(rule Rule) string {
 		return fmt.Sprintf("Create task: %s (due in %d day(s))", strings.TrimSpace(rule.ActionConfig.Title), rule.ActionConfig.DueDays)
 	case ActionAddNoteAndTask:
 		return fmt.Sprintf("Add note + task: %s (due in %d day(s))", strings.TrimSpace(rule.ActionConfig.Title), rule.ActionConfig.DueDays)
+	case ActionScheduledReminder:
+		return fmt.Sprintf("Scheduled reminder: %s (due in %d day(s))", strings.TrimSpace(rule.ActionConfig.Title), rule.ActionConfig.DueDays)
+	case ActionScheduledReport:
+		return "Scheduled report: " + strings.TrimSpace(rule.ActionConfig.Body)
+	case ActionScheduledCleanup:
+		idleDays := rule.ActionConfig.IdleDays
+		if idleDays <= 0 {
+			idleDays = defaultCleanupIdleDays
+		}
+		return fmt.Sprintf("Scheduled cleanup: archive records idle %d day(s)", idleDays)
 	default:
 		return rule.ActionType
 	}

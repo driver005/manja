@@ -46,6 +46,9 @@ func integrationPool(t *testing.T) *pgxpool.Pool {
 	if _, err := tx.Exec(ctx, combinedActionMigrationSQL, pgx.QueryExecModeSimpleProtocol); err != nil {
 		t.Fatalf("apply combined action migration: %v", err)
 	}
+	if _, err := tx.Exec(ctx, scheduledRulesMigrationSQL, pgx.QueryExecModeSimpleProtocol); err != nil {
+		t.Fatalf("apply scheduled rules migration: %v", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatalf("commit migration: %v", err)
 	}
@@ -220,5 +223,51 @@ func TestPostgresRepositoryIntegration(t *testing.T) {
 	}
 	if found, err := repo.DeleteRule(ctx, workspaceB, ruleB.ID); err != nil || !found {
 		t.Fatalf("cleanup rule B = found %v, err %v", found, err)
+	}
+}
+
+func TestPostgresRepositoryScheduledRuleIntegration(t *testing.T) {
+	pool := integrationPool(t)
+	ctx := context.Background()
+	repo := NewPostgresRepository(pool)
+	workspaceID := randomUUID(t)
+
+	rule, err := repo.CreateRule(ctx, workspaceID, RuleInput{
+		Name:       "Daily reminder",
+		Schedule:   "0 9 * * 1-5",
+		ActionType: ActionScheduledReminder,
+		ActionConfig: ActionConfig{
+			Title:       "Check pipeline",
+			Description: "Review stale deals",
+			DueDays:     1,
+		},
+		Enabled: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateRule: %v", err)
+	}
+	if rule.Schedule != "0 9 * * 1-5" {
+		t.Fatalf("schedule = %q", rule.Schedule)
+	}
+
+	got, err := repo.GetRule(ctx, workspaceID, rule.ID)
+	if err != nil {
+		t.Fatalf("GetRule: %v", err)
+	}
+	if got.Schedule != rule.Schedule || got.ActionType != ActionScheduledReminder || got.ActionConfig.Title != "Check pipeline" {
+		t.Fatalf("GetRule = %+v", got)
+	}
+
+	now := time.Date(2026, 1, 5, 9, 0, 0, 0, time.UTC)
+	if err := repo.RecordExecution(ctx, Execution{WorkspaceID: workspaceID, RuleID: rule.ID, EventID: now.Unix(), EventName: scheduledExecutionEventName, Status: StatusSuccess}); err != nil {
+		t.Fatalf("RecordExecution: %v", err)
+	}
+	ok, err := repo.HasSuccessfulExecution(ctx, workspaceID, rule.ID, now.Unix())
+	if err != nil || !ok {
+		t.Fatalf("HasSuccessfulExecution = %v, %v", ok, err)
+	}
+	execs, err := repo.ListRecentExecutionsForRule(ctx, workspaceID, rule.ID, 10)
+	if err != nil || len(execs) != 1 {
+		t.Fatalf("ListRecentExecutionsForRule = %+v, %v", execs, err)
 	}
 }

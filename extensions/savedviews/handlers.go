@@ -166,6 +166,10 @@ var pagesTemplate = template.Must(template.New("saved-views").Parse(`
           {{end}}
         </select>
       </label>
+      <label class="form-control">
+        <span class="label-text">Group by (optional)</span>
+        <input class="input w-full" type="text" name="group_by" value="{{.View.Filters.GroupBy}}" placeholder="e.g. industry, country, stage">
+      </label>
 
       <fieldset class="grid gap-3">
         <legend class="label-text">Filters (optional)</legend>

@@ -63,7 +63,7 @@ func TestRegistrationContract(t *testing.T) {
 		}
 	}
 	migrations := registry.Migrations()
-	if len(migrations) != 2 || migrations[0].Name != "initial_schema" || migrations[1].Name != "002_allow_add_note_and_task" {
+	if len(migrations) != 3 || migrations[0].Name != "initial_schema" || migrations[1].Name != "002_allow_add_note_and_task" || migrations[2].Name != "003_scheduled_rules" {
 		t.Fatalf("migrations = %+v", migrations)
 	}
 	for _, table := range []string{"workflow_rules", "workflow_executions"} {
@@ -73,6 +73,11 @@ func TestRegistrationContract(t *testing.T) {
 	}
 	if !strings.Contains(migrations[1].SQL, "add_note_and_task") {
 		t.Fatalf("second migration missing combined action: %+v", migrations[1])
+	}
+	for _, want := range []string{"schedule", "scheduled_reminder", "scheduled_report", "scheduled_cleanup"} {
+		if !strings.Contains(migrations[2].SQL, want) {
+			t.Fatalf("third migration missing %q: %+v", want, migrations[2])
+		}
 	}
 	handlers := registry.HandlersFor("opportunity.created")
 	if len(handlers) != 1 || handlers[0].ExtensionID != "workflows" || handlers[0].Handler == nil {

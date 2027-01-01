@@ -64,6 +64,9 @@ func (s *Store) ListPeople(ctx context.Context, workspaceID string, filter Perso
 		p := fmt.Sprintf("$%d", len(args))
 		query += fmt.Sprintf(` AND (p.first_name ILIKE %s OR p.last_name ILIKE %s OR (p.first_name || ' ' || p.last_name) ILIKE %s OR p.email ILIKE %s OR p.job_title ILIKE %s OR COALESCE(c.name, '') ILIKE %s)`, p, p, p, p, p, p)
 	}
+	if v := strings.TrimSpace(filter.JobTitle); v != "" { args = append(args, "%"+v+"%"); query += fmt.Sprintf(` AND p.job_title ILIKE $%d`, len(args)) }
+	if v := strings.TrimSpace(filter.City); v != "" { args = append(args, "%"+v+"%"); query += fmt.Sprintf(` AND p.city ILIKE $%d`, len(args)) }
+	if v := strings.TrimSpace(filter.Country); v != "" { args = append(args, "%"+v+"%"); query += fmt.Sprintf(` AND p.country ILIKE $%d`, len(args)) }
 	switch filter.Sort {
 	case "newest":
 		query += ` ORDER BY p.created_at DESC`
