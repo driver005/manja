@@ -46,12 +46,13 @@ func TestRegistrationContract(t *testing.T) {
 	}
 	routes := registry.Routes()
 	wantRoutes := map[string]bool{
-		"GET /":          true,
-		"GET /edit/{id}": true,
-		"POST /create":   true,
-		"POST /update":   true,
-		"POST /toggle":   true,
-		"POST /delete":   true,
+		"GET /":               true,
+		"GET /edit/{id}":      true,
+		"POST /create":        true,
+		"POST /update":        true,
+		"POST /toggle":        true,
+		"POST /delete":        true,
+		"POST /executions/{id}/replay": true,
 	}
 	if len(routes) != len(wantRoutes) {
 		t.Fatalf("routes = %+v", routes)
@@ -63,7 +64,7 @@ func TestRegistrationContract(t *testing.T) {
 		}
 	}
 	migrations := registry.Migrations()
-	if len(migrations) != 3 || migrations[0].Name != "initial_schema" || migrations[1].Name != "002_allow_add_note_and_task" || migrations[2].Name != "003_scheduled_rules" {
+	if len(migrations) != 4 || migrations[0].Name != "initial_schema" || migrations[1].Name != "002_allow_add_note_and_task" || migrations[2].Name != "003_scheduled_rules" || migrations[3].Name != "004_advanced_actions_and_run_logs" {
 		t.Fatalf("migrations = %+v", migrations)
 	}
 	for _, table := range []string{"workflow_rules", "workflow_executions"} {
@@ -77,6 +78,11 @@ func TestRegistrationContract(t *testing.T) {
 	for _, want := range []string{"schedule", "scheduled_reminder", "scheduled_report", "scheduled_cleanup"} {
 		if !strings.Contains(migrations[2].SQL, want) {
 			t.Fatalf("third migration missing %q: %+v", want, migrations[2])
+		}
+	}
+	for _, want := range []string{"webhook", "transform", "input_payload", "output_payload", "attempt_count"} {
+		if !strings.Contains(migrations[3].SQL, want) {
+			t.Fatalf("fourth migration missing %q: %+v", want, migrations[3])
 		}
 	}
 	handlers := registry.HandlersFor("opportunity.created")

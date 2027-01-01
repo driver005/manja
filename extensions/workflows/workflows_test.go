@@ -177,6 +177,16 @@ func (f *fakeRepo) ListRecentExecutionsForRule(_ context.Context, workspaceID, r
 	return result, nil
 }
 
+func (f *fakeRepo) GetExecution(_ context.Context, workspaceID string, id int64) (Execution, error) {
+	for _, ex := range f.executions {
+		if ex.WorkspaceID == workspaceID && ex.ID == id {
+			return ex, nil
+		}
+	}
+	return Execution{}, ErrRuleNotFound
+}
+
+
 func (f *fakeRepo) ListRecentExecutions(_ context.Context, workspaceID string, limit int) ([]Execution, error) {
 	result := make([]Execution, 0)
 	for _, execution := range f.executions {
@@ -297,7 +307,7 @@ func TestIndexRendersEscapedRulesAndForms(t *testing.T) {
 			ActionConfig: ActionConfig{Body: "Other"}, Enabled: true,
 		},
 	}}
-	h := newHTTPHandlers(repo, nil)
+	h := newHTTPHandlers(repo, nil, nil)
 	renderer := &fakePageRenderer{}
 	req := testRequest(http.MethodGet, "/ext/workflows", "ws-1", "csrf-token", nil)
 	req = req.WithContext(extension.WithPageRenderer(req.Context(), renderer))
@@ -353,7 +363,7 @@ func TestIndexRendersEscapedRulesAndForms(t *testing.T) {
 
 func TestCreateRequiresCSRFAndValidates(t *testing.T) {
 	repo := &fakeRepo{}
-	h := newHTTPHandlers(repo, nil)
+	h := newHTTPHandlers(repo, nil, nil)
 	form := url.Values{
 		"csrf_token":     {"csrf-ok"},
 		"name":           {"Won note"},
@@ -426,7 +436,7 @@ func TestToggleAndDeleteAreWorkspaceScopedAndRequireCSRF(t *testing.T) {
 		{ID: "r1", WorkspaceID: "ws-1", Name: "One", EventName: "company.created", ActionType: ActionAddNote, ActionConfig: ActionConfig{Body: "x"}, Enabled: true},
 		{ID: "r2", WorkspaceID: "ws-2", Name: "Two", EventName: "company.created", ActionType: ActionAddNote, ActionConfig: ActionConfig{Body: "x"}, Enabled: true},
 	}}
-	h := newHTTPHandlers(repo, nil)
+	h := newHTTPHandlers(repo, nil, nil)
 
 	bad := testRequest(http.MethodPost, "/ext/workflows/toggle", "ws-1", "csrf", url.Values{"id": {"r1"}})
 	rec := httptest.NewRecorder()
@@ -718,7 +728,7 @@ func TestEditAndUpdateValidationScopeAndCSRF(t *testing.T) {
 			ActionType: ActionAddNote, ActionConfig: ActionConfig{Body: "Other"}, Enabled: true,
 		},
 	}}
-	h := newHTTPHandlers(repo, nil)
+	h := newHTTPHandlers(repo, nil, nil)
 
 	renderer := &fakePageRenderer{}
 	req := testRequest(http.MethodGet, "/ext/workflows/edit/r1", "ws-1", "csrf", nil)
@@ -830,7 +840,7 @@ func TestIndexFiltersExecutionsByRuleAndWorkspace(t *testing.T) {
 			{WorkspaceID: "ws-2", RuleID: "r1", RuleName: "Other", EventID: 3, EventName: "company.created", Status: StatusSuccess, CreatedAt: time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)},
 		},
 	}
-	h := newHTTPHandlers(repo, nil)
+	h := newHTTPHandlers(repo, nil, nil)
 	renderer := &fakePageRenderer{}
 	req := testRequest(http.MethodGet, "/ext/workflows?rule=r2", "ws-1", "csrf", nil)
 	req = req.WithContext(extension.WithPageRenderer(req.Context(), renderer))

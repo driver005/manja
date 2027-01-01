@@ -1,6 +1,7 @@
 package workflows
 
 import (
+	"net/http"
 	"context"
 	"errors"
 	"fmt"
@@ -54,6 +55,7 @@ func executeRuleSafely(ctx context.Context, repo Repository, records extension.R
 				EventName:    event.Name,
 				Status:       StatusError,
 				ErrorMessage: err.Error(),
+				InputPayload: map[string]any{"event": event.Payload, "event_name": event.Name},
 			})
 			if recordErr != nil {
 				err = errors.Join(err, fmt.Errorf("record execution: %w", recordErr))
@@ -72,14 +74,18 @@ func executeRule(ctx context.Context, repo Repository, records extension.RecordS
 		ActionConfig: rule.ActionConfig,
 		Enabled:      rule.Enabled,
 	}
+	var output map[string]any
+	inputPayload := map[string]any{"event": event.Payload, "event_name": event.Name}
 	if err := ValidateRuleInput(input); err != nil {
 		recordErr := repo.RecordExecution(ctx, Execution{
-			WorkspaceID:  event.WorkspaceID,
-			RuleID:       rule.ID,
-			EventID:      event.ID,
-			EventName:    event.Name,
-			Status:       StatusError,
-			ErrorMessage: "invalid workflow configuration: " + err.Error(),
+			WorkspaceID:   event.WorkspaceID,
+			RuleID:        rule.ID,
+			EventID:       event.ID,
+			EventName:     event.Name,
+			Status:        StatusError,
+			ErrorMessage:  "invalid workflow configuration: " + err.Error(),
+			InputPayload:  inputPayload,
+			OutputPayload: output,
 		})
 		if recordErr != nil {
 			return errors.Join(err, fmt.Errorf("record execution: %w", recordErr))
@@ -96,6 +102,7 @@ func executeRule(ctx context.Context, repo Repository, records extension.RecordS
 			EventName:    event.Name,
 			Status:       StatusSkipped,
 			ErrorMessage: "event has no supported core record",
+			InputPayload: inputPayload,
 		}); err != nil {
 			return fmt.Errorf("record skipped execution: %w", err)
 		}
@@ -130,6 +137,14 @@ func executeRule(ctx context.Context, repo Repository, records extension.RecordS
 			)
 			taskErr := createRuleTask(ctx, records, rule, event, kind, id, now().AddDate(0, 0, rule.ActionConfig.DueDays))
 			err = errors.Join(noteErr, taskErr)
+		case ActionWebhook:
+			out, whErr := runWebhookAction(ctx, http.DefaultClient, rule, event)
+			output = out
+			err = whErr
+		case ActionTransform:
+			out, tErr := renderTransformTemplate(rule.ActionConfig.Body, event)
+			output = out
+			err = tErr
 		default:
 			err = fmt.Errorf("unsupported action type %q", rule.ActionType)
 		}
@@ -142,12 +157,14 @@ func executeRule(ctx context.Context, repo Repository, records extension.RecordS
 		message = err.Error()
 	}
 	if recordErr := repo.RecordExecution(ctx, Execution{
-		WorkspaceID:  event.WorkspaceID,
-		RuleID:       rule.ID,
-		EventID:      event.ID,
-		EventName:    event.Name,
-		Status:       status,
-		ErrorMessage: message,
+		WorkspaceID:   event.WorkspaceID,
+		RuleID:        rule.ID,
+		EventID:       event.ID,
+		EventName:     event.Name,
+		Status:        status,
+		ErrorMessage:  message,
+		InputPayload:  inputPayload,
+		OutputPayload: output,
 	}); recordErr != nil {
 		if err != nil {
 			return errors.Join(err, fmt.Errorf("record execution: %w", recordErr))

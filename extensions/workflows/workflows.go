@@ -60,6 +60,23 @@ CREATE INDEX IF NOT EXISTS workflow_rules_workspace_schedule_idx
     ON workflow_rules (workspace_id, schedule) WHERE enabled AND schedule <> '';
 `
 
+const advancedActionsMigrationSQL = `
+ALTER TABLE workflow_rules DROP CONSTRAINT IF EXISTS workflow_rules_action_type_check;
+ALTER TABLE workflow_rules ADD CONSTRAINT workflow_rules_action_type_check
+    CHECK (action_type IN ('add_note', 'create_task', 'add_note_and_task', 'webhook', 'transform', 'scheduled_reminder', 'scheduled_report', 'scheduled_cleanup'));
+
+ALTER TABLE workflow_executions DROP CONSTRAINT IF EXISTS workflow_executions_status_check;
+ALTER TABLE workflow_executions ADD CONSTRAINT workflow_executions_status_check
+    CHECK (status IN ('success', 'skipped', 'error', 'pending'));
+
+ALTER TABLE workflow_executions ADD COLUMN IF NOT EXISTS input_payload jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE workflow_executions ADD COLUMN IF NOT EXISTS output_payload jsonb NOT NULL DEFAULT '{}'::jsonb;
+ALTER TABLE workflow_executions ADD COLUMN IF NOT EXISTS attempt_count integer NOT NULL DEFAULT 1;
+ALTER TABLE workflow_executions ADD COLUMN IF NOT EXISTS last_attempt_at timestamptz;
+CREATE INDEX IF NOT EXISTS workflow_executions_rule_created_idx
+    ON workflow_executions (workspace_id, rule_id, created_at DESC);
+`
+
 // Extension implements the workflows plugin.
 type Extension struct{}
 
@@ -97,6 +114,9 @@ func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 	if err := reg.AddMigration("003_scheduled_rules", scheduledRulesMigrationSQL); err != nil {
 		return err
 	}
+	if err := reg.AddMigration("004_advanced_actions_and_run_logs", advancedActionsMigrationSQL); err != nil {
+		return err
+	}
 	if err := reg.AddNavItem(extension.NavItem{
 		ID:    "workflows",
 		Label: "Workflows",
@@ -105,7 +125,7 @@ func (Extension) Register(reg *extension.Registrar, deps extension.Deps) error {
 	}); err != nil {
 		return err
 	}
-	handlers := newHTTPHandlers(repo, now)
+	handlers := newHTTPHandlers(repo, deps.Records, now)
 	if err := handlers.register(reg); err != nil {
 		return err
 	}

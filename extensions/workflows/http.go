@@ -15,15 +15,16 @@ import (
 )
 
 type httpHandlers struct {
-	repo Repository
-	now  func() time.Time
+	repo    Repository
+	records extension.RecordService
+	now     func() time.Time
 }
 
-func newHTTPHandlers(repo Repository, now func() time.Time) *httpHandlers {
+func newHTTPHandlers(repo Repository, records extension.RecordService, now func() time.Time) *httpHandlers {
 	if now == nil {
 		now = time.Now
 	}
-	return &httpHandlers{repo: repo, now: now}
+	return &httpHandlers{repo: repo, records: records, now: now}
 }
 
 func (h *httpHandlers) register(reg *extension.Registrar) error {
@@ -34,6 +35,7 @@ func (h *httpHandlers) register(reg *extension.Registrar) error {
 		{Method: http.MethodPost, Path: "/update", Handler: h.update},
 		{Method: http.MethodPost, Path: "/toggle", Handler: h.toggle},
 		{Method: http.MethodPost, Path: "/delete", Handler: h.delete},
+		{Method: http.MethodPost, Path: "/executions/{id}/replay", Handler: h.replayExecution},
 	}
 	for _, route := range routes {
 		if err := reg.AddRoute(route); err != nil {
@@ -456,4 +458,51 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+func (h *httpHandlers) replayExecution(w http.ResponseWriter, r *http.Request) {
+	info, ok := requestInfo(r)
+	if !ok {
+		http.Error(w, "extension request context unavailable", http.StatusInternalServerError)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form", http.StatusBadRequest)
+		return
+	}
+	if !validCSRF(r, info) {
+		http.Error(w, "invalid csrf token", http.StatusForbidden)
+		return
+	}
+	idStr := strings.TrimSpace(r.PathValue("id"))
+	if idStr == "" {
+		idStr = strings.TrimSpace(r.FormValue("id"))
+	}
+	execID, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || execID <= 0 {
+		http.Error(w, "invalid execution id", http.StatusBadRequest)
+		return
+	}
+	execRec, err := h.repo.GetExecution(r.Context(), info.WorkspaceID, execID)
+	if err != nil {
+		http.Error(w, "execution not found", http.StatusNotFound)
+		return
+	}
+	rule, err := h.repo.GetRule(r.Context(), info.WorkspaceID, execRec.RuleID)
+	if err != nil {
+		http.Error(w, "rule not found for execution", http.StatusNotFound)
+		return
+	}
+	payload := map[string]any{}
+	if m, ok := execRec.InputPayload["event"].(map[string]any); ok {
+		payload = m
+	}
+	event := extension.Event{ID: execRec.EventID, WorkspaceID: info.WorkspaceID, ActorID: info.UserID, Name: execRec.EventName, Payload: payload, OccurredAt: h.now()}
+	if err := executeRuleSafely(r.Context(), h.repo, h.records, h.now, rule, event); err != nil {
+		_ = h.repo.RecordExecution(r.Context(), Execution{WorkspaceID: info.WorkspaceID, RuleID: rule.ID, EventID: execRec.EventID, EventName: execRec.EventName, Status: StatusError, ErrorMessage: "replay: " + err.Error(), InputPayload: execRec.InputPayload, OutputPayload: execRec.OutputPayload, Attempt: execRec.Attempt + 1})
+		redirectWithFlash(w, r, "Replay failed: "+err.Error())
+		return
+	}
+	_ = h.repo.RecordExecution(r.Context(), Execution{WorkspaceID: info.WorkspaceID, RuleID: rule.ID, EventID: execRec.EventID, EventName: execRec.EventName, Status: StatusSuccess, ErrorMessage: "replayed", InputPayload: execRec.InputPayload, OutputPayload: execRec.OutputPayload, Attempt: execRec.Attempt + 1})
+	redirectWithFlash(w, r, "Execution replayed.")
 }

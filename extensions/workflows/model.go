@@ -22,6 +22,8 @@ const (
 	ActionAddNote        = "add_note"
 	ActionCreateTask     = "create_task"
 	ActionAddNoteAndTask = "add_note_and_task"
+	ActionWebhook        = "webhook"
+	ActionTransform      = "transform"
 
 	ActionScheduledReminder = "scheduled_reminder"
 	ActionScheduledReport   = "scheduled_report"
@@ -32,6 +34,7 @@ const (
 	StatusSuccess = "success"
 	StatusSkipped = "skipped"
 	StatusError   = "error"
+	StatusPending = "pending"
 )
 
 var eventOptions = []EventOption{
@@ -74,24 +77,73 @@ type EventOption struct {
 	Label string
 }
 
+// ActionOption is one selectable action in the rule form.
+type ActionOption struct {
+	Value string
+	Label string
+}
+
+func scheduledActionOptions() []ActionOption {
+	return []ActionOption{
+		{Value: ActionScheduledReminder, Label: "Create a reminder task"},
+		{Value: ActionScheduledReport, Label: "Create a report note"},
+		{Value: ActionScheduledCleanup, Label: "Archive idle records"},
+	}
+}
+
+var actionOptions = []ActionOption{
+	{Value: ActionAddNote, Label: "Add a note to the record"},
+	{Value: ActionCreateTask, Label: "Create a follow-up task"},
+	{Value: ActionAddNoteAndTask, Label: "Add a note and create a task"},
+	{Value: ActionWebhook, Label: "Call a webhook"},
+	{Value: ActionTransform, Label: "Run a payload transform (JSON template)"},
+	{Value: ActionScheduledReminder, Label: "Create a reminder task (scheduled)"},
+	{Value: ActionScheduledReport, Label: "Create a report note (scheduled)"},
+	{Value: ActionScheduledCleanup, Label: "Archive idle records (scheduled)"},
+}
+
+func actionOptionsForEvent(eventName string) []ActionOption {
+	if isScheduledEvent(eventName) {
+		return scheduledActionOptions()
+	}
+	out := make([]ActionOption, 0, len(actionOptions))
+	for _, opt := range actionOptions {
+		switch opt.Value {
+		case ActionScheduledReminder, ActionScheduledReport, ActionScheduledCleanup:
+			continue
+		default:
+			out = append(out, opt)
+		}
+	}
+	return out
+}
+
 // Condition narrows when a matching event runs a rule.
+// Top-level scalar fields are ANDed. If AnyOf is non-empty, at least one
+// sub-condition in AnyOf must also match.
 type Condition struct {
-	OnlyWonStage  bool              `json:"only_won_stage,omitempty"`
-	PayloadEquals map[string]string `json:"payload_equals,omitempty"`
-	AmountGTE     *float64          `json:"amount_gte,omitempty"`
-	AmountLTE     *float64          `json:"amount_lte,omitempty"`
-	StageNameIn   []string          `json:"stage_name_in,omitempty"`
+	OnlyWonStage     bool              `json:"only_won_stage,omitempty"`
+	PayloadEquals    map[string]string `json:"payload_equals,omitempty"`
+	PayloadNotEquals map[string]string `json:"payload_not_equals,omitempty"`
+	PayloadContains  map[string]string `json:"payload_contains,omitempty"`
+	AmountGTE        *float64          `json:"amount_gte,omitempty"`
+	AmountLTE        *float64          `json:"amount_lte,omitempty"`
+	StageNameIn      []string          `json:"stage_name_in,omitempty"`
+	AnyOf            []Condition       `json:"any_of,omitempty"`
 }
 
 // UnmarshalJSON decodes condition JSON strictly while accepting both string and
 // boolean values in payload_equals (booleans are stored as "true"/"false").
 func (c *Condition) UnmarshalJSON(data []byte) error {
 	type rawCondition struct {
-		OnlyWonStage  bool                       `json:"only_won_stage,omitempty"`
-		PayloadEquals map[string]json.RawMessage `json:"payload_equals,omitempty"`
-		AmountGTE     *float64                   `json:"amount_gte,omitempty"`
-		AmountLTE     *float64                   `json:"amount_lte,omitempty"`
-		StageNameIn   []string                   `json:"stage_name_in,omitempty"`
+		OnlyWonStage     bool                       `json:"only_won_stage,omitempty"`
+		PayloadEquals    map[string]json.RawMessage `json:"payload_equals,omitempty"`
+		PayloadNotEquals map[string]json.RawMessage `json:"payload_not_equals,omitempty"`
+		PayloadContains  map[string]json.RawMessage `json:"payload_contains,omitempty"`
+		AmountGTE        *float64                   `json:"amount_gte,omitempty"`
+		AmountLTE        *float64                   `json:"amount_lte,omitempty"`
+		StageNameIn      []string                   `json:"stage_name_in,omitempty"`
+		AnyOf            []Condition                `json:"any_of,omitempty"`
 	}
 	var raw rawCondition
 	if err := decodeStrictJSON(data, &raw); err != nil {
@@ -102,22 +154,37 @@ func (c *Condition) UnmarshalJSON(data []byte) error {
 		AmountGTE:    raw.AmountGTE,
 		AmountLTE:    raw.AmountLTE,
 		StageNameIn:  raw.StageNameIn,
+		AnyOf:        raw.AnyOf,
 	}
-	if raw.PayloadEquals != nil {
-		decoded.PayloadEquals = make(map[string]string, len(raw.PayloadEquals))
-		for key, value := range raw.PayloadEquals {
+	parseMap := func(dst *map[string]string, src map[string]json.RawMessage, label string) error {
+		if src == nil {
+			return nil
+		}
+		m := make(map[string]string, len(src))
+		for key, value := range src {
 			var stringValue string
 			if err := json.Unmarshal(value, &stringValue); err == nil {
-				decoded.PayloadEquals[key] = stringValue
+				m[key] = stringValue
 				continue
 			}
 			var boolValue bool
 			if err := json.Unmarshal(value, &boolValue); err == nil {
-				decoded.PayloadEquals[key] = strconv.FormatBool(boolValue)
+				m[key] = strconv.FormatBool(boolValue)
 				continue
 			}
-			return fmt.Errorf("condition payload value for %q must be a string or boolean", key)
+			return fmt.Errorf("%s value for %q must be a string or boolean", label, key)
 		}
+		*dst = m
+		return nil
+	}
+	if err := parseMap(&decoded.PayloadEquals, raw.PayloadEquals, "condition payload"); err != nil {
+		return err
+	}
+	if err := parseMap(&decoded.PayloadNotEquals, raw.PayloadNotEquals, "condition payload_not_equals"); err != nil {
+		return err
+	}
+	if err := parseMap(&decoded.PayloadContains, raw.PayloadContains, "condition payload_contains"); err != nil {
+		return err
 	}
 	*c = decoded
 	return nil
@@ -125,11 +192,16 @@ func (c *Condition) UnmarshalJSON(data []byte) error {
 
 // ActionConfig holds the validated configuration for a rule action.
 type ActionConfig struct {
-	Body        string `json:"body,omitempty"`
-	Title       string `json:"title,omitempty"`
-	Description string `json:"description,omitempty"`
-	DueDays     int    `json:"due_days,omitempty"`
-	IdleDays    int    `json:"idle_days,omitempty"`
+	Body        string            `json:"body,omitempty"`
+	Title       string            `json:"title,omitempty"`
+	Description string            `json:"description,omitempty"`
+	DueDays     int               `json:"due_days,omitempty"`
+	IdleDays    int               `json:"idle_days,omitempty"`
+	URL         string            `json:"url,omitempty"`
+	Method      string            `json:"method,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
+	Secret      string            `json:"secret,omitempty"`
+	ClearSecret bool              `json:"clear_secret,omitempty"`
 }
 
 // Rule is one workspace-scoped workflow automation.
@@ -160,18 +232,20 @@ type RuleInput struct {
 
 // Execution is one rule run for one event.
 type Execution struct {
-	ID           int64
-	WorkspaceID  string
-	RuleID       string
-	RuleName     string
-	EventID      int64
-	EventName    string
-	Status       string
-	Attempt      int
-	DurationMs   int
-	ErrorMessage string
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID            int64
+	WorkspaceID   string
+	RuleID        string
+	RuleName      string
+	EventID       int64
+	EventName     string
+	Status        string
+	Attempt       int
+	DurationMs    int
+	ErrorMessage  string
+	InputPayload  map[string]any
+	OutputPayload map[string]any
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
 // ParseCondition decodes a stored condition JSON object.
@@ -195,47 +269,41 @@ func ParseCondition(raw []byte) (Condition, error) {
 
 // ValidateCondition checks a condition value.
 func ValidateCondition(condition Condition) error {
-	for key, expected := range condition.PayloadEquals {
-		if strings.TrimSpace(key) == "" {
-			return errors.New("condition payload field name is required")
+	return validateCondition(condition, 0)
+}
+
+func validateCondition(condition Condition, depth int) error {
+	if depth > 3 { return errors.New("condition nesting is too deep") }
+	checkMap := func(m map[string]string, name string) error {
+		for key, expected := range m {
+			if strings.TrimSpace(key) == "" { return errors.New("condition payload field name is required") }
+			if len(key) > 200 { return errors.New("condition payload field name is too long") }
+			if len(expected) > 500 { return errors.New("condition payload value is too long") }
 		}
-		if len(key) > 200 {
-			return errors.New("condition payload field name is too long")
-		}
-		if len(expected) > 500 {
-			return errors.New("condition payload value is too long")
-		}
+		if len(m) > 50 { return fmt.Errorf("%s allows at most 50 keys", name) }
+		return nil
 	}
+	if err := checkMap(condition.PayloadEquals, "payload_equals"); err != nil { return err }
+	if err := checkMap(condition.PayloadNotEquals, "payload_not_equals"); err != nil { return err }
+	if err := checkMap(condition.PayloadContains, "payload_contains"); err != nil { return err }
 	if condition.AmountGTE != nil {
-		if math.IsNaN(*condition.AmountGTE) || math.IsInf(*condition.AmountGTE, 0) {
-			return errors.New("amount_gte must be a finite number")
-		}
-		if *condition.AmountGTE < 0 {
-			return errors.New("amount_gte must not be negative")
-		}
+		if math.IsNaN(*condition.AmountGTE) || math.IsInf(*condition.AmountGTE, 0) { return errors.New("amount_gte must be a finite number") }
+		if *condition.AmountGTE < 0 { return errors.New("amount_gte must not be negative") }
 	}
 	if condition.AmountLTE != nil {
-		if math.IsNaN(*condition.AmountLTE) || math.IsInf(*condition.AmountLTE, 0) {
-			return errors.New("amount_lte must be a finite number")
-		}
-		if *condition.AmountLTE < 0 {
-			return errors.New("amount_lte must not be negative")
-		}
+		if math.IsNaN(*condition.AmountLTE) || math.IsInf(*condition.AmountLTE, 0) { return errors.New("amount_lte must be a finite number") }
+		if *condition.AmountLTE < 0 { return errors.New("amount_lte must not be negative") }
 	}
-	if condition.AmountGTE != nil && condition.AmountLTE != nil && *condition.AmountGTE > *condition.AmountLTE {
-		return errors.New("amount_gte must not exceed amount_lte")
-	}
-	if len(condition.StageNameIn) > 50 {
-		return errors.New("stage_name_in allows at most 50 stage names")
-	}
+	if condition.AmountGTE != nil && condition.AmountLTE != nil && *condition.AmountGTE > *condition.AmountLTE { return errors.New("amount_gte must not exceed amount_lte") }
+	if len(condition.StageNameIn) > 50 { return errors.New("stage_name_in allows at most 50 stage names") }
 	for _, stage := range condition.StageNameIn {
 		trimmed := strings.TrimSpace(stage)
-		if trimmed == "" {
-			return errors.New("stage_name_in entries must not be empty")
-		}
-		if len([]rune(trimmed)) > 200 {
-			return errors.New("stage_name_in entries must be 200 characters or fewer")
-		}
+		if trimmed == "" { return errors.New("stage_name_in entries must not be empty") }
+		if len([]rune(trimmed)) > 200 { return errors.New("stage_name_in entries must be 200 characters or fewer") }
+	}
+	if len(condition.AnyOf) > 20 { return errors.New("any_of allows at most 20 conditions") }
+	for i := range condition.AnyOf {
+		if err := validateCondition(condition.AnyOf[i], depth+1); err != nil { return fmt.Errorf("any_of[%d]: %w", i, err) }
 	}
 	return nil
 }
@@ -290,6 +358,56 @@ func validateCleanupConfig(config ActionConfig) error {
 	}
 	return nil
 }
+
+func validateWebhookConfig(config ActionConfig) error {
+	u := strings.TrimSpace(config.URL)
+	if u == "" {
+		return errors.New("webhook url is required")
+	}
+	if err := validateWebhookURL(u); err != nil {
+		return err
+	}
+	method := strings.ToUpper(strings.TrimSpace(config.Method))
+	if method == "" { method = "POST" }
+	switch method {
+	case "POST","PUT","PATCH":
+	default:
+		return errors.New("webhook method must be POST, PUT, or PATCH")
+	}
+	for k, v := range config.Headers {
+		name := strings.TrimSpace(k)
+		if name == "" || len(name) > 200 { return errors.New("invalid webhook header name") }
+		lower := strings.ToLower(name)
+		if lower == "host" || strings.ContainsAny(name, "\r\n:") || strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("webhook header %q is not allowed", name)
+		}
+		if len(v) > 2000 { return errors.New("webhook header value is too long") }
+	}
+	if len(config.Secret) > 4096 { return errors.New("webhook secret is too long") }
+	return nil
+}
+
+func validateTransformConfig(config ActionConfig) error {
+	if strings.TrimSpace(config.Body) == "" { return errors.New("transform body is required") }
+	return nil
+}
+
+func validateWebhookURL(raw string) error {
+	u, err := urlParse(raw)
+	if err != nil { return errors.New("invalid webhook url") }
+	if u.Scheme != "http" && u.Scheme != "https" { return errors.New("webhook url must use http or https") }
+	host := strings.ToLower(u.Hostname())
+	if host == "" { return errors.New("webhook host is not allowed") }
+	if allowPrivateWebhookHosts {
+		return nil
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".local") { return errors.New("webhook host is not allowed") }
+	if ip := parseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() { return errors.New("webhook host is not allowed") }
+	}
+	return nil
+}
+
 
 func validateTaskConfig(config ActionConfig) error {
 	title := strings.TrimSpace(config.Title)
@@ -346,7 +464,11 @@ func ValidateRuleInput(input RuleInput) error {
 			return err
 		}
 		return validateTaskConfig(input.ActionConfig)
-	case ActionScheduledReminder:
+	case ActionWebhook:
+			return validateWebhookConfig(input.ActionConfig)
+		case ActionTransform:
+			return validateTransformConfig(input.ActionConfig)
+		case ActionScheduledReminder:
 		return validateTaskConfig(input.ActionConfig)
 	case ActionScheduledReport:
 		return validateNoteConfig(input.ActionConfig)
@@ -368,41 +490,51 @@ func Matches(rule Rule, event extension.Event) bool {
 	if rule.EventName != event.Name {
 		return false
 	}
-	if rule.Condition.OnlyWonStage {
+	c := rule.Condition
+	if c.OnlyWonStage {
 		won, ok := event.Payload["is_won"].(bool)
 		if !ok || !won {
 			return false
 		}
 	}
-	for key, expected := range rule.Condition.PayloadEquals {
+	for key, expected := range c.PayloadEquals {
 		value, exists := event.Payload[key]
-		if !exists {
-			return false
-		}
-		if fmt.Sprint(value) != expected {
+		if !exists || fmt.Sprint(value) != expected {
 			return false
 		}
 	}
-	if rule.Condition.AmountGTE != nil || rule.Condition.AmountLTE != nil {
+	for key, forbidden := range c.PayloadNotEquals {
+		value, exists := event.Payload[key]
+		if exists && fmt.Sprint(value) == forbidden {
+			return false
+		}
+	}
+	for key, needle := range c.PayloadContains {
+		value, exists := event.Payload[key]
+		if !exists || !strings.Contains(strings.ToLower(fmt.Sprint(value)), strings.ToLower(needle)) {
+			return false
+		}
+	}
+	if c.AmountGTE != nil || c.AmountLTE != nil {
 		amount, ok := payloadNumber(event.Payload, "amount")
 		if !ok {
 			return false
 		}
-		if rule.Condition.AmountGTE != nil && amount < *rule.Condition.AmountGTE {
+		if c.AmountGTE != nil && amount < *c.AmountGTE {
 			return false
 		}
-		if rule.Condition.AmountLTE != nil && amount > *rule.Condition.AmountLTE {
+		if c.AmountLTE != nil && amount > *c.AmountLTE {
 			return false
 		}
 	}
-	if len(rule.Condition.StageNameIn) > 0 {
+	if len(c.StageNameIn) > 0 {
 		stageName, _ := event.Payload["to_stage_name"].(string)
 		stageName = strings.TrimSpace(stageName)
 		if stageName == "" {
 			return false
 		}
 		matched := false
-		for _, candidate := range rule.Condition.StageNameIn {
+		for _, candidate := range c.StageNameIn {
 			if strings.EqualFold(strings.TrimSpace(candidate), stageName) {
 				matched = true
 				break
@@ -412,6 +544,57 @@ func Matches(rule Rule, event extension.Event) bool {
 			return false
 		}
 	}
+	if len(c.AnyOf) > 0 {
+		anyMatched := false
+		for i := range c.AnyOf {
+			if conditionMatches(c.AnyOf[i], event) { anyMatched = true; break }
+		}
+		if !anyMatched { return false }
+	}
+	return true
+}
+
+func conditionMatches(c Condition, event extension.Event) bool {
+	// evaluate condition fields only (no enabled/workspace/event-name gate)
+	rule := Rule{Enabled: true, EventName: event.Name, Condition: c}
+	// avoid recursion on AnyOf nesting beyond validation by reusing logic
+	if c.OnlyWonStage {
+		won, ok := event.Payload["is_won"].(bool)
+		if !ok || !won { return false }
+	}
+	for key, expected := range c.PayloadEquals {
+		value, exists := event.Payload[key]
+		if !exists || fmt.Sprint(value) != expected { return false }
+	}
+	for key, forbidden := range c.PayloadNotEquals {
+		value, exists := event.Payload[key]
+		if exists && fmt.Sprint(value) == forbidden { return false }
+	}
+	for key, needle := range c.PayloadContains {
+		value, exists := event.Payload[key]
+		if !exists || !strings.Contains(strings.ToLower(fmt.Sprint(value)), strings.ToLower(needle)) { return false }
+	}
+	if c.AmountGTE != nil || c.AmountLTE != nil {
+		amount, ok := payloadNumber(event.Payload, "amount")
+		if !ok { return false }
+		if c.AmountGTE != nil && amount < *c.AmountGTE { return false }
+		if c.AmountLTE != nil && amount > *c.AmountLTE { return false }
+	}
+	if len(c.StageNameIn) > 0 {
+		stageName, _ := event.Payload["to_stage_name"].(string)
+		stageName = strings.TrimSpace(stageName)
+		matched := false
+		for _, candidate := range c.StageNameIn {
+			if strings.EqualFold(strings.TrimSpace(candidate), stageName) { matched = true; break }
+		}
+		if !matched { return false }
+	}
+	if len(c.AnyOf) > 0 {
+		anyMatched := false
+		for i := range c.AnyOf { if conditionMatches(c.AnyOf[i], event) { anyMatched = true; break } }
+		if !anyMatched { return false }
+	}
+	_ = rule
 	return true
 }
 
@@ -596,4 +779,9 @@ func labelForEvent(eventName string) string {
 		return label
 	}
 	return eventName
+}
+
+
+func isScheduledEvent(name string) bool {
+	return strings.TrimSpace(name) == "" || name == scheduledExecutionEventName
 }

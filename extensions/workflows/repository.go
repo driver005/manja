@@ -26,6 +26,7 @@ type Repository interface {
 	DeleteRule(ctx context.Context, workspaceID, id string) (found bool, err error)
 	HasSuccessfulExecution(ctx context.Context, workspaceID, ruleID string, eventID int64) (bool, error)
 	RecordExecution(ctx context.Context, execution Execution) error
+	GetExecution(ctx context.Context, workspaceID string, id int64) (Execution, error)
 	ListRecentExecutions(ctx context.Context, workspaceID string, limit int) ([]Execution, error)
 	ListRecentExecutionsForRule(ctx context.Context, workspaceID, ruleID string, limit int) ([]Execution, error)
 }
@@ -215,97 +216,121 @@ func (r *PostgresRepository) HasSuccessfulExecution(ctx context.Context, workspa
 }
 
 func (r *PostgresRepository) RecordExecution(ctx context.Context, execution Execution) error {
-	if execution.Status != StatusSuccess && execution.Status != StatusSkipped && execution.Status != StatusError {
+	if execution.Status != StatusSuccess && execution.Status != StatusSkipped && execution.Status != StatusError && execution.Status != StatusPending {
 		return fmt.Errorf("invalid workflow execution status %q", execution.Status)
 	}
 	message := execution.ErrorMessage
 	if len([]rune(message)) > 1000 {
 		message = string([]rune(message)[:1000])
 	}
+	inputJSON, _ := json.Marshal(execution.InputPayload)
+	outputJSON, _ := json.Marshal(execution.OutputPayload)
+	if len(inputJSON) == 0 || string(inputJSON) == "null" { inputJSON = []byte("{}") }
+	if len(outputJSON) == 0 || string(outputJSON) == "null" { outputJSON = []byte("{}") }
+	attempt := execution.Attempt
+	if attempt <= 0 { attempt = 1 }
 	_, err := r.db.Exec(ctx, `
 		INSERT INTO ext_workflows.workflow_executions
-			(workspace_id, rule_id, event_id, event_name, status, error_message)
-		VALUES ($1, $2::uuid, $3, $4, $5, $6)
+			(workspace_id, rule_id, event_id, event_name, status, error_message, input_payload, output_payload, attempt_count, last_attempt_at)
+		VALUES ($1, $2::uuid, $3, $4, $5, $6, $7::jsonb, $8::jsonb, $9, now())
 		ON CONFLICT (workspace_id, rule_id, event_id) DO UPDATE
 		SET status = EXCLUDED.status,
 		    error_message = EXCLUDED.error_message,
 		    event_name = EXCLUDED.event_name,
+		    input_payload = EXCLUDED.input_payload,
+		    output_payload = EXCLUDED.output_payload,
+		    attempt_count = GREATEST(ext_workflows.workflow_executions.attempt_count, EXCLUDED.attempt_count),
+		    last_attempt_at = now(),
 		    updated_at = now()`,
-		execution.WorkspaceID, execution.RuleID, execution.EventID, execution.EventName, execution.Status, message)
+		execution.WorkspaceID, execution.RuleID, execution.EventID, execution.EventName, execution.Status, message, string(inputJSON), string(outputJSON), attempt)
 	if err != nil {
 		return fmt.Errorf("record workflow execution: %w", err)
 	}
 	return nil
 }
 
-func (r *PostgresRepository) ListRecentExecutions(ctx context.Context, workspaceID string, limit int) ([]Execution, error) {
-	if limit <= 0 {
-		limit = 10
+func (r *PostgresRepository) GetExecution(ctx context.Context, workspaceID string, id int64) (Execution, error) {
+	row := r.db.QueryRow(ctx, `
+		SELECT e.id, e.workspace_id::text, e.rule_id::text, COALESCE(r.name, ''),
+		       e.event_id, e.event_name, e.status, e.error_message,
+		       COALESCE(e.input_payload, '{}'::jsonb), COALESCE(e.output_payload, '{}'::jsonb),
+		       COALESCE(e.attempt_count, 1), e.created_at, e.updated_at
+		FROM ext_workflows.workflow_executions e
+		LEFT JOIN ext_workflows.workflow_rules r ON r.id = e.rule_id AND r.workspace_id = e.workspace_id
+		WHERE e.workspace_id = $1 AND e.id = $2`, workspaceID, id)
+	ex, err := scanExecution(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Execution{}, fmt.Errorf("workflow execution not found")
+		}
+		return Execution{}, err
 	}
+	return ex, nil
+}
+
+func (r *PostgresRepository) ListRecentExecutions(ctx context.Context, workspaceID string, limit int) ([]Execution, error) {
+	if limit <= 0 { limit = 10 }
 	rows, err := r.db.Query(ctx, `
 		SELECT e.id, e.workspace_id::text, e.rule_id::text, COALESCE(r.name, ''),
-		       e.event_id, e.event_name, e.status, e.error_message, e.created_at, e.updated_at
+		       e.event_id, e.event_name, e.status, e.error_message,
+		       COALESCE(e.input_payload, '{}'::jsonb), COALESCE(e.output_payload, '{}'::jsonb),
+		       COALESCE(e.attempt_count, 1), e.created_at, e.updated_at
 		FROM ext_workflows.workflow_executions e
-		LEFT JOIN ext_workflows.workflow_rules r
-		  ON r.id = e.rule_id AND r.workspace_id = e.workspace_id
+		LEFT JOIN ext_workflows.workflow_rules r ON r.id = e.rule_id AND r.workspace_id = e.workspace_id
 		WHERE e.workspace_id = $1
 		ORDER BY e.created_at DESC, e.id DESC
 		LIMIT $2`, workspaceID, limit)
-	if err != nil {
-		return nil, fmt.Errorf("list workflow executions: %w", err)
-	}
+	if err != nil { return nil, fmt.Errorf("list workflow executions: %w", err) }
 	defer rows.Close()
-	executions := make([]Execution, 0)
+	var out []Execution
 	for rows.Next() {
-		var execution Execution
-		if err := rows.Scan(
-			&execution.ID, &execution.WorkspaceID, &execution.RuleID, &execution.RuleName,
-			&execution.EventID, &execution.EventName, &execution.Status, &execution.ErrorMessage,
-			&execution.CreatedAt, &execution.UpdatedAt,
-		); err != nil {
-			return nil, fmt.Errorf("scan workflow execution: %w", err)
-		}
-		executions = append(executions, execution)
+		ex, err := scanExecution(rows)
+		if err != nil { return nil, err }
+		out = append(out, ex)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list workflow executions: %w", err)
-	}
-	return executions, nil
+	if err := rows.Err(); err != nil { return nil, fmt.Errorf("list workflow executions: %w", err) }
+	return out, nil
 }
 
 func (r *PostgresRepository) ListRecentExecutionsForRule(ctx context.Context, workspaceID, ruleID string, limit int) ([]Execution, error) {
-	if limit <= 0 {
-		limit = 10
-	}
+	if limit <= 0 { limit = 10 }
 	rows, err := r.db.Query(ctx, `
 		SELECT e.id, e.workspace_id::text, e.rule_id::text, COALESCE(r.name, ''),
-		       e.event_id, e.event_name, e.status, e.error_message, e.created_at, e.updated_at
+		       e.event_id, e.event_name, e.status, e.error_message,
+		       COALESCE(e.input_payload, '{}'::jsonb), COALESCE(e.output_payload, '{}'::jsonb),
+		       COALESCE(e.attempt_count, 1), e.created_at, e.updated_at
 		FROM ext_workflows.workflow_executions e
-		LEFT JOIN ext_workflows.workflow_rules r
-		  ON r.id = e.rule_id AND r.workspace_id = e.workspace_id
+		LEFT JOIN ext_workflows.workflow_rules r ON r.id = e.rule_id AND r.workspace_id = e.workspace_id
 		WHERE e.workspace_id = $1 AND e.rule_id::text = $2
 		ORDER BY e.created_at DESC, e.id DESC
 		LIMIT $3`, workspaceID, ruleID, limit)
-	if err != nil {
-		return nil, fmt.Errorf("list workflow executions: %w", err)
-	}
+	if err != nil { return nil, fmt.Errorf("list workflow executions: %w", err) }
 	defer rows.Close()
-	executions := make([]Execution, 0)
+	var out []Execution
 	for rows.Next() {
-		var execution Execution
-		if err := rows.Scan(
-			&execution.ID, &execution.WorkspaceID, &execution.RuleID, &execution.RuleName,
-			&execution.EventID, &execution.EventName, &execution.Status, &execution.ErrorMessage,
-			&execution.CreatedAt, &execution.UpdatedAt,
-		); err != nil {
-			return nil, fmt.Errorf("scan workflow execution: %w", err)
-		}
-		executions = append(executions, execution)
+		ex, err := scanExecution(rows)
+		if err != nil { return nil, err }
+		out = append(out, ex)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list workflow executions: %w", err)
+	if err := rows.Err(); err != nil { return nil, fmt.Errorf("list workflow executions: %w", err) }
+	return out, nil
+}
+
+func scanExecution(row rowScanner) (Execution, error) {
+	var ex Execution
+	var inputRaw, outputRaw []byte
+	if err := row.Scan(
+		&ex.ID, &ex.WorkspaceID, &ex.RuleID, &ex.RuleName,
+		&ex.EventID, &ex.EventName, &ex.Status, &ex.ErrorMessage,
+		&inputRaw, &outputRaw, &ex.Attempt, &ex.CreatedAt, &ex.UpdatedAt,
+	); err != nil {
+		return Execution{}, fmt.Errorf("scan workflow execution: %w", err)
 	}
-	return executions, nil
+	_ = json.Unmarshal(inputRaw, &ex.InputPayload)
+	_ = json.Unmarshal(outputRaw, &ex.OutputPayload)
+	if ex.InputPayload == nil { ex.InputPayload = map[string]any{} }
+	if ex.OutputPayload == nil { ex.OutputPayload = map[string]any{} }
+	return ex, nil
 }
 
 func scanRule(row rowScanner) (Rule, error) {

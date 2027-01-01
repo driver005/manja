@@ -49,6 +49,9 @@ func integrationPool(t *testing.T) *pgxpool.Pool {
 	if _, err := tx.Exec(ctx, scheduledRulesMigrationSQL, pgx.QueryExecModeSimpleProtocol); err != nil {
 		t.Fatalf("apply scheduled rules migration: %v", err)
 	}
+	if _, err := tx.Exec(ctx, advancedActionsMigrationSQL, pgx.QueryExecModeSimpleProtocol); err != nil {
+		t.Fatalf("apply advanced actions migration: %v", err)
+	}
 	if err := tx.Commit(ctx); err != nil {
 		t.Fatalf("commit migration: %v", err)
 	}
